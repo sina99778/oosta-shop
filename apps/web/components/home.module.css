@@ -289,6 +289,7 @@
 }
 .tileTop > span:last-child {
   color: var(--c-primary);
+  transition: transform 150ms ease;
 }
 .tileGlyph {
   display: grid;
@@ -296,21 +297,43 @@
   width: 3rem;
   height: 3rem;
   border-radius: 0.85rem;
-  font-family: var(--font-geist-sans), sans-serif;
-  font-weight: 750;
-  font-size: 0.95rem;
-  direction: ltr;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background-image: linear-gradient(
+    145deg,
+    color-mix(in srgb, currentColor 14%, transparent),
+    transparent
+  );
+  transition:
+    transform 150ms ease,
+    border-color 150ms ease;
+}
+.tileGlyph svg {
+  width: 1.45rem;
+  height: 1.45rem;
+  display: block;
+}
+.tile:hover .tileGlyph {
+  transform: scale(1.05);
+  border-color: color-mix(in srgb, currentColor 42%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tile:hover .tileTop > span:last-child {
+    transform: translateX(-3px);
+  }
+  :global(html[dir="ltr"]) .tile:hover .tileTop > span:last-child {
+    transform: translateX(3px);
+  }
 }
 .tileGlyph[data-tint="ai"] {
-  background: var(--c-tint-ai);
+  background-color: var(--c-tint-ai);
   color: var(--c-on-tint-ai);
 }
 .tileGlyph[data-tint="license"] {
-  background: var(--c-tint-license);
+  background-color: var(--c-tint-license);
   color: var(--c-on-tint-license);
 }
 .tileGlyph[data-tint="gift"] {
-  background: var(--c-tint-gift);
+  background-color: var(--c-tint-gift);
   color: var(--c-on-tint-gift);
 }
 .tile h3 {
@@ -838,11 +861,14 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tile,
+  .tileGlyph,
+  .tileTop > span:last-child,
   .journey a,
   .articleBody h3 {
     transition: none;
   }
-  .tile:hover {
+  .tile:hover,
+  .tile:hover .tileGlyph {
     transform: none;
   }
 }
