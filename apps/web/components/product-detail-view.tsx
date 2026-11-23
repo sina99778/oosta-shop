@@ -79,10 +79,12 @@ export function ProductDetailView({
     Array<ProductDetail["reviews"][number] & { isPendingLocal?: boolean }>
   >(product.reviews);
 
+  const primaryImage = productImageUrl(product);
   const images = [
-    ...(productImageUrl(product) ? [productImageUrl(product)!] : []),
+    ...(primaryImage ? [primaryImage] : []),
     ...product.galleryImageIds.map((id) => assetUrl(`/product-images/${id}`)),
   ];
+  const showingCover = Boolean(primaryImage) && activeImage === 0;
   const requestedPlan = product.plans.find((p) => p.id === requestedPlanId);
   const stocked = plansByAvailability(product.plans).filter(isStockedPlan);
   const defaultPlan =
@@ -265,7 +267,11 @@ export function ProductDetailView({
         {/* Info */}
         <div className={cn(layout.intro, styles.detailInfo)}>
           <div className={layout.head}>
-            <div className={layout.tile} data-kind={images.length ? "image" : "mark"}>
+            <div
+              className={layout.tile}
+              data-kind={images.length ? "image" : "mark"}
+              data-cover={showingCover ? "true" : undefined}
+            >
               {images.length ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -315,6 +321,7 @@ export function ProductDetailView({
                   type="button"
                   aria-label={`${product.name} — ${numbers.format(i + 1)}`}
                   aria-pressed={activeImage === i}
+                  data-cover={primaryImage && i === 0 ? "true" : undefined}
                   onClick={() => setActiveImage(i)}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -42,12 +42,23 @@
 
 .tile[data-kind="image"] {
   background: var(--c-navy);
+  border: 1px solid color-mix(in srgb, var(--c-mint) 30%, var(--c-border));
+  box-shadow: 0 8px 20px -8px rgb(0 0 0 / 50%);
+}
+
+:global(.dark) .tile[data-kind="image"] {
+  border-color: rgb(183 236 216 / 35%);
 }
 
 .tile img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.tile[data-cover="true"] img {
+  object-fit: cover;
+  transform: scale(2.15);
 }
 
 :global(.dark) .tile[data-kind="mark"] {
@@ -116,6 +127,14 @@
 .thumbs button[aria-pressed="true"] {
   border-color: var(--c-primary);
   box-shadow: 0 0 0 2px var(--c-primary);
+}
+
+.thumbs button[data-cover="true"] {
+  background: var(--c-navy);
+}
+
+.thumbs button[data-cover="true"] img {
+  transform: scale(2.15);
 }
 
 .thumbs img {

@@ -58,7 +58,11 @@ export function ProductCard({
     >
       <article className={styles.productCard} data-stock={availability}>
         <div className={styles.cardTop}>
-          <span className={styles.cardTile} data-kind={product.type}>
+          <span
+            className={styles.cardTile}
+            data-kind={product.type}
+            data-image={image ? "true" : undefined}
+          >
             {image ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
