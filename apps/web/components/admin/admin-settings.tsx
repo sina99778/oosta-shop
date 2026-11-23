@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
+import styles from "./admin.module.css";
 
 type Settings = Partial<Record<string, string>>;
 
@@ -184,176 +185,198 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
   );
 
   return (
-    <Container className="max-w-3xl space-y-6 py-8">
-      <div>
-        <h1 className="text-2xl font-bold">{t.title}</h1>
-        <p className="mt-1 text-sm text-muted">{t.intro}</p>
-      </div>
-
-      <Card className="space-y-4">
-        <h2 className="font-semibold">{t.theme}</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {COLOR_FIELDS.map((c) => (
-            <label key={c.key} className="block">
-              <span className="mb-1 block text-sm text-muted">{t[c.label]}</span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={form[c.key] || "#0284c7"}
-                  onChange={(e) => set(c.key, e.target.value)}
-                  className="h-9 w-12 cursor-pointer rounded-lg border border-border bg-transparent"
-                />
-                <Input
-                  value={form[c.key] ?? ""}
-                  onChange={(e) => set(c.key, e.target.value)}
-                  placeholder="#0284c7"
-                  dir="ltr"
-                  className="font-mono"
-                />
-              </div>
-            </label>
-          ))}
+    <div className={styles.dashboard}>
+      <header className={styles.dashboardHeader}>
+        <div>
+          <h1>{t.title}</h1>
+          <p className={styles.today}>{t.intro}</p>
         </div>
-      </Card>
-
-      <Card className="space-y-4">
-        <h2 className="font-semibold">{t.copy}</h2>
-        <div className="grid gap-4 sm:grid-cols-2">{TEXT_FIELDS.map((k) => field(k, t[k]))}</div>
-      </Card>
-
-      <Card className="space-y-4">
-        <h2 className="font-semibold">{t.contact}</h2>
-        <div className="grid gap-4 sm:grid-cols-2">{CONTACT_FIELDS.map((k) => field(k, t[k]))}</div>
-      </Card>
-
-      {pay && (
-        <Card className="space-y-4">
-          <h2 className="font-semibold">{t.payments}</h2>
-          <p className="text-sm text-muted">{t.paymentsHint}</p>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block text-sm text-muted">{t.payProvider}</span>
-              <select
-                value={pay.provider}
-                onChange={(e) =>
-                  setPay({ ...pay, provider: e.target.value as Payments["provider"] })
-                }
-                className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm"
-              >
-                <option value="zarinpal">{t.payProviderZarinpal}</option>
-                <option value="mock">{t.payProviderMock}</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-sm text-muted">{t.payMerchant}</span>
-              <Input
-                value={pay.zarinpalMerchantId}
-                onChange={(e) => setPay({ ...pay, zarinpalMerchantId: e.target.value })}
-                dir="ltr"
-                className="font-mono"
-              />
-            </label>
-          </div>
-
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={pay.zarinpalSandbox}
-              onChange={(e) => setPay({ ...pay, zarinpalSandbox: e.target.checked })}
-            />
-            {t.paySandbox}
-          </label>
-
-          <hr className="border-border" />
-
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={pay.cardEnabled}
-              onChange={(e) => setPay({ ...pay, cardEnabled: e.target.checked })}
-            />
-            {t.payCardEnabled}
-          </label>
-          {pay.cardEnabled && (
-            <div className="grid gap-4 sm:grid-cols-3">
-              <label className="block">
-                <span className="mb-1 block text-sm text-muted">{t.payCardNumber}</span>
-                <Input
-                  value={pay.cardNumber}
-                  onChange={(e) => setPay({ ...pay, cardNumber: e.target.value })}
-                  dir="ltr"
-                  className="font-mono"
-                  placeholder="6219861012345678"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-sm text-muted">{t.payCardHolder}</span>
-                <Input
-                  value={pay.cardHolder}
-                  onChange={(e) => setPay({ ...pay, cardHolder: e.target.value })}
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-sm text-muted">{t.payCardBank}</span>
-                <Input
-                  value={pay.cardBank}
-                  onChange={(e) => setPay({ ...pay, cardBank: e.target.value })}
-                />
-              </label>
-            </div>
-          )}
-
-          <Button variant="outline" onClick={savePayments} disabled={busy || !loaded}>
-            {t.paySave}
-          </Button>
-        </Card>
+        <Button onClick={save} disabled={busy || !loaded}>
+          {t.save}
+        </Button>
+      </header>
+      {err && (
+        <p role="alert" className="text-sm text-danger">
+          {err}
+        </p>
       )}
+      {msg && (
+        <p role="status" className="text-sm text-success">
+          {msg}
+        </p>
+      )}
+      <div className={styles.settingsGrid}>
+        <div className={styles.settingsColumn}>
+          <Card className="space-y-4">
+            <h2 className="font-semibold">{t.theme}</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {COLOR_FIELDS.map((c) => (
+                <label key={c.key} className="block">
+                  <span className="mb-1 block text-sm text-muted">{t[c.label]}</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={form[c.key] || "#0284c7"}
+                      onChange={(e) => set(c.key, e.target.value)}
+                      className="h-9 w-12 cursor-pointer rounded-lg border border-border bg-transparent"
+                    />
+                    <Input
+                      value={form[c.key] ?? ""}
+                      onChange={(e) => set(c.key, e.target.value)}
+                      placeholder="#0284c7"
+                      dir="ltr"
+                      className="font-mono"
+                    />
+                  </div>
+                </label>
+              ))}
+            </div>
+          </Card>
 
-      <Card className="space-y-4">
-        <h2 className="font-semibold">{t.enamad}</h2>
-        <p className="text-sm text-muted">{t.enamadHint}</p>
-        <div className="flex flex-wrap items-center gap-4">
-          {hasBadge ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={`${assetUrl("/site-assets/enamad")}?v=${badgeBump}`}
-              alt="enamad"
-              className="h-24 w-24 rounded-xl border border-border bg-white object-contain p-1"
-            />
-          ) : (
-            <p className="text-sm text-muted">{t.enamadNone}</p>
-          )}
-          <div className="flex flex-col gap-2">
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void uploadBadge(f);
-                e.target.value = "";
-              }}
-            />
-            <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-              {hasBadge ? t.enamadReplace : t.enamadUpload}
-            </Button>
-            {hasBadge && (
-              <Button variant="outline" size="sm" onClick={removeBadge}>
-                {t.enamadRemove}
-              </Button>
-            )}
-          </div>
+          <Card className="space-y-4">
+            <h2 className="font-semibold">{t.copy}</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {TEXT_FIELDS.map((k) => field(k, t[k]))}
+            </div>
+          </Card>
+
+          <Card className="space-y-4">
+            <h2 className="font-semibold">{t.enamad}</h2>
+            <p className="text-sm text-muted">{t.enamadHint}</p>
+            <div className="flex flex-wrap items-center gap-4">
+              {hasBadge ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={`${assetUrl("/site-assets/enamad")}?v=${badgeBump}`}
+                  alt="enamad"
+                  className="h-24 w-24 rounded-xl border border-border bg-white object-contain p-1"
+                />
+              ) : (
+                <p className="text-sm text-muted">{t.enamadNone}</p>
+              )}
+              <div className="flex flex-col gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadBadge(f);
+                    e.target.value = "";
+                  }}
+                />
+                <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+                  {hasBadge ? t.enamadReplace : t.enamadUpload}
+                </Button>
+                {hasBadge && (
+                  <Button variant="outline" size="sm" onClick={removeBadge}>
+                    {t.enamadRemove}
+                  </Button>
+                )}
+              </div>
+            </div>
+            {field("enamadLink", t.enamadLink)}
+          </Card>
         </div>
-        {field("enamadLink", t.enamadLink)}
-      </Card>
+        <div className={styles.settingsColumn}>
+          {pay && (
+            <Card className="space-y-4">
+              <h2 className="font-semibold">{t.payments}</h2>
+              <p className="text-sm text-muted">{t.paymentsHint}</p>
 
-      {err && <p className="text-sm text-danger">{err}</p>}
-      {msg && <p className="text-sm text-success">{msg}</p>}
-      <Button onClick={save} disabled={busy || !loaded}>
-        {t.save}
-      </Button>
-    </Container>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-sm text-muted">{t.payProvider}</span>
+                  <select
+                    value={pay.provider}
+                    onChange={(e) =>
+                      setPay({ ...pay, provider: e.target.value as Payments["provider"] })
+                    }
+                    className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm"
+                  >
+                    <option value="zarinpal">{t.payProviderZarinpal}</option>
+                    <option value="mock">{t.payProviderMock}</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm text-muted">{t.payMerchant}</span>
+                  <Input
+                    value={pay.zarinpalMerchantId}
+                    onChange={(e) => setPay({ ...pay, zarinpalMerchantId: e.target.value })}
+                    dir="ltr"
+                    className="font-mono"
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={pay.zarinpalSandbox}
+                  onChange={(e) => setPay({ ...pay, zarinpalSandbox: e.target.checked })}
+                />
+                {t.paySandbox}
+              </label>
+
+              <hr className="border-border" />
+
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={pay.cardEnabled}
+                  onChange={(e) => setPay({ ...pay, cardEnabled: e.target.checked })}
+                />
+                {t.payCardEnabled}
+              </label>
+              {pay.cardEnabled && (
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">{t.payCardNumber}</span>
+                    <Input
+                      value={pay.cardNumber}
+                      onChange={(e) => setPay({ ...pay, cardNumber: e.target.value })}
+                      dir="ltr"
+                      className="font-mono"
+                      placeholder="6219861012345678"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">{t.payCardHolder}</span>
+                    <Input
+                      value={pay.cardHolder}
+                      onChange={(e) => setPay({ ...pay, cardHolder: e.target.value })}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">{t.payCardBank}</span>
+                    <Input
+                      value={pay.cardBank}
+                      onChange={(e) => setPay({ ...pay, cardBank: e.target.value })}
+                    />
+                  </label>
+                </div>
+              )}
+
+              <Button variant="outline" onClick={savePayments} disabled={busy || !loaded}>
+                {t.paySave}
+              </Button>
+            </Card>
+          )}
+
+          <Card className="space-y-4">
+            <h2 className="font-semibold">{t.contact}</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {CONTACT_FIELDS.map((k) => field(k, t[k]))}
+            </div>
+          </Card>
+        </div>
+      </div>
+      <div>
+        <Button onClick={save} disabled={busy || !loaded}>
+          {t.save}
+        </Button>
+      </div>
+    </div>
   );
 }

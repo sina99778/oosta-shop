@@ -4,11 +4,11 @@ import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
 import { api, ApiError } from "@/lib/api";
-import { Container } from "@/components/ui/container";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PricingForm, SupplierOverview } from "./supplier-mapping-fields";
+import styles from "./admin.module.css";
 export function AdminSuppliers({ locale }: { locale: string }) {
   const fa = locale === "fa";
   const { token } = useAuth();
@@ -35,17 +35,17 @@ export function AdminSuppliers({ locale }: { locale: string }) {
     }
   }
   return (
-    <Container className="max-w-6xl space-y-6 py-8">
-      <div>
-        <h1 className="text-2xl font-semibold">
-          {fa ? "تأمین‌کننده‌ها و قیمت‌گذاری" : "Suppliers and pricing"}
-        </h1>
-        <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
-          {fa
-            ? "این بخش فقط کاتالوگ را می‌خواند. خرید خارجی و برداشت از کیف پول فعال نیست. ضمانت نامشخص بدون ضمانت محسوب می‌شود؛ مشخصات هر منبع پیش از اتصال به پلن باید تطبیق داده شوند."
-            : "This section reads catalogs only. Supplier purchases and wallet debits are disabled. Unspecified warranty is treated as no warranty. Review each source before mapping it."}
-        </p>
-      </div>
+    <div className={styles.dashboard}>
+      <header className={styles.dashboardHeader}>
+        <div>
+          <h1>{fa ? "تأمین‌کننده‌ها و قیمت‌گذاری" : "Suppliers and pricing"}</h1>
+          <p className={`${styles.today} max-w-3xl leading-7`}>
+            {fa
+              ? "این بخش فقط کاتالوگ را می‌خواند. خرید خارجی و برداشت از کیف پول فعال نیست. ضمانت نامشخص بدون ضمانت محسوب می‌شود؛ مشخصات هر منبع پیش از اتصال به پلن باید تطبیق داده شوند."
+              : "This section reads catalogs only. Supplier purchases and wallet debits are disabled. Unspecified warranty is treated as no warranty. Review each source before mapping it."}
+          </p>
+        </div>
+      </header>
       {token && <SupplierQaPanel token={token} fa={fa} locale={locale} />}
       {loading && <p>{fa ? "در حال دریافت…" : "Loading…"}</p>}
       {error && <Button onClick={refetch}>{fa ? "تلاش دوباره" : "Try again"}</Button>}
@@ -56,114 +56,120 @@ export function AdminSuppliers({ locale }: { locale: string }) {
       )}
       {data && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {data.suppliers.map((s) => (
-              <Card key={s.id}>
-                <h2 className="font-medium" dir="auto">
-                  {s.label}
-                </h2>
-                <p className="my-3 text-xs leading-6 text-muted">
-                  {s.configured
-                    ? fa
-                      ? "کلید روی سرور تنظیم شده"
-                      : "Server key configured"
-                    : fa
-                      ? "کلید روی سرور تنظیم نشده"
-                      : "Server key missing"}
-                  <br />
-                  {s.catalog
-                    ? `${s.catalog.offers.length} ${fa ? "عنوان در کاتالوگ" : "catalog offers"}`
-                    : fa
-                      ? "کاتالوگ دریافت نشده"
-                      : "No catalog yet"}
-                </p>
-                {s.catalog && (
-                  <time className="mb-3 block text-xs text-muted">
-                    {new Date(s.catalog.fetchedAt).toLocaleString(fa ? "fa-IR" : "en-US")}
-                  </time>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => sync(s.id)}
-                  disabled={!s.configured || !!busy}
-                >
-                  {busy === s.id
-                    ? fa
-                      ? "در حال خواندن…"
-                      : "Reading…"
-                    : fa
-                      ? "به‌روزرسانی کاتالوگ"
-                      : "Refresh catalog"}
-                </Button>
-              </Card>
-            ))}
+          <div className={styles.supplierTop}>
+            <div className={styles.settingsColumn}>
+              <div className="grid gap-4">
+                {data.suppliers.map((s) => (
+                  <Card key={s.id}>
+                    <h2 className="font-medium" dir="auto">
+                      {s.label}
+                    </h2>
+                    <p className="my-3 text-xs leading-6 text-muted">
+                      {s.configured
+                        ? fa
+                          ? "کلید روی سرور تنظیم شده"
+                          : "Server key configured"
+                        : fa
+                          ? "کلید روی سرور تنظیم نشده"
+                          : "Server key missing"}
+                      <br />
+                      {s.catalog
+                        ? `${s.catalog.offers.length} ${fa ? "عنوان در کاتالوگ" : "catalog offers"}`
+                        : fa
+                          ? "کاتالوگ دریافت نشده"
+                          : "No catalog yet"}
+                    </p>
+                    {s.catalog && (
+                      <time className="mb-3 block text-xs text-muted">
+                        {new Date(s.catalog.fetchedAt).toLocaleString(fa ? "fa-IR" : "en-US")}
+                      </time>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => sync(s.id)}
+                      disabled={!s.configured || !!busy}
+                    >
+                      {busy === s.id
+                        ? fa
+                          ? "در حال خواندن…"
+                          : "Reading…"
+                        : fa
+                          ? "به‌روزرسانی کاتالوگ"
+                          : "Refresh catalog"}
+                    </Button>
+                  </Card>
+                ))}
+              </div>
+              {data.fx && (
+                <Card>
+                  <h2 className="font-semibold">
+                    {fa
+                      ? "نوسان رایگان؛ نرخ نمونه‌برداری‌شده"
+                      : "Free Navasan sampled exchange rates"}
+                  </h2>
+                  <p className="mt-3 text-sm leading-7 text-muted">
+                    {fa
+                      ? "دریافت مشترک هر ۸ ساعت؛ نرخ لحظه‌ای نیست و فقط برای برآورد استفاده می‌شود."
+                      : "Shared fetch every 8 hours. Sampled rates are estimates, not live executable rates."}
+                  </p>
+                  <p className="mt-2 text-sm">
+                    {fa ? "مصرف ثبت‌شده در ۳۱ روز اخیر: " : "Recorded usage in last 31 days: "}
+                    {data.fx.usedLast31Days} / {data.fx.budget}
+                  </p>
+                  <p className="mt-2 text-xs text-muted">
+                    {data.fx.configured
+                      ? fa
+                        ? "کلید خصوصی تنظیم شده"
+                        : "Private key configured"
+                      : fa
+                        ? "کلید تنظیم نشده"
+                        : "Key missing"}
+                  </p>
+                  {data.fx.snapshot &&
+                    Object.entries(data.fx.snapshot.rates).map(
+                      ([currency, rate]) =>
+                        rate && (
+                          <p key={currency} className="mt-3 text-xs leading-6">
+                            {currency}: {Number(rate.irr).toLocaleString(fa ? "fa-IR" : "en-US")}{" "}
+                            {fa ? "ریال — زمان نرخ منبع: " : "IRR — Source rate time: "}
+                            <time>
+                              {new Date(rate.updatedAt).toLocaleString(fa ? "fa-IR" : "en-US")}
+                            </time>
+                          </p>
+                        ),
+                    )}
+                  {data.fx.nextAttemptAt && (
+                    <p className="mt-3 text-xs text-muted">
+                      {fa ? "نوبت بعدی دریافت: " : "Next scheduled fetch: "}
+                      {new Date(data.fx.nextAttemptAt).toLocaleString(fa ? "fa-IR" : "en-US")}
+                    </p>
+                  )}
+                  {data.fx.expiresAt && (
+                    <p className="mt-2 text-xs text-muted">
+                      {fa ? "پایان دورهٔ محلی اشتراک: " : "Local subscription expiry: "}
+                      {new Date(data.fx.expiresAt).toLocaleDateString(fa ? "fa-IR" : "en-US")}
+                    </p>
+                  )}
+                  {(data.fx.blocked || data.fx.lastError) && (
+                    <p role="status" className="mt-3 text-sm text-danger">
+                      {fa
+                        ? "آخرین دریافت موفق نبود؛ نرخ قدیمی تازه محسوب نمی‌شود. وضعیت: "
+                        : "Last fetch failed; old rates retain their original age. Status: "}
+                      {data.fx.lastError}
+                    </p>
+                  )}
+                </Card>
+              )}
+            </div>
+            <PricingEditor
+              key={data.pricing?.updatedAt ?? "empty"}
+              initial={data.pricing}
+              token={token!}
+              fa={fa}
+              onSaved={refetch}
+            />
           </div>
-          {data.fx && (
-            <Card>
-              <h2 className="font-semibold">
-                {fa ? "نوسان رایگان؛ نرخ نمونه‌برداری‌شده" : "Free Navasan sampled exchange rates"}
-              </h2>
-              <p className="mt-3 text-sm leading-7 text-muted">
-                {fa
-                  ? "دریافت مشترک هر ۸ ساعت؛ نرخ لحظه‌ای نیست و فقط برای برآورد استفاده می‌شود."
-                  : "Shared fetch every 8 hours. Sampled rates are estimates, not live executable rates."}
-              </p>
-              <p className="mt-2 text-sm">
-                {fa ? "مصرف ثبت‌شده در ۳۱ روز اخیر: " : "Recorded usage in last 31 days: "}
-                {data.fx.usedLast31Days} / {data.fx.budget}
-              </p>
-              <p className="mt-2 text-xs text-muted">
-                {data.fx.configured
-                  ? fa
-                    ? "کلید خصوصی تنظیم شده"
-                    : "Private key configured"
-                  : fa
-                    ? "کلید تنظیم نشده"
-                    : "Key missing"}
-              </p>
-              {data.fx.snapshot &&
-                Object.entries(data.fx.snapshot.rates).map(
-                  ([currency, rate]) =>
-                    rate && (
-                      <p key={currency} className="mt-3 text-xs leading-6">
-                        {currency}: {Number(rate.irr).toLocaleString(fa ? "fa-IR" : "en-US")}{" "}
-                        {fa ? "ریال — زمان نرخ منبع: " : "IRR — Source rate time: "}
-                        <time>
-                          {new Date(rate.updatedAt).toLocaleString(fa ? "fa-IR" : "en-US")}
-                        </time>
-                      </p>
-                    ),
-                )}
-              {data.fx.nextAttemptAt && (
-                <p className="mt-3 text-xs text-muted">
-                  {fa ? "نوبت بعدی دریافت: " : "Next scheduled fetch: "}
-                  {new Date(data.fx.nextAttemptAt).toLocaleString(fa ? "fa-IR" : "en-US")}
-                </p>
-              )}
-              {data.fx.expiresAt && (
-                <p className="mt-2 text-xs text-muted">
-                  {fa ? "پایان دورهٔ محلی اشتراک: " : "Local subscription expiry: "}
-                  {new Date(data.fx.expiresAt).toLocaleDateString(fa ? "fa-IR" : "en-US")}
-                </p>
-              )}
-              {(data.fx.blocked || data.fx.lastError) && (
-                <p role="status" className="mt-3 text-sm text-danger">
-                  {fa
-                    ? "آخرین دریافت موفق نبود؛ نرخ قدیمی تازه محسوب نمی‌شود. وضعیت: "
-                    : "Last fetch failed; old rates retain their original age. Status: "}
-                  {data.fx.lastError}
-                </p>
-              )}
-            </Card>
-          )}
-          <PricingEditor
-            key={data.pricing?.updatedAt ?? "empty"}
-            initial={data.pricing}
-            token={token!}
-            fa={fa}
-            onSaved={refetch}
-          />
           <Card>
             <label className="mb-4 block text-sm">
               {fa ? "جست‌وجو در عنوان کالاهای منابع" : "Search supplier product names"}
@@ -206,7 +212,7 @@ export function AdminSuppliers({ locale }: { locale: string }) {
           </Card>
         </>
       )}
-    </Container>
+    </div>
   );
 }
 function PricingEditor({

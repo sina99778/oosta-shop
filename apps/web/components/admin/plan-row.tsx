@@ -248,9 +248,7 @@ export function PlanRow({
             />
           )}
           <label className="block text-sm">
-            {fa
-              ? "شرایط و ضوابط فعال‌سازی این پلن (اختیاری)"
-              : "Plan activation terms (optional)"}
+            {fa ? "شرایط و ضوابط فعال‌سازی این پلن (اختیاری)" : "Plan activation terms (optional)"}
             <textarea
               rows={4}
               maxLength={4000}

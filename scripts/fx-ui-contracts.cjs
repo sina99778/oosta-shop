@@ -10,6 +10,8 @@ const React = require("react"),
   { renderToStaticMarkup } = require("react-dom/server");
 const load = Module._load;
 Module._load = function (name, ...args) {
+  if (name.endsWith(".module.css"))
+    return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
   if (name === "@/lib/auth")
     return { useAuth: () => ({ token: "synthetic", user: { id: "fixture" } }) };
   if (name === "@/lib/use-api")

@@ -191,7 +191,11 @@
   }
 }
 @media (min-width: 1080px) {
+  /* Figma "Admin / ویرایشگر مطلب": publishing rail first (right in RTL), writing area beside it. */
   .editorGrid {
-    grid-template-columns: minmax(0, 1fr) minmax(220px, 0.42fr);
+    grid-template-columns: minmax(220px, 0.42fr) minmax(0, 1fr);
+  }
+  .editorRail {
+    order: -1;
   }
 }

@@ -94,11 +94,11 @@ const sampleArticle = [
 ].join("\n");
 // Synthetic orders for the signed-in design preview (fake values only).
 const previewOrders = [
-  ["preview-order-1", 28799630, "PAID", ["ChatGPT Plus", "Spotify", "Windows 11 Pro"], 0],
-  ["preview-order-2", 15800000, "PAID", ["Claude Pro"], 11],
-  ["preview-order-3", 13900000, "PAID_PENDING_FULFILLMENT", ["Cursor Pro"], 20],
-  ["preview-order-4", 6900000, "PENDING", ["Canva Pro"], 34],
-  ["preview-order-5", 12900000, "FAILED", ["Midjourney"], 52],
+  ["previeworder1", 28799630, "PAID", ["ChatGPT Plus", "Spotify", "Windows 11 Pro"], 0],
+  ["previeworder2", 15800000, "PAID", ["Claude Pro"], 11],
+  ["previeworder3", 13900000, "PAID_PENDING_FULFILLMENT", ["Cursor Pro"], 20],
+  ["previeworder4", 6900000, "PENDING", ["Canva Pro"], 34],
+  ["previeworder5", 12900000, "FAILED", ["Midjourney"], 52],
 ].map(([id, totalAmount, paymentStatus, items, days]) => ({
   id,
   totalAmount,
@@ -148,6 +148,352 @@ const previewOrderDetail = (order) => ({
         : null,
   })),
 });
+// Synthetic admin data for the `--admin` design preview (fake people, orders and keys).
+const previewPeople = ["سارا م.", "علی ک.", "مهسا ر.", "رضا ا.", "نگار ت."].map((name, index) => ({
+  id: `preview-customer-${index + 1}`,
+  name,
+  email: null,
+  phone: null,
+}));
+const pageOf = (items) => ({
+  items,
+  pagination: { page: 1, pageSize: 50, total: items.length, totalPages: 1 },
+});
+function previewAdmin(url) {
+  const path = url.pathname;
+  const status = url.searchParams.get("status");
+  if (path === "/admin/suppliers/manual") return { jobs: [] };
+  if (path === "/admin/orders")
+    return pageOf(
+      previewOrders
+        .map((order, index) => ({
+          id: order.id,
+          totalAmount: order.totalAmount,
+          currency: "IRR",
+          paymentStatus: order.paymentStatus,
+          itemCount: order.itemCount,
+          createdAt: order.createdAt,
+          paymentProvider: index % 2 ? "CARD_TO_CARD" : "ZARINPAL",
+          user: {
+            ...previewPeople[index % previewPeople.length],
+            email: `customer${index + 1}@example.invalid`,
+          },
+        }))
+        .filter((order) => {
+          const search = url.searchParams.get("q")?.replace(/^#/, "").toLowerCase() ?? "";
+          return (
+            (!status || order.paymentStatus === status) &&
+            [order.id, order.user.name, order.user.email].some((value) =>
+              value.toLowerCase().includes(search),
+            )
+          );
+        }),
+    );
+  const deliveryOrderId = path.match(/^\/admin\/orders\/([^/]+)\/delivery-codes$/)?.[1];
+  if (deliveryOrderId) {
+    const order = previewOrders.find((item) => item.id === deliveryOrderId);
+    if (order?.paymentStatus !== "PAID") return null;
+    return {
+      items: [
+        {
+          id: `${order.id}-item-1`,
+          codes: [
+            {
+              id: "preview-code",
+              licenseKey: "SYNTHETIC-PREVIEW-ONLY",
+              giftCardCode: null,
+              deliveryInstructions: null,
+            },
+          ],
+        },
+      ],
+    };
+  }
+  if (path.startsWith("/admin/orders/")) {
+    const order =
+      previewOrders.find((item) => item.id === path.split("/").pop()) ?? previewOrders[0];
+    return {
+      order: {
+        id: order.id,
+        totalAmount: order.totalAmount,
+        currency: "IRR",
+        paymentStatus: order.paymentStatus,
+        paymentProvider: "ZARINPAL",
+        paymentRefId: "PREVIEW-REF",
+        user: previewPeople[0],
+        createdAt: order.createdAt,
+        paidAt: order.paidAt,
+        items: order.items.map((name, index) => ({
+          id: `${order.id}-item-${index + 1}`,
+          product: { name },
+          plan: { label: "یک‌ماهه" },
+          quantity: 1,
+          lineTotal: Math.round(order.totalAmount / order.items.length),
+          fulfilledCount: order.paymentStatus === "PAID" ? 1 : 0,
+          reservedCount: 0,
+        })),
+      },
+    };
+  }
+  if (path === "/admin/receipts")
+    return {
+      ...pageOf(
+        previewOrders.slice(0, 4).map((order, index) => ({
+          id: `preview-receipt-${index + 1}`,
+          status: status === "PENDING" || !status ? "PENDING" : status,
+          reference: index % 2 ? null : `8327${index}649`,
+          reviewerNote: null,
+          mimeType: "image/png",
+          bankEvidence: ["matched", "waiting", "review", null][index],
+          createdAt: new Date(Date.now() - (index + 1) * 1800000).toISOString(),
+          reviewedAt: null,
+          order: {
+            id: order.id,
+            totalAmount: order.totalAmount,
+            currency: "IRR",
+            paymentStatus: "PENDING_REVIEW",
+            paymentProvider: "CARD_TO_CARD",
+            createdAt: order.createdAt,
+            user: previewPeople[index],
+          },
+        })),
+      ),
+      pendingCount: 4,
+    };
+  if (path === "/admin/tickets")
+    return {
+      ...pageOf(
+        [
+          ["مشکل ورود به Cursor Pro", "OPEN", 3],
+          ["درخواست تمدید زودتر Canva", "OPEN", 1],
+          ["فاکتور رسمی برای شرکت", "ANSWERED", 4],
+        ].map(([subject, ticketStatus, messageCount], index) => ({
+          id: `preview-ticket-${index + 1}`,
+          subject,
+          status: ticketStatus,
+          messageCount,
+          updatedAt: new Date(Date.now() - (index + 1) * 5400000).toISOString(),
+          user: previewPeople[index],
+        })),
+      ),
+      openCount: 2,
+    };
+  if (path.startsWith("/admin/tickets/"))
+    return {
+      ticket: {
+        id: path.split("/").pop(),
+        subject: "مشکل ورود به Cursor Pro",
+        status: "OPEN",
+        createdAt: "2026-11-22T22:14:00Z",
+        updatedAt: "2026-11-23T10:20:00Z",
+        user: previewPeople[0],
+        customer: { memberSince: "2026-06-01T08:00:00Z", orderCount: 4 },
+        order: {
+          id: "previeworder3",
+          createdAt: "2026-10-25T10:00:00Z",
+          totalAmount: 13900000,
+          currency: "IRR",
+          paymentStatus: "PAID",
+        },
+        messages: [
+          {
+            id: "preview-admin-message-1",
+            body: "سلام، بعد از ورود پیام «Plan not active» نمایش داده می‌شود. (متن نمونه)",
+            isStaff: false,
+            createdAt: "2026-11-22T22:14:00Z",
+            attachment: { name: "screenshot-error.png", mime: "image/png", size: 215040 },
+          },
+          {
+            id: "preview-admin-message-2",
+            body: "سلام، اشتراک فعال شد؛ یک بار خارج و دوباره وارد شو. (متن نمونه)",
+            isStaff: true,
+            createdAt: "2026-11-23T10:20:00Z",
+            attachment: null,
+          },
+        ],
+      },
+    };
+  if (path === "/admin/reviews")
+    return {
+      ...pageOf(
+        [
+          [5, "تحویل در کمتر از یک دقیقه انجام شد. (نمونه)", "ChatGPT Plus"],
+          [4, "قیمت مناسب و بدون مشکل. (نمونه)", "Claude Pro"],
+          [1, "ارزان‌تر بخر: t.me/sample (نمونهٔ تبلیغ)", "Canva Pro"],
+        ].map(([rating, comment, product], index) => ({
+          id: `preview-review-${index + 1}`,
+          rating,
+          comment,
+          status: "PENDING",
+          createdAt: new Date(Date.now() - (index + 1) * 7200000).toISOString(),
+          user: previewPeople[index],
+          product: { name: product, slug: "chatgpt-plus" },
+        })),
+      ),
+      pendingCount: 3,
+    };
+  if (path === "/admin/products")
+    return {
+      products: products.map((product, index) => ({
+        id: product.id,
+        name: product.name,
+        slug: product.slug,
+        type: product.type,
+        isActive: index !== 3,
+        hasImage: false,
+        image: null,
+        planCount: 2 + (index % 3),
+        inventory: {
+          available: [12, 2, 30, 0][index],
+          reserved: 1,
+          sold: 40 - index * 7,
+          paused: 0,
+        },
+        sources: { internal: 2, supplier: index % 2 },
+        category: { name: product.category.name },
+      })),
+    };
+  if (path === "/admin/categories")
+    return {
+      categories: categories.map((category) => ({
+        ...category,
+        description: null,
+        image: null,
+      })),
+    };
+  if (path.startsWith("/admin/products/")) {
+    const product = products.find((item) => item.id === path.split("/").pop()) ?? products[0];
+    return {
+      product: {
+        id: product.id,
+        name: product.name,
+        slug: product.slug,
+        shortDescription: "متن کوتاه نمونه برای بازبینی ویرایشگر.",
+        description: "## درباره\nمتن نمونه.",
+        metaTitle: null,
+        metaDescription: null,
+        specs: [{ label: "مدت", value: "۳۰ روز" }],
+        isFeatured: true,
+        image: null,
+        hasImage: false,
+        galleryImageIds: [],
+        type: product.type,
+        isActive: true,
+        category: product.category,
+        plans: [
+          ["یک‌ماهه", 4990000, null],
+          ["سه‌ماهه", 13900000, 12900000],
+        ].map(([label, price, salePrice], index) => ({
+          id: `preview-edit-plan-${index + 1}`,
+          label,
+          price,
+          salePrice,
+          isActive: true,
+          sortOrder: index,
+          activationTerms: null,
+          availableStock: 5 - index * 3,
+          inventory: { available: 5 - index * 3, reserved: 0, sold: 12 },
+          supplierAvailability: null,
+          currency: "IRR",
+          durationDays: index ? 90 : 30,
+          source: "INTERNAL",
+          variant: null,
+          supplierMappings: [],
+        })),
+      },
+    };
+  }
+  if (path === "/admin/blog")
+    return {
+      posts: samplePosts.map((post, index) => ({
+        id: post.id,
+        slug: post.slug,
+        title: post.title,
+        status: index === 3 ? "DRAFT" : "PUBLISHED",
+        hasCover: false,
+        publishedAt: index === 3 ? null : post.publishedAt,
+        createdAt: post.publishedAt,
+      })),
+    };
+  if (path.startsWith("/admin/blog/")) {
+    const post = samplePosts.find((item) => item.id === path.split("/").pop()) ?? samplePosts[0];
+    return {
+      post: {
+        id: post.id,
+        slug: post.slug,
+        title: post.title,
+        excerpt: post.excerpt,
+        content: sampleArticle,
+        status: "PUBLISHED",
+        hasCover: false,
+        coverAlt: null,
+        tag: post.tag,
+        publishedAt: post.publishedAt,
+      },
+    };
+  }
+  if (path === "/admin/settings/payments")
+    return {
+      payments: {
+        provider: "mock",
+        zarinpalMerchantId: "",
+        zarinpalSandbox: true,
+        cardEnabled: true,
+        cardNumber: "6104000000000000",
+        cardHolder: "نمونه",
+        cardBank: "بانک نمونه",
+      },
+    };
+  if (path === "/admin/settings")
+    return {
+      settings: {
+        announcementFa: "اطلاعات خرید پس از تأیید پرداخت، خودکار در حساب کاربری نمایش داده می‌شود",
+        contactTelegram: "@oostaAi",
+        contactEmail: "hello@example.invalid",
+      },
+      enamadBadge: false,
+    };
+  if (path === "/admin/api-keys")
+    return {
+      keys: [
+        ["ربات تلگرام", "oak_7f2a", 5],
+        ["اسکریپت گزارش", "oak_91c4", 60 * 24 * 3],
+      ].map(([name, prefix, minutes], index) => ({
+        id: `preview-key-${index + 1}`,
+        name,
+        prefix,
+        lastUsedAt: new Date(Date.now() - minutes * 60000).toISOString(),
+        createdAt: "2026-10-01T08:00:00Z",
+      })),
+    };
+  if (path === "/admin/suppliers")
+    return {
+      suppliers: [
+        { id: "preview-supplier-a", label: "تأمین‌کنندهٔ نمونه", configured: true, catalog: null },
+        { id: "preview-supplier-b", label: "تأمین‌کنندهٔ دوم", configured: false, catalog: null },
+      ],
+      pricing: {
+        enabled: true,
+        rateSource: "MANUAL",
+        rates: { USD: "98000", USDT: "99000" },
+        markupPercent: "18",
+        minimumProfitIrr: "500000",
+        fixedCostIrr: "0",
+        ttlSeconds: 900,
+      },
+    };
+  if (path === "/admin/suppliers/qa")
+    return {
+      authorizationId: null,
+      configured: false,
+      enabled: false,
+      budgetUsd: null,
+      expiresAt: null,
+      profile: null,
+      attempts: [],
+    };
+  return undefined;
+}
 const server = http.createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "http://127.0.0.1:3101");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
@@ -160,6 +506,20 @@ const server = http.createServer((req, res) => {
     return res
       .writeHead(405)
       .end(JSON.stringify({ error: { code: "PREVIEW_ONLY", message: "Read-only preview" } }));
+  if (
+    previewUser &&
+    /^\/(?:admin\/)?tickets\/preview-ticket-\d+\/messages\/preview-(?:admin-)?message-1\/attachment$/.test(
+      url.pathname,
+    )
+  ) {
+    const pixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5RAAAAAASUVORK5CYII=",
+      "base64",
+    );
+    return res
+      .writeHead(200, { "Content-Type": "image/png", "Cache-Control": "private, no-store" })
+      .end(pixel);
+  }
   let body;
   // The preview has no accounts: answer as signed out so guest flows render.
   if (url.pathname === "/auth/me" && previewUser) body = { user: previewUser };
@@ -346,7 +706,7 @@ const server = http.createServer((req, res) => {
         id: `preview-notice-${index + 1}`,
         title,
         body: text,
-        href: index === 2 ? "/fa/support/preview-ticket-1" : "/fa/dashboard/orders/preview-order-1",
+        href: index === 2 ? "/fa/support/previewticket1" : "/fa/dashboard/orders/previeworder1",
         readAt,
         createdAt: new Date(Date.now() - minutes * 60000).toISOString(),
       })),
@@ -376,8 +736,8 @@ const server = http.createServer((req, res) => {
   } else if (previewUser && url.pathname === "/tickets")
     body = {
       tickets: [
-        ["مشکل ورود به Cursor Pro", "ANSWERED", "preview-order-3", 3],
-        ["درخواست تمدید زودتر Canva", "OPEN", "preview-order-4", 1],
+        ["مشکل ورود به Cursor Pro", "ANSWERED", "previeworder3", 3],
+        ["درخواست تمدید زودتر Canva", "OPEN", "previeworder4", 1],
         ["فاکتور رسمی برای شرکت", "CLOSED", null, 4],
       ].map(([subject, status, orderId, messageCount], index) => ({
         id: `preview-ticket-${index + 1}`,
@@ -398,7 +758,7 @@ const server = http.createServer((req, res) => {
         createdAt: "2026-11-22T22:14:00Z",
         updatedAt: "2026-11-23T10:20:00Z",
         order: {
-          id: "preview-order-3",
+          id: "previeworder3",
           createdAt: "2026-10-25T10:00:00Z",
           totalAmount: 13900000,
           currency: "IRR",
@@ -422,6 +782,7 @@ const server = http.createServer((req, res) => {
         ],
       },
     };
+  else if (previewRole === "ADMIN" && url.pathname.startsWith("/admin/")) body = previewAdmin(url);
   else if (url.pathname === "/pages") body = { pages: [] };
   if (!body) {
     if (previewUser) console.log(`[preview 404] ${req.method} ${url.pathname}${url.search}`);

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -19,6 +20,9 @@ import type { OrderSummary, TicketListItem } from "@/lib/types";
 import { ImagePicker, ticketImageError } from "./ticket-attachment";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
 import styles from "../account.module.css";
+import support from "./support.module.css";
+
+const filters = ["ALL", "OPEN", "ANSWERED", "CLOSED"] as const;
 
 export function ticketTone(status: string): "success" | "muted" | "primary" {
   if (status === "ANSWERED") return "success";
@@ -39,6 +43,7 @@ export function TicketList({
   const fa = locale === "fa";
   const t = dict.tickets;
   const statusMap = t.status as Record<string, string>;
+  const [filter, setFilter] = useState<(typeof filters)[number]>("ALL");
   const { data, loading, error, refetch } = useApi<{ tickets: TicketListItem[] }>(
     token ? "/tickets" : null,
     token ?? undefined,
@@ -61,6 +66,9 @@ export function TicketList({
   const sending = useRef(false);
   const imageError = ticketImageError(image, fa);
   const ready = Boolean(subject.trim() && (body.trim() || image) && !imageError);
+  const visibleTickets = data?.tickets.filter(
+    (ticket) => filter === "ALL" || ticket.status === filter,
+  );
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -108,18 +116,39 @@ export function TicketList({
       locale={locale}
       section="support"
       title={t.title}
-      detail={fa ? "درخواست‌ها و پاسخ‌های پشتیبانی اوستا" : "Your requests and replies from Oosta"}
+      detail={
+        fa
+          ? "برای پیگیری سفارش تیکت ثبت کن. رمز عبور یا کد تأیید را نفرست."
+          : "Open a ticket to follow up on an order. Keep passwords and verification codes private."
+      }
       action={
         <a className={styles.action} href="#new-ticket">
+          <Image src="/icons/support/plus.svg" alt="" width={18} height={18} unoptimized />
           {t.new}
         </a>
       }
     >
-      <div className={styles.columns}>
-        <section className={styles.stack} aria-labelledby="ticket-history">
-          <h2 className="text-lg font-bold" id="ticket-history">
+      <div className={support.columns}>
+        <section className={support.history} aria-labelledby="ticket-history">
+          <h2 className="sr-only" id="ticket-history">
             {fa ? "تیکت‌های من" : "My tickets"}
           </h2>
+          <div
+            className={support.filters}
+            role="group"
+            aria-label={fa ? "وضعیت تیکت" : "Ticket status"}
+          >
+            {filters.map((status) => (
+              <button
+                type="button"
+                key={status}
+                aria-pressed={filter === status}
+                onClick={() => setFilter(status)}
+              >
+                {status === "ALL" ? (fa ? "همه" : "All") : statusMap[status]}
+              </button>
+            ))}
+          </div>
           {loading ? (
             <div className={styles.panel} role="status">
               <Spinner />
@@ -128,30 +157,35 @@ export function TicketList({
           ) : error ? (
             <QueryError message={dict.common.somethingWrong} onRetry={refetch} />
           ) : !data?.tickets.length ? (
-            <p className={styles.panel}>{t.empty}</p>
+            <p className={support.empty}>{t.empty}</p>
+          ) : !visibleTickets?.length ? (
+            <p className={support.empty} role="status">
+              {fa ? "تیکتی با این وضعیت نداری." : "No tickets have this status."}
+            </p>
           ) : (
-            data.tickets.map((ticket) => (
+            visibleTickets.map((ticket) => (
               <Link
                 key={ticket.id}
                 href={`/${locale}/support/${ticket.id}`}
-                className={styles.row}
-                data-tone={ticketTone(ticket.status)}
+                className={support.ticket}
+                data-status={ticket.status}
               >
+                <span className={support.ticketIcon}>
+                  <Image src="/icons/support/chat.svg" alt="" width={20} height={20} unoptimized />
+                </span>
                 <div>
                   <p dir="auto" className={styles.rowTitle}>
                     {ticket.subject}
                   </p>
-                  <p dir="auto" className={`${styles.rowMeta} line-clamp-2`}>
-                    {ticket.lastMessage}
-                  </p>
                   <p className={styles.rowMeta}>
-                    <time dateTime={ticket.updatedAt}>{formatDate(ticket.updatedAt, locale)}</time>
                     {ticket.orderId && (
                       <>
-                        {" · "}
                         {fa ? "سفارش" : "Order"} <bdi dir="ltr">#{ticket.orderId.slice(-8)}</bdi>
+                        {" · "}
                       </>
                     )}
+                    {fa ? "آخرین پیام " : "Last message "}
+                    <time dateTime={ticket.updatedAt}>{formatDate(ticket.updatedAt, locale)}</time>
                   </p>
                 </div>
                 <Badge tone={ticketTone(ticket.status)}>
@@ -162,7 +196,7 @@ export function TicketList({
           )}
         </section>
         <section
-          className={`${styles.panel} ${styles.stack} scroll-mt-24`}
+          className={`${styles.panel} ${styles.stack} ${support.composer} scroll-mt-24`}
           id="new-ticket"
           aria-labelledby="new-ticket-title"
         >
@@ -239,6 +273,9 @@ export function TicketList({
               </p>
             )}
             <Button type="submit" disabled={busy || !ready}>
+              {!busy && (
+                <Image src="/icons/support/send.svg" alt="" width={18} height={18} unoptimized />
+              )}
               {busy ? <Spinner /> : t.send}
             </Button>
           </form>

@@ -60,6 +60,11 @@ Module._load = function (request, ...args) {
     return {
       useApi: (url, token) => {
         assert.equal(token, "test-session");
+        // The sidebar polls the manual supplier queue; jobs lists render empty here.
+        if (url === "/admin/suppliers/manual/pending")
+          return { data: { enabled: true, count: 3 }, loading: false, refetch: () => {} };
+        if (url?.startsWith("/admin/suppliers/manual"))
+          return { data: { jobs: [] }, loading: false, refetch: () => {} };
         if (url === "/admin/blu/status")
           return { data: { state: "idle", checkedAt: today }, loading: false, refetch: () => {} };
         const pagination = { page: emptyLastPage ? 2 : 1, pageSize: 50, total: 1, totalPages: 1 };

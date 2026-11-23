@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { SeoAssistant } from "@/components/admin/seo-assistant";
 import { PlanRow, type EditablePlan } from "@/components/admin/plan-row";
 import { QueryError } from "@/components/query-error";
+import styles from "./admin.module.css";
 import type { Locale } from "@/lib/i18n";
 import type { Category, ProductType, SpecRow } from "@/lib/types";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
@@ -294,405 +295,422 @@ export function AdminProductDetail({
         : t.bulkGiftcardHelp;
 
   return (
-    <Container className="space-y-6 py-8">
-      <Link href={`/${locale}/admin/products`} className="text-sm text-muted hover:text-foreground">
-        ← {t.back}
-      </Link>
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="min-w-0 break-words text-2xl font-bold">{product.name}</h1>
-        <div className="flex items-center gap-2">
+    <div className={styles.dashboard}>
+      <header className={styles.dashboardHeader}>
+        <div>
+          <Link href={`/${locale}/admin/products`} className={styles.backLink}>
+            {fa ? "→" : "←"} {t.back}
+          </Link>
+          <h1 className="min-w-0 break-words">{product.name}</h1>
+          <p className={styles.today} dir="ltr">
+            /{product.slug}
+          </p>
+        </div>
+        <div className={styles.headerActions}>
           {product.isFeatured && <Badge tone="primary">{t.featured}</Badge>}
           <Badge tone={product.isActive ? "success" : "muted"}>
             {product.isActive ? t.active : t.inactive}
           </Badge>
-        </div>
-      </div>
-      <nav aria-label={fa ? "بخش‌های محصول" : "Product sections"} className="flex flex-wrap gap-2">
-        <a
-          href="#product-plans"
-          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm"
-        >
-          {t.plans}
-        </a>
-        {internalPlans.length > 0 && (
           <a
-            href="#product-inventory"
-            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm"
+            href={`/${locale}/products/${encodeURIComponent(product.slug)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.secondaryLink}
           >
-            {fa ? "افزودن موجودی داخلی" : "Add internal stock"}
+            {fa ? "مشاهده در سایت" : "View on site"}
           </a>
-        )}
-      </nav>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Images: primary + gallery */}
-        <Card className="space-y-4">
-          <h2 className="font-semibold">{t.productImage}</h2>
-          <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-border bg-surface">
-            {imageUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={imageUrl} alt={product.name} className="h-full w-full object-cover" />
-            ) : (
-              <span className="text-sm text-muted">{t.noImage}</span>
-            )}
-          </div>
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            onChange={(e) => setImgFile(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90"
-          />
-          {imgMsg && <p className="text-sm text-danger">{imgMsg}</p>}
-          <div className="flex gap-2">
-            <Button size="sm" onClick={uploadPrimary} disabled={!imgFile || imgBusy}>
-              {imgBusy ? <Spinner /> : product.hasImage ? t.changeImage : t.uploadImage}
-            </Button>
-            {product.hasImage && (
-              <Button size="sm" variant="outline" onClick={removePrimary} disabled={imgBusy}>
-                {t.removeImage}
-              </Button>
-            )}
-          </div>
-
-          <div className="border-t border-border pt-3">
-            <p className="mb-2 text-sm font-medium">{t.gallery}</p>
-            {product.galleryImageIds.length > 0 && (
-              <div className="mb-2 grid grid-cols-3 gap-2">
-                {product.galleryImageIds.map((gid) => (
-                  <div
-                    key={gid}
-                    className="group relative aspect-square overflow-hidden rounded-md border border-border"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={assetUrl(`/product-images/${gid}`)}
-                      alt=""
-                      className="h-full w-full object-cover"
+        </div>
+      </header>
+      <div className={styles.editorGrid}>
+        <div className={styles.editorMain}>
+          <Card id="product-details" className="space-y-3 scroll-mt-24">
+            <h2 className="font-semibold">{t.editDetails}</h2>
+            <form onSubmit={saveDetails} className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">{t.name}</span>
+                    <Input value={name} onChange={(e) => setName(e.target.value)} required />
+                  </label>
+                </div>
+                <div>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">{t.slug}</span>
+                    <Input
+                      value={slug}
+                      onChange={(e) => setSlug(e.target.value)}
+                      required
+                      dir="ltr"
                     />
-                    <button
-                      onClick={() => removeGalleryImage(gid)}
-                      className="absolute end-1 top-1 rounded bg-danger px-1.5 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
+                  </label>
+                </div>
               </div>
-            )}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={(e) => setGalFile(e.target.files?.[0] ?? null)}
-              className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface file:px-3 file:py-2 file:text-sm hover:file:opacity-90"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              className="mt-2"
-              onClick={addGalleryImage}
-              disabled={!galFile || imgBusy}
-            >
-              {t.addImage}
-            </Button>
-          </div>
-        </Card>
-
-        {/* Editable details */}
-        <Card className="space-y-3 lg:col-span-2">
-          <h2 className="font-semibold">{t.editDetails}</h2>
-          <form onSubmit={saveDetails} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="block">
-                  <span className="mb-1 block text-sm text-muted">{t.name}</span>
-                  <Input value={name} onChange={(e) => setName(e.target.value)} required />
+                  <span className="mb-1 block text-sm text-muted">{t.shortDescription}</span>
+                  <Input value={shortDesc} onChange={(e) => setShortDesc(e.target.value)} />
                 </label>
               </div>
               <div>
                 <label className="block">
-                  <span className="mb-1 block text-sm text-muted">{t.slug}</span>
-                  <Input
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
+                  <span className="mb-1 block text-sm text-muted">{t.description}</span>
+                  <textarea
+                    value={desc}
+                    onChange={(e) => setDesc(e.target.value)}
+                    rows={6}
                     required
-                    dir="ltr"
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
                   />
                 </label>
+                <p className="mt-1 text-xs text-muted">{t.markdownHint}</p>
               </div>
-            </div>
-            <div>
-              <label className="block">
-                <span className="mb-1 block text-sm text-muted">{t.shortDescription}</span>
-                <Input value={shortDesc} onChange={(e) => setShortDesc(e.target.value)} />
-              </label>
-            </div>
-            <div>
-              <label className="block">
-                <span className="mb-1 block text-sm text-muted">{t.description}</span>
-                <textarea
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  rows={6}
-                  required
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
-                />
-              </label>
-              <p className="mt-1 text-xs text-muted">{t.markdownHint}</p>
-            </div>
 
-            {/* SEO */}
-            <div className="rounded-lg border border-border p-3">
-              <p className="mb-2 text-sm font-medium">{t.seo}</p>
-              <div className="space-y-2">
-                <Input
-                  placeholder={t.metaTitle}
-                  value={metaTitle}
-                  onChange={(e) => setMetaTitle(e.target.value)}
-                />
-                <textarea
-                  placeholder={t.metaDescription}
-                  value={metaDescription}
-                  onChange={(e) => setMetaDescription(e.target.value)}
-                  rows={2}
-                  className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
-                />
-                <p className="text-xs text-muted">{t.seoHint}</p>
+              {/* SEO */}
+              <div className="rounded-lg border border-border p-3">
+                <p className="mb-2 text-sm font-medium">{t.seo}</p>
+                <div className="space-y-2">
+                  <Input
+                    placeholder={t.metaTitle}
+                    value={metaTitle}
+                    onChange={(e) => setMetaTitle(e.target.value)}
+                  />
+                  <textarea
+                    placeholder={t.metaDescription}
+                    value={metaDescription}
+                    onChange={(e) => setMetaDescription(e.target.value)}
+                    rows={2}
+                    className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
+                  />
+                  <p className="text-xs text-muted">{t.seoHint}</p>
+                </div>
               </div>
-            </div>
 
-            {/* Specifications editor */}
-            <div>
-              <label className="mb-1 block text-sm text-muted">{t.specifications}</label>
-              <div className="space-y-2">
-                {specs.map((row, i) => (
-                  <div key={i} className="flex gap-2">
-                    <Input
-                      placeholder={t.specLabel}
-                      value={row.label}
-                      onChange={(e) =>
-                        setSpecs((s) =>
-                          s.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)),
-                        )
-                      }
-                      className="w-1/3"
-                    />
-                    <Input
-                      placeholder={t.specValue}
-                      value={row.value}
-                      onChange={(e) =>
-                        setSpecs((s) =>
-                          s.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)),
-                        )
-                      }
-                      className="flex-1"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setSpecs((s) => s.filter((_, j) => j !== i))}
+              {/* Specifications editor */}
+              <div>
+                <label className="mb-1 block text-sm text-muted">{t.specifications}</label>
+                <div className="space-y-2">
+                  {specs.map((row, i) => (
+                    <div key={i} className="flex gap-2">
+                      <Input
+                        placeholder={t.specLabel}
+                        value={row.label}
+                        onChange={(e) =>
+                          setSpecs((s) =>
+                            s.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)),
+                          )
+                        }
+                        className="w-1/3"
+                      />
+                      <Input
+                        placeholder={t.specValue}
+                        value={row.value}
+                        onChange={(e) =>
+                          setSpecs((s) =>
+                            s.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)),
+                          )
+                        }
+                        className="flex-1"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSpecs((s) => s.filter((_, j) => j !== i))}
+                      >
+                        ✕
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => setSpecs((s) => [...s, { label: "", value: "" }])}
+                >
+                  + {t.addSpec}
+                </Button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">{t.category}</span>
+                    <select
+                      value={catId}
+                      onChange={(e) => setCatId(e.target.value)}
+                      required
+                      className={selectClass}
                     >
-                      ✕
-                    </Button>
-                  </div>
-                ))}
+                      {categories.data?.categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">{t.type}</span>
+                    <select
+                      value={type}
+                      onChange={(e) => setType(e.target.value as ProductType)}
+                      className={selectClass}
+                    >
+                      {productTypes.map((tp) => (
+                        <option key={tp} value={tp}>
+                          {tp}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="mt-2"
-                onClick={() => setSpecs((s) => [...s, { label: "", value: "" }])}
-              >
-                + {t.addSpec}
-              </Button>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block">
-                  <span className="mb-1 block text-sm text-muted">{t.category}</span>
-                  <select
-                    value={catId}
-                    onChange={(e) => setCatId(e.target.value)}
-                    required
-                    className={selectClass}
-                  >
-                    {categories.data?.categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={(e) => setActive(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  {t.active}
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={featured}
+                    onChange={(e) => setFeatured(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  {t.featured}
                 </label>
               </div>
-              <div>
-                <label className="block">
-                  <span className="mb-1 block text-sm text-muted">{t.type}</span>
-                  <select
-                    value={type}
-                    onChange={(e) => setType(e.target.value as ProductType)}
-                    className={selectClass}
-                  >
-                    {productTypes.map((tp) => (
-                      <option key={tp} value={tp}>
-                        {tp}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={active}
-                  onChange={(e) => setActive(e.target.checked)}
-                  className="accent-primary"
-                />
-                {t.active}
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={featured}
-                  onChange={(e) => setFeatured(e.target.checked)}
-                  className="accent-primary"
-                />
-                {t.featured}
-              </label>
-            </div>
-            {detailsMsg && <p className="text-sm text-muted">{detailsMsg}</p>}
-            <Button type="submit" disabled={savingDetails}>
-              {savingDetails ? t.saving : t.save}
-            </Button>
-          </form>
-        </Card>
-      </div>
-
-      {/* SEO assistant */}
-      <SeoAssistant
-        locale={locale}
-        dict={dict}
-        token={token ?? undefined}
-        values={{
-          name,
-          slug,
-          shortDescription: shortDesc,
-          description: desc,
-          metaTitle,
-          metaDescription,
-          hasImage: product.hasImage,
-          planCount: product.plans.length,
-          specCount: specs.filter((s) => s.label.trim() || s.value.trim()).length,
-          category: product.category.name,
-          type,
-        }}
-        onApply={(r) => {
-          setMetaTitle(r.metaTitle);
-          setMetaDescription(r.metaDescription);
-          if (r.shortDescription) setShortDesc(r.shortDescription);
-        }}
-      />
-
-      {/* Plans with sale price */}
-      <Card id="product-plans" className="scroll-mt-24">
-        <h2 className="mb-3 font-semibold">{t.plans}</h2>
-        <div className="space-y-2">
-          {product.plans.map((pl) => (
-            <PlanRow
-              key={pl.id}
-              plan={pl}
-              dict={dict}
-              token={token ?? undefined}
-              onChanged={() => setReload((r) => r + 1)}
-            />
-          ))}
-        </div>
-        <form onSubmit={addPlan} className="mt-4 flex flex-wrap items-end gap-2">
-          <Input
-            placeholder={t.planLabel}
-            value={plLabel}
-            onChange={(e) => setPlLabel(e.target.value)}
-            required
-            className="min-w-32 flex-1"
-          />
-          <Input
-            placeholder={t.price}
-            type="number"
-            value={plPrice}
-            onChange={(e) => setPlPrice(e.target.value)}
-            required
-            className="w-32"
-          />
-          <Input
-            placeholder={t.salePrice}
-            type="number"
-            value={plSale}
-            onChange={(e) => setPlSale(e.target.value)}
-            className="w-32"
-          />
-          <Button type="submit" disabled={plBusy}>
-            {plBusy ? t.saving : t.addPlan}
-          </Button>
-        </form>
-        {plErr && <p className="mt-2 text-sm text-danger">{plErr}</p>}
-      </Card>
-
-      <Card id="product-inventory" className="scroll-mt-24">
-        <h2 className="font-semibold">{t.bulkImport}</h2>
-        {internalPlans.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">
-            {fa
-              ? "برای افزودن موجودی، ابتدا یک پلن با منبع داخلی بساز."
-              : "Create an internal plan before adding stock."}
-          </p>
-        ) : (
-          <>
-            <p className="mb-3 mt-1 text-xs text-muted">{bulkHelp}</p>
-            <form onSubmit={importBulk} className="space-y-2">
-              <select
-                value={selectedBulkPlan}
-                onChange={(e) => setBulkPlan(e.target.value)}
-                required
-                aria-label={t.selectPlan}
-                className={selectClass}
-              >
-                <option value="" disabled>
-                  {t.selectPlan}
-                </option>
-                {internalPlans.map((pl) => (
-                  <option key={pl.id} value={pl.id}>
-                    {pl.label}
-                    {!pl.isActive ? ` · ${t.inactive}` : ""}
-                  </option>
-                ))}
-              </select>
-              <textarea
-                value={bulkText}
-                onChange={(e) => {
-                  if (e.target.value.trim() && selectedBulkPlan && !bulkPlan)
-                    setBulkPlan(selectedBulkPlan);
-                  setBulkText(e.target.value);
-                }}
-                rows={5}
-                required
-                aria-label={t.bulkImport}
-                spellCheck={false}
-                autoComplete="off"
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-primary"
-                dir="ltr"
-              />
-              {bulkMsg && <p className="text-sm text-muted">{bulkMsg}</p>}
-              <Button type="submit" disabled={bulkBusy || !selectedBulkPlan || !bulkText.trim()}>
-                {bulkBusy ? t.saving : t.import}
+              {detailsMsg && <p className="text-sm text-muted">{detailsMsg}</p>}
+              <Button type="submit" disabled={savingDetails}>
+                {savingDetails ? t.saving : t.save}
               </Button>
             </form>
-          </>
-        )}
-      </Card>
-    </Container>
+          </Card>
+          {/* Plans with sale price */}
+          <Card id="product-plans" className="scroll-mt-24">
+            <h2 className="mb-3 font-semibold">{t.plans}</h2>
+            <div className="space-y-2">
+              {product.plans.map((pl) => (
+                <PlanRow
+                  key={pl.id}
+                  plan={pl}
+                  dict={dict}
+                  token={token ?? undefined}
+                  onChanged={() => setReload((r) => r + 1)}
+                />
+              ))}
+            </div>
+            <form onSubmit={addPlan} className="mt-4 flex flex-wrap items-end gap-2">
+              <Input
+                placeholder={t.planLabel}
+                value={plLabel}
+                onChange={(e) => setPlLabel(e.target.value)}
+                required
+                className="min-w-32 flex-1"
+              />
+              <Input
+                placeholder={t.price}
+                type="number"
+                value={plPrice}
+                onChange={(e) => setPlPrice(e.target.value)}
+                required
+                className="w-32"
+              />
+              <Input
+                placeholder={t.salePrice}
+                type="number"
+                value={plSale}
+                onChange={(e) => setPlSale(e.target.value)}
+                className="w-32"
+              />
+              <Button type="submit" disabled={plBusy}>
+                {plBusy ? t.saving : t.addPlan}
+              </Button>
+            </form>
+            {plErr && <p className="mt-2 text-sm text-danger">{plErr}</p>}
+          </Card>
+
+          <div className={styles.editorPair}>
+            <Card id="product-inventory" className="scroll-mt-24">
+              <h2 className="font-semibold">{t.bulkImport}</h2>
+              {internalPlans.length === 0 ? (
+                <p className="mt-2 text-sm text-muted">
+                  {fa
+                    ? "برای افزودن موجودی، ابتدا یک پلن با منبع داخلی بساز."
+                    : "Create an internal plan before adding stock."}
+                </p>
+              ) : (
+                <>
+                  <p className="mb-3 mt-1 text-xs text-muted">{bulkHelp}</p>
+                  <form onSubmit={importBulk} className="space-y-2">
+                    <select
+                      value={selectedBulkPlan}
+                      onChange={(e) => setBulkPlan(e.target.value)}
+                      required
+                      aria-label={t.selectPlan}
+                      className={selectClass}
+                    >
+                      <option value="" disabled>
+                        {t.selectPlan}
+                      </option>
+                      {internalPlans.map((pl) => (
+                        <option key={pl.id} value={pl.id}>
+                          {pl.label}
+                          {!pl.isActive ? ` · ${t.inactive}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <textarea
+                      value={bulkText}
+                      onChange={(e) => {
+                        if (e.target.value.trim() && selectedBulkPlan && !bulkPlan)
+                          setBulkPlan(selectedBulkPlan);
+                        setBulkText(e.target.value);
+                      }}
+                      rows={5}
+                      required
+                      aria-label={t.bulkImport}
+                      spellCheck={false}
+                      autoComplete="off"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-primary"
+                      dir="ltr"
+                    />
+                    {bulkMsg && <p className="text-sm text-muted">{bulkMsg}</p>}
+                    <Button
+                      type="submit"
+                      disabled={bulkBusy || !selectedBulkPlan || !bulkText.trim()}
+                    >
+                      {bulkBusy ? t.saving : t.import}
+                    </Button>
+                  </form>
+                </>
+              )}
+            </Card>
+            <Card className="space-y-4">
+              <h2 className="font-semibold">{t.productImage}</h2>
+              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-border bg-surface">
+                {imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={imageUrl} alt={product.name} className="h-full w-full object-cover" />
+                ) : (
+                  <span className="text-sm text-muted">{t.noImage}</span>
+                )}
+              </div>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(e) => setImgFile(e.target.files?.[0] ?? null)}
+                className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:opacity-90"
+              />
+              {imgMsg && <p className="text-sm text-danger">{imgMsg}</p>}
+              <div className="flex gap-2">
+                <Button size="sm" onClick={uploadPrimary} disabled={!imgFile || imgBusy}>
+                  {imgBusy ? <Spinner /> : product.hasImage ? t.changeImage : t.uploadImage}
+                </Button>
+                {product.hasImage && (
+                  <Button size="sm" variant="outline" onClick={removePrimary} disabled={imgBusy}>
+                    {t.removeImage}
+                  </Button>
+                )}
+              </div>
+
+              <div className="border-t border-border pt-3">
+                <p className="mb-2 text-sm font-medium">{t.gallery}</p>
+                {product.galleryImageIds.length > 0 && (
+                  <div className="mb-2 grid grid-cols-3 gap-2">
+                    {product.galleryImageIds.map((gid) => (
+                      <div
+                        key={gid}
+                        className="group relative aspect-square overflow-hidden rounded-md border border-border"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={assetUrl(`/product-images/${gid}`)}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          onClick={() => removeGalleryImage(gid)}
+                          className="absolute end-1 top-1 rounded bg-danger px-1.5 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={(e) => setGalFile(e.target.files?.[0] ?? null)}
+                  className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-surface file:px-3 file:py-2 file:text-sm hover:file:opacity-90"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={addGalleryImage}
+                  disabled={!galFile || imgBusy}
+                >
+                  {t.addImage}
+                </Button>
+              </div>
+            </Card>
+          </div>
+        </div>
+        <aside className={styles.editorAside}>
+          <nav aria-label={fa ? "بخش‌های محصول" : "Product sections"} className={styles.editorNav}>
+            <a href="#product-details">{fa ? "اطلاعات پایه و توضیحات" : "Details"}</a>
+            <a
+              href="#product-plans"
+              className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm"
+            >
+              {t.plans}
+            </a>
+            {internalPlans.length > 0 && (
+              <a
+                href="#product-inventory"
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm"
+              >
+                {fa ? "افزودن موجودی داخلی" : "Add internal stock"}
+              </a>
+            )}
+          </nav>
+
+          {/* SEO assistant */}
+          <SeoAssistant
+            locale={locale}
+            dict={dict}
+            token={token ?? undefined}
+            values={{
+              name,
+              slug,
+              shortDescription: shortDesc,
+              description: desc,
+              metaTitle,
+              metaDescription,
+              hasImage: product.hasImage,
+              planCount: product.plans.length,
+              specCount: specs.filter((s) => s.label.trim() || s.value.trim()).length,
+              category: product.category.name,
+              type,
+            }}
+            onApply={(r) => {
+              setMetaTitle(r.metaTitle);
+              setMetaDescription(r.metaDescription);
+              if (r.shortDescription) setShortDesc(r.shortDescription);
+            }}
+          />
+        </aside>
+      </div>
+    </div>
   );
 }

@@ -143,7 +143,7 @@ export function AdminApiKeys({ locale, dict }: { locale: Locale; dict: Dictionar
                   {t.lastUsed}: {k.lastUsedAt ? formatDate(k.lastUsedAt, locale) : t.never}
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={() => revoke(k.id)}>
+              <Button size="sm" variant="danger" onClick={() => revoke(k.id)}>
                 {t.revoke}
               </Button>
             </Card>

@@ -1,0 +1,220 @@
+.columns {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.history,
+.timeline {
+  min-width: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 1rem;
+  background: var(--c-card);
+}
+
+.history {
+  overflow: hidden;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.75rem 1rem;
+}
+
+.filters button {
+  min-height: 2rem;
+  padding-inline: 0.75rem;
+  border-radius: 999px;
+  background: var(--c-surface);
+  color: var(--c-muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.filters button[aria-pressed="true"] {
+  background: var(--c-navy);
+  color: #fff;
+}
+
+.filters button:focus-visible,
+.ticket:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: -2px;
+}
+
+.ticket {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 5rem;
+  padding: 0.875rem 1rem;
+  border-block-start: 1px solid var(--c-border);
+}
+
+.ticket[data-status="ANSWERED"],
+.ticket:hover {
+  background: color-mix(in srgb, var(--c-primary) 9%, var(--c-card));
+}
+
+.ticketIcon {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 0.75rem;
+  background: var(--c-surface);
+}
+
+.empty {
+  padding: 1rem;
+  color: var(--c-muted);
+}
+
+.composer input,
+.composer textarea,
+.reply textarea {
+  background: var(--c-card);
+}
+
+.threadTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.orderLink:hover {
+  text-decoration: underline;
+}
+
+.timeline {
+  padding: 1.5rem;
+  background: var(--c-surface);
+}
+
+.messages {
+  display: grid;
+  gap: 1.125rem;
+}
+
+.bubble {
+  justify-self: start;
+  width: fit-content;
+  max-width: min(85%, 35rem);
+  padding: 1rem;
+  border: 1px solid var(--c-border);
+  border-radius: 0.25rem 1.125rem 1.125rem 1.125rem;
+  border-start-start-radius: 0.25rem;
+  border-start-end-radius: 1.125rem;
+  background: var(--c-card);
+  overflow-wrap: anywhere;
+}
+
+.bubble[data-staff="true"] {
+  justify-self: end;
+  border-color: transparent;
+  border-start-start-radius: 1.125rem;
+  border-start-end-radius: 0.25rem;
+  background: var(--c-navy);
+  color: #f3f6f8;
+}
+
+.bubble strong {
+  color: var(--c-primary);
+}
+
+.bubble[data-staff="true"] strong {
+  color: var(--c-mint);
+}
+
+.bubble time {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
+.bubble p {
+  white-space: pre-wrap;
+}
+
+.replyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+@media (min-width: 60rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .ticket {
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+
+  .timeline {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .bubble {
+    max-width: 88%;
+    padding: 0.75rem 1rem;
+  }
+
+  .reply {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    padding: 0.75rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .reply textarea {
+    min-height: 3rem;
+    background: var(--c-surface);
+  }
+
+  .reply[data-compact="true"] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .reply[data-compact="true"] > label {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .reply[data-compact="true"] textarea {
+    height: 3rem;
+    resize: none;
+  }
+
+  .reply[data-compact="true"] .replyActions {
+    display: contents;
+  }
+
+  .reply[data-compact="true"] .replyActions > div {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .reply[data-compact="true"] .replyActions > button {
+    grid-column: 3;
+    grid-row: 1;
+    padding-inline: 0.75rem;
+  }
+
+  .reply[data-compact="true"] .replyActions > button span {
+    display: none;
+  }
+}

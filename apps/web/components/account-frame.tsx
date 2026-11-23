@@ -75,7 +75,7 @@ export function AccountFrame({
   }, [section]);
   return (
     <Container className={styles.shell}>
-      <div className={styles.layout}>
+      <div className={styles.layout} data-account-section={section}>
         <aside className={styles.sideCard}>
           {user && (
             <div className={styles.sideProfile}>
@@ -124,6 +124,25 @@ export function AccountFrame({
                   <path d={icon} />
                 </svg>
                 <span className={styles.navLabel}>{fa ? persian : english}</span>
+                {section === "support" && (
+                  <span className={styles.compactNavLabel} aria-hidden="true">
+                    {id === "overview"
+                      ? fa
+                        ? "سفارش‌ها"
+                        : "Orders"
+                      : id === "inbox"
+                        ? fa
+                          ? "پیام‌ها"
+                          : "Inbox"
+                        : id === "security"
+                          ? fa
+                            ? "امنیت"
+                            : "Security"
+                          : fa
+                            ? "پشتیبانی"
+                            : "Support"}
+                  </span>
+                )}
                 {id === "inbox" && unread > 0 && (
                   <span className={styles.navBadge}>
                     {Math.min(unread, 99).toLocaleString(fa ? "fa-IR" : "en-US")}

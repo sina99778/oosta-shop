@@ -1099,3 +1099,657 @@
     grid-template-columns: 264px minmax(0, 1fr);
   }
 }
+
+/* Admin tables and filter rows (Figma "Admin / سفارش‌ها", "رسیدها", "تیکت‌ها", "محصولات"). */
+.orderFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pills button,
+.moreStatus select {
+  min-height: 40px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-card);
+  padding-inline: 14px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--c-fg);
+  cursor: pointer;
+}
+.pills button:hover,
+.moreStatus select:hover {
+  border-color: var(--c-primary);
+}
+.pills button[aria-pressed="true"],
+.moreStatus select[data-active] {
+  border-color: var(--c-navy);
+  background: var(--c-navy);
+  color: #f3f6f8;
+}
+:global(.dark) .pills button[aria-pressed="true"],
+:global(.dark) .moreStatus select[data-active] {
+  border-color: var(--c-mint);
+  background: var(--c-mint);
+  color: var(--c-navy);
+}
+.orderSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: min(100%, 22rem);
+}
+.searchBox {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+.searchBox svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  color: var(--c-muted);
+  pointer-events: none;
+}
+.searchBox input {
+  padding-inline-start: 36px;
+  border-radius: 12px;
+  background: var(--c-card);
+}
+.tablePanel {
+  padding: 0;
+  overflow: hidden;
+}
+.tablePanel > :not(table) {
+  margin: 16px;
+}
+.ordersTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+.ordersTable thead th {
+  background: var(--c-surface);
+  padding: 10px 16px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--c-muted);
+  text-align: start;
+  white-space: nowrap;
+}
+.ordersTable td {
+  border-top: 1px solid var(--c-border);
+  padding: 12px 16px;
+  vertical-align: middle;
+}
+.orderId {
+  font-weight: 800;
+  color: var(--c-primary);
+  white-space: nowrap;
+}
+.orderId:hover {
+  text-decoration: underline;
+}
+.customerName {
+  display: block;
+  font-weight: 700;
+}
+.customerContact {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--c-muted);
+}
+.orderDate {
+  color: var(--c-muted);
+  white-space: nowrap;
+}
+.ordersTable .orderAmount {
+  font-weight: 800;
+  white-space: nowrap;
+}
+.orderAction {
+  text-align: end;
+}
+.rowButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  border-radius: 10px;
+  background: var(--c-surface);
+  padding-inline: 14px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--c-fg);
+  white-space: nowrap;
+}
+.rowButton:hover {
+  color: var(--c-primary);
+}
+@media (max-width: 767px) {
+  .ordersTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .ordersTable,
+  .ordersTable tbody {
+    display: block;
+  }
+  .ordersTable tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    border-top: 1px solid var(--c-border);
+    padding: 12px 16px;
+  }
+  .ordersTable td {
+    border: 0;
+    padding: 0;
+  }
+  .ordersTable td[data-label]:not(:first-child):not(:nth-child(2))::before {
+    content: attr(data-label) " · ";
+    color: var(--c-muted);
+    font-size: 0.75rem;
+  }
+  .orderAction {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
+}
+
+/* Admin order detail (Figma "Admin / جزئیات سفارش"). */
+.warnAlert {
+  display: grid;
+  gap: 2px;
+  border: 1px solid #f0b46b;
+  border-radius: 14px;
+  background: color-mix(in srgb, #f59e0b 10%, var(--c-card));
+  padding: 14px 18px;
+  font-size: 0.8125rem;
+  line-height: 1.8;
+}
+.warnAlert span {
+  color: var(--c-muted);
+}
+.orderDetailGrid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.tablePanel > header {
+  margin: 16px 16px 12px;
+}
+.factList {
+  display: grid;
+  margin: 0;
+}
+.factList > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--c-border);
+  padding-block: 10px;
+  font-size: 0.8125rem;
+}
+.factList > div:first-child {
+  border-top: 0;
+}
+.factList dt {
+  color: var(--c-muted);
+}
+.factList dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1100px) {
+  .orderDetailGrid {
+    grid-template-columns: minmax(16rem, 0.75fr) minmax(0, 1.25fr);
+  }
+}
+
+/* Receipt review card (Figma "Admin / رسیدها"): preview, details, decision. */
+.receipt[data-layout="review"] {
+  display: grid;
+  gap: 16px;
+}
+.receiptThumb {
+  min-width: 0;
+}
+.thumbButton {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 120px;
+  border: 1px dashed var(--c-border);
+  border-radius: 12px;
+  background: var(--c-surface);
+  color: var(--c-muted);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.thumbButton:hover {
+  border-color: var(--c-primary);
+  color: var(--c-primary);
+}
+.receiptMain {
+  min-width: 0;
+}
+.receipt[data-layout="review"] .receiptHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.receipt[data-layout="review"] .receiptHeader h2 {
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+.receiptBadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.receiptBadges .bankEvidence {
+  margin: 0;
+}
+.receiptSide {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+.receiptSide .receiptActions {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.receiptSide .receiptActions > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+@media (min-width: 1100px) {
+  .receipt[data-layout="review"] {
+    grid-template-columns: 180px minmax(0, 1fr) 260px;
+    align-items: start;
+  }
+  .thumbButton {
+    min-height: 180px;
+  }
+}
+
+/* Ticket queue (Figma "Admin / تیکت‌ها"). */
+.ticketList {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  border-radius: 14px;
+  background: var(--c-card);
+  list-style: none;
+}
+.ticketList > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.ticketList > li + li {
+  border-top: 1px solid var(--c-border);
+}
+.ticketList > li[data-status="OPEN"] {
+  background: color-mix(in srgb, var(--c-primary) 6%, var(--c-card));
+}
+.ticketAvatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--c-surface);
+  font-weight: 800;
+}
+.ticketText {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.ticketSubject {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  color: var(--c-fg);
+  overflow-wrap: anywhere;
+}
+.ticketSubject:hover {
+  color: var(--c-primary);
+}
+.ticketDot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c-primary);
+}
+.ticketText small {
+  font-size: 0.75rem;
+  color: var(--c-muted);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .ticketList > li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .ticketList > li > a:last-child {
+    display: none;
+  }
+}
+
+/* Ticket thread (Figma "Admin / گفت‌وگوی تیکت"): customer card beside the conversation. */
+.backLink {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  font-size: 0.8125rem;
+  color: var(--c-muted);
+}
+.backLink:hover {
+  color: var(--c-fg);
+}
+.panelTitle {
+  margin-bottom: 8px;
+  font-size: 1rem;
+  font-weight: 800;
+}
+.ticketGrid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.conversation {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 14px;
+  background: var(--c-surface);
+  padding: 16px;
+}
+.messages {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.messages > li {
+  justify-self: start;
+  max-width: min(36rem, 90%);
+  border: 1px solid var(--c-border);
+  border-radius: 14px;
+  background: var(--c-card);
+  padding: 10px 14px;
+  font-size: 0.875rem;
+  line-height: 1.85;
+}
+.messages > li[data-staff] {
+  justify-self: end;
+  border-color: var(--c-navy);
+  background: var(--c-navy);
+  color: #eef4f7;
+}
+.messageHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: 0.75rem;
+}
+.messageHead strong {
+  color: var(--c-primary);
+}
+.messages > li[data-staff] .messageHead strong {
+  color: var(--c-mint);
+}
+.messageHead time {
+  color: var(--c-muted);
+}
+.messages > li[data-staff] .messageHead time {
+  color: #a9bccb;
+}
+.replyBox {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+  background: var(--c-card);
+  padding: 12px;
+}
+.replyBox textarea {
+  width: 100%;
+  min-height: 84px;
+  border: 0;
+  background: transparent;
+  font-size: 0.875rem;
+  outline: none;
+  resize: vertical;
+}
+.replyBox button {
+  justify-self: end;
+}
+@media (min-width: 1100px) {
+  .ticketGrid {
+    grid-template-columns: minmax(15rem, 0.6fr) minmax(0, 1.4fr);
+  }
+}
+
+.receiptSide .filterField {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+.receiptSide .filterField input {
+  width: 100%;
+}
+
+/* Products table (Figma "Admin / محصولات"). */
+.productTile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--c-mint-soft);
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--c-navy);
+}
+:global(.dark) .productTile {
+  color: var(--c-mint);
+}
+.productTile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ordersTable .productIdentity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ordersTable .productCounts {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+.ordersTable .productCounts small {
+  font-size: 0.72rem;
+  color: var(--c-muted);
+}
+
+/* Product editor (Figma "Admin / ویرایش محصول"): sections beside a sticky guide column. */
+.editorGrid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.editorMain,
+.editorAside {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.editorPair {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.editorNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 1px solid var(--c-border);
+  border-radius: 14px;
+  background: var(--c-card);
+  padding: 10px;
+}
+.editorNav a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  border-radius: 10px;
+  padding-inline: 12px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--c-fg);
+}
+.editorNav a:hover {
+  background: var(--c-mint-soft);
+}
+@media (min-width: 1100px) {
+  .editorGrid {
+    grid-template-columns: minmax(0, 1fr) 19rem;
+  }
+  .editorAside {
+    position: sticky;
+    top: 16px;
+  }
+  .editorNav {
+    display: grid;
+  }
+  .editorPair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+/* The SEO checklist is one column inside the narrow editor guide. */
+.editorAside :global(.sm\:grid-cols-2) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Review moderation (Figma "Admin / نظرات"): review text beside its actions. */
+.reviewList {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewList > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.reviewBody {
+  display: grid;
+  flex: 1 1 22rem;
+  gap: 4px;
+  min-width: 0;
+}
+.reviewTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.8125rem;
+}
+.reviewTop strong {
+  color: var(--c-primary);
+}
+.reviewStars {
+  color: #b45309;
+  letter-spacing: 0.05em;
+}
+:global(.dark) .reviewStars {
+  color: #fbbf24;
+}
+.reviewComment {
+  font-size: 0.9375rem;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.reviewMeta {
+  font-size: 0.75rem;
+  color: var(--c-muted);
+  overflow-wrap: anywhere;
+}
+.reviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Settings (Figma "Admin / تنظیمات"): two columns of setting cards. */
+.settingsGrid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.settingsColumn {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+@media (min-width: 1100px) {
+  .settingsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Suppliers (Figma "Admin / تأمین‌کننده‌ها"): source cards beside the pricing policy. */
+.supplierTop {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .supplierTop {
+    grid-template-columns: minmax(16rem, 0.8fr) minmax(0, 1.2fr);
+  }
+}

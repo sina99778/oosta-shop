@@ -33,12 +33,14 @@ export function TicketAttachment({
   name,
   size,
   locale,
+  compact = false,
 }: {
   path: string;
   token: string;
   name: string | null;
   size: number;
   locale: Locale;
+  compact?: boolean;
 }) {
   const fa = locale === "fa";
   const [url, setUrl] = useState<string | null>(null);
@@ -62,6 +64,14 @@ export function TicketAttachment({
   }, [path, token]);
 
   const label = name ?? (fa ? "تصویر پیوست" : "Attached image");
+  if (compact && url) {
+    return (
+      <a className={styles.attachmentLink} href={url} target="_blank" rel="noopener noreferrer">
+        <bdi>{label}</bdi>
+        <span>{formatBytes(size, fa)}</span>
+      </a>
+    );
+  }
   return (
     <figure className={styles.attachment}>
       {url ? (

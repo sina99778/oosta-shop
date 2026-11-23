@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useAuth } from "@/lib/auth";
@@ -18,6 +19,7 @@ import type { Dictionary } from "@/app/[locale]/dictionaries";
 import { ticketTone } from "./ticket-list";
 import { ImagePicker, TicketAttachment, ticketImageError } from "./ticket-attachment";
 import styles from "../account.module.css";
+import support from "./support.module.css";
 
 export function TicketThread({
   locale,
@@ -83,10 +85,26 @@ export function TicketThread({
     <AccountFrame
       locale={locale}
       section="support"
-      title={ticket ? <bdi>{ticket.subject}</bdi> : t.title}
+      title={
+        ticket ? (
+          <span className={support.threadTitle}>
+            <bdi>{ticket.subject}</bdi>
+            <Badge tone={ticketTone(ticket.status)}>
+              {statuses[ticket.status] ?? ticket.status}
+            </Badge>
+          </span>
+        ) : (
+          t.title
+        )
+      }
       detail={
-        ticket && (
-          <Badge tone={ticketTone(ticket.status)}>{statuses[ticket.status] ?? ticket.status}</Badge>
+        ticket?.order && (
+          <Link
+            href={`/${locale}/dashboard/orders/${encodeURIComponent(ticket.order.id)}`}
+            className={support.orderLink}
+          >
+            {fa ? "سفارش مرتبط" : "Related order"} <bdi dir="ltr">#{ticket.order.id.slice(-8)}</bdi>
+          </Link>
         )
       }
       action={
@@ -114,40 +132,16 @@ export function TicketThread({
           <QueryError message={dict.common.somethingWrong} onRetry={refetch} />
         ) : (
           <>
-            {ticket.order && (
-              <Link
-                href={`/${locale}/dashboard/orders/${encodeURIComponent(ticket.order.id)}`}
-                className={styles.row}
-              >
-                <div>
-                  <p className={styles.rowTitle}>
-                    {fa ? "سفارش مرتبط" : "Related order"}{" "}
-                    <bdi dir="ltr">#{ticket.order.id.slice(-8)}</bdi>
-                  </p>
-                  <p className={styles.rowMeta}>
-                    <time dateTime={ticket.order.createdAt}>
-                      {formatDate(ticket.order.createdAt, locale)}
-                    </time>
-                  </p>
-                </div>
-              </Link>
-            )}
-            <section
-              className={`${styles.panel} ${styles.stack}`}
-              aria-labelledby="conversation-title"
-            >
-              <div className={styles.factRow}>
-                <h2 id="conversation-title">{fa ? "گفت‌وگو" : "Conversation"}</h2>
-                <Button type="button" variant="outline" onClick={refetch}>
-                  {fa ? "به‌روزرسانی" : "Refresh"}
-                </Button>
-              </div>
-              <ol className={styles.stack}>
+            <section className={support.timeline} aria-labelledby="conversation-title">
+              <h2 className="sr-only" id="conversation-title">
+                {fa ? "گفت‌وگو" : "Conversation"}
+              </h2>
+              <ol className={support.messages}>
                 {ticket.messages.map((message) => (
-                  <li key={message.id} className={styles.message} data-staff={message.isStaff}>
+                  <li key={message.id} className={support.bubble} data-staff={message.isStaff}>
                     <div className={styles.factRow}>
                       <strong className="text-sm">{message.isStaff ? t.staff : t.you}</strong>
-                      <time className="text-xs text-muted" dateTime={message.createdAt}>
+                      <time dateTime={message.createdAt}>
                         {formatDate(message.createdAt, locale)}
                       </time>
                     </div>
@@ -163,15 +157,21 @@ export function TicketThread({
                         name={message.attachment.name}
                         size={message.attachment.size}
                         locale={locale}
+                        compact
                       />
                     )}
                   </li>
                 ))}
               </ol>
             </section>
-            <form onSubmit={reply} className={`${styles.panel} ${styles.stack}`} aria-busy={busy}>
+            <form
+              onSubmit={reply}
+              className={`${styles.panel} ${styles.stack} ${support.reply}`}
+              aria-busy={busy}
+              data-compact={!image && !actionError && ticket.status !== "CLOSED"}
+            >
               <label className="grid gap-2 text-sm font-medium">
-                <span>{t.writeReply}</span>
+                <span className="sr-only">{t.writeReply}</span>
                 <textarea
                   dir="auto"
                   maxLength={5000}
@@ -181,15 +181,9 @@ export function TicketThread({
                   required={!image}
                   disabled={busy}
                   className={styles.textarea}
+                  placeholder={t.writeReply}
                 />
               </label>
-              <ImagePicker
-                id="reply-image"
-                file={image}
-                onChange={setImage}
-                disabled={busy}
-                locale={locale}
-              />
               {imageError && (
                 <p role="alert" className="text-sm text-danger">
                   {imageError}
@@ -207,12 +201,33 @@ export function TicketThread({
                   {actionError}
                 </p>
               )}
-              <div>
+              <div className={support.replyActions}>
+                <ImagePicker
+                  id="reply-image"
+                  file={image}
+                  onChange={setImage}
+                  disabled={busy}
+                  locale={locale}
+                />
                 <Button
                   type="submit"
+                  aria-label={t.send}
                   disabled={busy || (!body.trim() && !image) || Boolean(imageError)}
                 >
-                  {busy ? <Spinner /> : t.send}
+                  {busy ? (
+                    <Spinner />
+                  ) : (
+                    <>
+                      <Image
+                        src="/icons/support/send.svg"
+                        alt=""
+                        width={18}
+                        height={18}
+                        unoptimized
+                      />
+                      <span>{t.send}</span>
+                    </>
+                  )}
                 </Button>
               </div>
             </form>

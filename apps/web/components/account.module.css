@@ -31,6 +31,63 @@
   border-radius: 0.9rem;
   background: var(--c-surface);
 }
+.compactNavLabel {
+  display: none;
+}
+.attachmentLink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  margin-block-start: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--c-border);
+  border-radius: 0.625rem;
+  background: var(--c-card);
+  color: var(--c-fg);
+  font-size: 0.8125rem;
+}
+.attachmentLink:hover {
+  text-decoration: underline;
+}
+@media (max-width: 47.99rem) {
+  [data-account-section="support"] .nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+  [data-account-section="support"] .nav a {
+    position: relative;
+    min-height: 2.5rem;
+    padding-inline: 0.75rem;
+    border-radius: 999px;
+    background: var(--c-surface);
+  }
+  [data-account-section="support"] .nav a[aria-current] {
+    background: var(--c-navy);
+    color: #fff;
+  }
+  [data-account-section="support"] .nav svg {
+    display: none;
+  }
+  [data-account-section="support"] .navLabel {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  [data-account-section="support"] .compactNavLabel {
+    display: inline;
+    font-size: 0.8125rem;
+  }
+}
 @media (min-width: 60rem) {
   .layout {
     grid-template-columns: minmax(14.5rem, 17.25rem) minmax(0, 1fr);

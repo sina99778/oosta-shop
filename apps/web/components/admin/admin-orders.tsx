@@ -15,16 +15,9 @@ import { AdminOrderList } from "./admin-order-list";
 import { ManualSupplierJobs } from "./manual-supplier-jobs";
 import styles from "./admin.module.css";
 
-const statuses = [
-  "PAID",
-  "PENDING_REVIEW",
-  "PENDING",
-  "PAID_PENDING_FULFILLMENT",
-  "FAILED",
-  "REJECTED",
-  "REFUNDED",
-  "EXPIRED",
-];
+// Figma shows the five everyday filters as pills; rarer states stay one tap away.
+const pillStatuses = ["", "PENDING_REVIEW", "PAID_PENDING_FULFILLMENT", "PAID", "FAILED"];
+const otherStatuses = ["PENDING", "REJECTED", "REFUNDED", "EXPIRED"];
 
 export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const { token } = useAuth();
@@ -47,15 +40,55 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
   return (
     <div className={styles.dashboard}>
       <header className={styles.dashboardHeader}>
-        <h1>{dict.admin.orders}</h1>
-        <Link href={`/${locale}/admin/receipts`} className={styles.storeLink}>
-          {fa ? "صف رسیدها" : "Receipt queue"} <span aria-hidden="true">↗</span>
+        <div>
+          <h1>{dict.admin.orders}</h1>
+          {data && (
+            <p className={styles.today}>
+              {number.format(data.pagination.total)}{" "}
+              {fa ? "سفارش در این فیلتر" : "orders in this view"}
+            </p>
+          )}
+        </div>
+        <Link href={`/${locale}/admin/receipts`} className={styles.secondaryLink}>
+          {fa ? "صف رسیدها" : "Receipt queue"}
         </Link>
       </header>
-      <ManualSupplierJobs locale={locale} />
-      <section className={styles.panel}>
+      <div className={styles.orderFilters}>
+        <div className={styles.pills} role="group" aria-label={fa ? "وضعیت سفارش" : "Order status"}>
+          {pillStatuses.map((value) => (
+            <button
+              key={value || "all"}
+              type="button"
+              aria-pressed={status === value}
+              onClick={() => {
+                setStatus(value);
+                setPage(1);
+              }}
+            >
+              {value ? (copy[value] ?? value) : dict.common.all}
+            </button>
+          ))}
+          <label className={styles.moreStatus}>
+            <span className="sr-only">{fa ? "سایر وضعیت‌ها" : "Other statuses"}</span>
+            <select
+              value={otherStatuses.includes(status) ? status : ""}
+              data-active={otherStatuses.includes(status) || undefined}
+              onChange={(event) => {
+                setStatus(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">{fa ? "سایر وضعیت‌ها" : "Other statuses"}</option>
+              {otherStatuses.map((value) => (
+                <option key={value} value={value}>
+                  {copy[value] ?? value}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <form
-          className={styles.toolbar}
+          className={styles.orderSearch}
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
@@ -69,14 +102,29 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
             setPage(1);
           }}
         >
-          <label className={styles.filterField}>
-            <span>{fa ? "شماره سفارش" : "Order number"}</span>
+          <label className={styles.searchBox}>
+            <span className="sr-only">{fa ? "شماره سفارش" : "Order number"}</span>
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
             <Input
               type="search"
               dir="ltr"
               maxLength={101}
               value={input}
-              placeholder={fa ? "کد کامل یا ۸ نویسهٔ پایانی" : "Full ID or last 8 characters"}
+              placeholder={
+                fa ? "جست‌وجوی شماره سفارش (کامل یا ۸ نویسهٔ آخر)" : "Order number (full or last 8)"
+              }
               aria-invalid={invalid}
               aria-describedby={invalid ? "order-search-error" : undefined}
               onChange={(event) => {
@@ -92,36 +140,16 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
           <button type="submit" className={styles.quietButton}>
             {fa ? "جست‌وجو" : "Search"}
           </button>
-          <label className={styles.filterField}>
-            <span>{fa ? "وضعیت سفارش" : "Order status"}</span>
-            <select
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="">{dict.common.all}</option>
-              {statuses.map((value) => (
-                <option key={value} value={value}>
-                  {copy[value] ?? value}
-                </option>
-              ))}
-            </select>
-          </label>
-          {data && (
-            <p className={styles.resultCount} aria-live="polite">
-              {number.format(data.pagination.total)} {fa ? "سفارش" : "orders"}
-            </p>
-          )}
         </form>
-        {invalid && (
-          <p id="order-search-error" role="alert" className="mt-2 text-sm text-danger">
-            {fa
-              ? "شمارهٔ کامل یا ۸ نویسهٔ پایانی آن را وارد کن."
-              : "Enter the full ID or the last eight letters and digits."}
-          </p>
-        )}
+      </div>
+      {invalid && (
+        <p id="order-search-error" role="alert" className="text-sm text-danger">
+          {fa
+            ? "شمارهٔ کامل یا ۸ نویسهٔ پایانی آن را وارد کن."
+            : "Enter the full ID or the last eight letters and digits."}
+        </p>
+      )}
+      <section className={`${styles.panel} ${styles.tablePanel}`} aria-live="polite">
         {loading ? (
           <div role="status" className={styles.empty}>
             <Spinner className="size-5" />
@@ -158,6 +186,7 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
           </>
         )}
       </section>
+      <ManualSupplierJobs locale={locale} />
     </div>
   );
 }

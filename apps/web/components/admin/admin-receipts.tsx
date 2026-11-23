@@ -65,7 +65,14 @@ export function AdminReceipts({
         {orderId ? (
           <h2>{fa ? "رسیدهای این سفارش" : "Order receipts"}</h2>
         ) : (
-          <h1>{fa ? "بررسی رسیدهای پرداخت" : "Payment receipt review"}</h1>
+          <div>
+            <h1>{fa ? "بررسی رسیدهای پرداخت" : "Payment receipt review"}</h1>
+            <p className={styles.today}>
+              {fa
+                ? "سفارش بلافاصله پس از تأیید رسید، خودکار تحویل می‌شود."
+                : "Orders are delivered automatically once the receipt is approved."}
+            </p>
+          </div>
         )}
         <button type="button" className={styles.quietButton} onClick={refetch} disabled={loading}>
           {dict.admin.bluStatus.refresh}
@@ -222,120 +229,144 @@ function ReceiptRow({
   }
 
   return (
-    <article className={styles.receipt}>
-      <header className={styles.receiptHeader}>
-        <div>
-          {showOrderLink && (
-            <Link href={`/${locale}/admin/orders/${r.order.id}`} className={styles.inlineLink}>
-              {t.order} <bdi>#{r.order.id.slice(-8)}</bdi>
-            </Link>
-          )}
-          <h2 dir="auto">{r.order.user.name}</h2>
-        </div>
-        <div>
-          <strong className={styles.receiptAmount}>
-            {formatPrice(r.order.totalAmount, r.order.currency, locale)}
-          </strong>
-          <Badge tone={tone(r.status)}>
-            {t[r.status.toLowerCase() as "pending" | "approved" | "rejected"]}
-          </Badge>
-        </div>
-      </header>
-      <dl className={styles.receiptFacts}>
-        <div>
-          <dt>{t.customer}</dt>
-          <dd>
-            <bdi>{who}</bdi>
-          </dd>
-        </div>
-        <div>
-          <dt>{t.uploaded}</dt>
-          <dd>
-            <time dateTime={r.createdAt}>{formatDate(r.createdAt, locale)}</time>
-          </dd>
-        </div>
-        <div>
-          <dt>{fa ? "وضعیت سفارش" : "Order status"}</dt>
-          <dd>{statusMap[r.order.paymentStatus] ?? r.order.paymentStatus}</dd>
-        </div>
-        {r.reference && (
-          <div>
-            <dt>{t.note}</dt>
-            <dd>
-              <bdi>{r.reference}</bdi>
-            </dd>
-          </div>
-        )}
-        {r.reviewerNote && (
-          <div>
-            <dt>{fa ? "یادداشت مدیر" : "Review note"}</dt>
-            <dd dir="auto">{r.reviewerNote}</dd>
-          </div>
-        )}
-      </dl>
-
-      <div className={styles.receiptPreview}>
-        {r.bankEvidence && (
-          <p className={styles.bankEvidence} data-blocked={bankBlocked}>
-            <span aria-hidden="true" />
-            {t.bluEvidence[r.bankEvidence]}
-          </p>
-        )}
-        <Button
+    <article className={styles.receipt} data-layout="review">
+      <div className={styles.receiptThumb}>
+        <button
           type="button"
-          variant="outline"
+          className={styles.thumbButton}
           onClick={toggleImage}
           disabled={imgLoading}
           aria-expanded={!!image}
         >
-          {imgLoading ? <Spinner /> : image ? t.hide : t.view}
-        </Button>
+          {imgLoading ? (
+            <Spinner />
+          ) : (
+            <svg
+              aria-hidden="true"
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <circle cx="9" cy="10" r="2" />
+              <path d="m21 16-5-5-9 9" />
+            </svg>
+          )}
+          <span>{image ? t.hide : t.view}</span>
+        </button>
       </div>
 
-      {image &&
-        (image.isPdf ? (
-          <a
-            href={image.url}
-            download="receipt.pdf"
-            className="block text-sm text-primary underline"
-          >
-            {fa ? "دانلود رسید (PDF)" : "Download receipt (PDF)"}
-          </a>
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={image.url} alt={t.view} className={styles.receiptImage} />
-        ))}
-
-      {r.status === "PENDING" && (
-        <div className={styles.receiptActions}>
-          <label className={styles.filterField}>
-            <span>{t.reviewNote}</span>
-            <Input value={note} onChange={(e) => setNote(e.target.value)} />
-          </label>
-          <div>
-            <Button
-              type="button"
-              onClick={() => review("approve")}
-              disabled={busy || bankBlocked || orderClosed}
-            >
-              {busy ? <Spinner /> : t.approve}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => review("reject")}
-              disabled={busy}
-            >
-              {t.reject}
-            </Button>
+      <div className={styles.receiptMain}>
+        <header className={styles.receiptHeader}>
+          <h2>
+            {showOrderLink ? (
+              <Link href={`/${locale}/admin/orders/${r.order.id}`} className={styles.orderId}>
+                {t.order} <bdi>#{r.order.id.slice(-8)}</bdi>
+              </Link>
+            ) : (
+              <>
+                {t.order} <bdi>#{r.order.id.slice(-8)}</bdi>
+              </>
+            )}
+          </h2>
+          <div className={styles.receiptBadges}>
+            <Badge tone={tone(r.status)}>
+              {t[r.status.toLowerCase() as "pending" | "approved" | "rejected"]}
+            </Badge>
+            {r.bankEvidence && (
+              <p className={styles.bankEvidence} data-blocked={bankBlocked}>
+                <span aria-hidden="true" />
+                {t.bluEvidence[r.bankEvidence]}
+              </p>
+            )}
           </div>
-        </div>
-      )}
-      {err && (
-        <p role="alert" className="text-sm text-danger">
-          {err}
-        </p>
-      )}
+        </header>
+        <dl className={styles.factList}>
+          <div>
+            <dt>{t.customer}</dt>
+            <dd>
+              <bdi>{who}</bdi>
+            </dd>
+          </div>
+          <div>
+            <dt>{fa ? "مبلغ سفارش" : "Order amount"}</dt>
+            <dd className={styles.receiptAmount}>
+              {formatPrice(r.order.totalAmount, r.order.currency, locale)}
+            </dd>
+          </div>
+          <div>
+            <dt>{fa ? "وضعیت سفارش" : "Order status"}</dt>
+            <dd>{statusMap[r.order.paymentStatus] ?? r.order.paymentStatus}</dd>
+          </div>
+          <div>
+            <dt>{t.note}</dt>
+            <dd>{r.reference ? <bdi>{r.reference}</bdi> : "—"}</dd>
+          </div>
+          <div>
+            <dt>{t.uploaded}</dt>
+            <dd>
+              <time dateTime={r.createdAt}>{formatDate(r.createdAt, locale)}</time>
+            </dd>
+          </div>
+          {r.reviewerNote && (
+            <div>
+              <dt>{fa ? "یادداشت مدیر" : "Review note"}</dt>
+              <dd dir="auto">{r.reviewerNote}</dd>
+            </div>
+          )}
+        </dl>
+        {image &&
+          (image.isPdf ? (
+            <a
+              href={image.url}
+              download="receipt.pdf"
+              className="mt-3 block text-sm text-primary underline"
+            >
+              {fa ? "دانلود رسید (PDF)" : "Download receipt (PDF)"}
+            </a>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={image.url} alt={t.view} className={styles.receiptImage} />
+          ))}
+      </div>
+
+      <div className={styles.receiptSide}>
+        {r.status === "PENDING" && (
+          <div className={styles.receiptActions}>
+            <label className={styles.filterField}>
+              <span>{t.reviewNote}</span>
+              <Input value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <div>
+              <Button
+                type="button"
+                onClick={() => review("approve")}
+                disabled={busy || bankBlocked || orderClosed}
+              >
+                {busy ? <Spinner /> : t.approve}
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => review("reject")}
+                disabled={busy}
+              >
+                {t.reject}
+              </Button>
+            </div>
+          </div>
+        )}
+        {err && (
+          <p role="alert" className="text-sm text-danger">
+            {err}
+          </p>
+        )}
+      </div>
     </article>
   );
 }

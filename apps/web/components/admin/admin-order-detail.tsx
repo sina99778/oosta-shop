@@ -43,9 +43,25 @@ export function AdminOrderDetailView({
   return (
     <div className={styles.dashboard}>
       <header className={styles.dashboardHeader}>
-        <h1>{fa ? "جزئیات سفارش" : "Order details"}</h1>
-        <Link href={`/${locale}/admin/orders`} className={styles.storeLink}>
-          {dict.admin.orders}
+        <div>
+          <h1>
+            {fa ? "جزئیات سفارش" : "Order details"}
+            {order && (
+              <>
+                {" "}
+                <bdi>#{order.id.slice(-8)}</bdi>
+              </>
+            )}
+          </h1>
+          {order && (
+            <p className={styles.today}>
+              {fa ? "شمارهٔ کامل سفارش: " : "Full order number: "}
+              <bdi className="select-all break-all">{order.id}</bdi>
+            </p>
+          )}
+        </div>
+        <Link href={`/${locale}/admin/orders`} className={styles.secondaryLink}>
+          {fa ? "بازگشت به سفارش‌ها" : "Back to orders"}
         </Link>
       </header>
       {loading ? (
@@ -62,9 +78,17 @@ export function AdminOrderDetailView({
       ) : order ? (
         <>
           <OrderFacts order={order} locale={locale} dict={dict} />
-          {token && order.paymentStatus === "PAID" && order.items.some((item) => item.fulfilledCount > 0) && (
-            <OrderDeliveryCodes key={order.id} order={order} token={token} locale={locale} dict={dict} />
-          )}
+          {token &&
+            order.paymentStatus === "PAID" &&
+            order.items.some((item) => item.fulfilledCount > 0) && (
+              <OrderDeliveryCodes
+                key={order.id}
+                order={order}
+                token={token}
+                locale={locale}
+                dict={dict}
+              />
+            )}
           <ManualSupplierJobs
             key={order.id + ":" + order.paymentStatus}
             locale={locale}
@@ -98,16 +122,17 @@ function OrderDeliveryCodes({
 }) {
   const [visible, setVisible] = useState(false);
   const fa = locale === "fa";
-  const { data, loading, error, refetch } = useApi<{ items: { id: string; codes: DeliveryCode[] }[] }>(
-    visible ? `/admin/orders/${order.id}/delivery-codes` : null,
-    token,
-  );
+  const { data, loading, error, refetch } = useApi<{
+    items: { id: string; codes: DeliveryCode[] }[];
+  }>(visible ? `/admin/orders/${order.id}/delivery-codes` : null, token);
   const items = data?.items.filter((item) => item.codes.length > 0) ?? [];
 
   return (
     <section className={styles.panel} aria-labelledby="order-delivery-codes">
       <header className={styles.panelHeader}>
-        <h2 id="order-delivery-codes">{fa ? "کد و راهنمای تحویل" : "Delivery codes and instructions"}</h2>
+        <h2 id="order-delivery-codes">
+          {fa ? "کد و راهنمای تحویل" : "Delivery codes and instructions"}
+        </h2>
         <Button
           type="button"
           size="sm"
@@ -120,39 +145,50 @@ function OrderDeliveryCodes({
         </Button>
       </header>
       <div id="order-delivery-codes-content" hidden={!visible}>
-        {visible && (loading ? (
-          <p role="status">{dict.common.loading}</p>
-        ) : error ? (
-          <QueryError message={dict.common.somethingWrong} onRetry={refetch} />
-        ) : items.length ? (
-          <ul className="grid gap-3">
-            {items.map(({ id, codes }) => (
-              <li key={id} className={styles.receipt}>
-                <h3 className="mb-2 font-bold" dir="auto">
-                  {order.items.find((item) => item.id === id)?.product.name}
-                </h3>
-                {codes.map((code) => (
-                  <dl key={code.id} className="grid gap-2">
-                    {[
-                      [fa ? "کد فعال‌سازی" : "License key", code.licenseKey],
-                      [fa ? "کد هدیه" : "Gift card code", code.giftCardCode],
-                      [fa ? "متن تحویل" : "Delivery note", code.deliveryInstructions],
-                    ].map(([label, value]) => value && (
-                      <div key={label}>
-                        <dt className="text-sm">{label}</dt>
-                        <dd dir="auto" className="select-all whitespace-pre-wrap [overflow-wrap:anywhere]">
-                          {value}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                ))}
-              </li>
-            ))}
-          </ul>
-        ) : data ? (
-          <p role="status">{fa ? "کد یا راهنمای تحویلی برای این سفارش ثبت نشده است." : "No delivery code or note was recorded."}</p>
-        ) : null)}
+        {visible &&
+          (loading ? (
+            <p role="status">{dict.common.loading}</p>
+          ) : error ? (
+            <QueryError message={dict.common.somethingWrong} onRetry={refetch} />
+          ) : items.length ? (
+            <ul className="grid gap-3">
+              {items.map(({ id, codes }) => (
+                <li key={id} className={styles.receipt}>
+                  <h3 className="mb-2 font-bold" dir="auto">
+                    {order.items.find((item) => item.id === id)?.product.name}
+                  </h3>
+                  {codes.map((code) => (
+                    <dl key={code.id} className="grid gap-2">
+                      {[
+                        [fa ? "کد فعال‌سازی" : "License key", code.licenseKey],
+                        [fa ? "کد هدیه" : "Gift card code", code.giftCardCode],
+                        [fa ? "متن تحویل" : "Delivery note", code.deliveryInstructions],
+                      ].map(
+                        ([label, value]) =>
+                          value && (
+                            <div key={label}>
+                              <dt className="text-sm">{label}</dt>
+                              <dd
+                                dir="auto"
+                                className="select-all whitespace-pre-wrap [overflow-wrap:anywhere]"
+                              >
+                                {value}
+                              </dd>
+                            </div>
+                          ),
+                      )}
+                    </dl>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          ) : data ? (
+            <p role="status">
+              {fa
+                ? "کد یا راهنمای تحویلی برای این سفارش ثبت نشده است."
+                : "No delivery code or note was recorded."}
+            </p>
+          ) : null)}
       </div>
     </section>
   );
@@ -184,109 +220,134 @@ function OrderFacts({
 
   return (
     <>
-      <section className={styles.panel} aria-labelledby="order-payment">
-        <header className={styles.panelHeader}>
-          <h2 id="order-payment">{fa ? "پرداخت و مشتری" : "Payment and customer"}</h2>
-          <Badge tone={paid ? "success" : "muted"}>
-            {copy[order.paymentStatus] ?? order.paymentStatus}
-          </Badge>
-        </header>
-        <dl className={styles.receiptFacts}>
-          <div>
-            <dt>{fa ? "شمارهٔ کامل سفارش" : "Full order number"}</dt>
-            <dd className="select-all break-all">
-              <bdi>{order.id}</bdi>
-            </dd>
-          </div>
-          <div>
-            <dt>{fa ? "مبلغ سفارش" : "Order total"}</dt>
-            <dd>{price(order.totalAmount)}</dd>
-          </div>
-          <div>
-            <dt>{fa ? "نام مشتری" : "Customer name"}</dt>
-            <dd dir="auto">{order.user.name}</dd>
-          </div>
-          {(order.user.email || order.user.phone) && (
-            <div>
-              <dt>{fa ? "راه تماس" : "Contact"}</dt>
-              <dd className="break-all">
-                <bdi>{order.user.email ?? order.user.phone}</bdi>
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt>{fa ? "تاریخ ثبت" : "Placed"}</dt>
-            <dd>
-              <time dateTime={order.createdAt}>{formatDate(order.createdAt, locale)}</time>
-            </dd>
-          </div>
-          {order.paidAt && (
-            <div>
-              <dt>{fa ? "زمان پرداخت" : "Paid at"}</dt>
-              <dd>
-                <time dateTime={order.paidAt}>{formatDate(order.paidAt, locale)}</time>
-              </dd>
-            </div>
-          )}
-          {order.paymentProvider && (
-            <div>
-              <dt>{fa ? "روش پرداخت" : "Payment method"}</dt>
-              <dd>{providers[order.paymentProvider] ?? order.paymentProvider}</dd>
-            </div>
-          )}
-          {order.paymentRefId && (
-            <div>
-              <dt>{fa ? "مرجع پرداخت" : "Payment reference"}</dt>
-              <dd className="break-all">
-                <bdi>{order.paymentRefId}</bdi>
-              </dd>
-            </div>
-          )}
-        </dl>
-      </section>
-      <section className={styles.panel} aria-labelledby="order-fulfillment">
-        <header className={styles.panelHeader}>
-          <h2 id="order-fulfillment">{fa ? "اقلام و وضعیت تحویل" : "Items and delivery"}</h2>
-        </header>
-        {pendingDelivery && (
-          <p className="mb-4 text-sm text-primary">
+      {pendingDelivery && (
+        <div className={styles.warnAlert} role="status">
+          <strong>
             {fa
               ? "پرداخت ثبت شده و تحویل هنوز کامل نشده است."
               : "Payment has been recorded. Delivery is still pending."}
-          </p>
-        )}
-        <ul className="grid gap-3">
-          {order.items.map((item) => (
-            <li key={item.id} className={styles.receipt}>
-              <header className={styles.receiptHeader}>
-                <div>
-                  <h3 className="font-bold" dir="auto">
-                    {item.product.name}
-                  </h3>
-                  <p dir="auto">{item.plan.label}</p>
-                </div>
-                <strong>{price(item.lineTotal)}</strong>
-              </header>
-              <dl className={styles.receiptFacts}>
-                <div>
-                  <dt>{fa ? "تعداد" : "Quantity"}</dt>
-                  <dd>{number.format(item.quantity)}</dd>
-                </div>
-                <div>
-                  <dt>{fa ? "تحویل‌شده" : "Delivered"}</dt>
-                  <dd>{number.format(item.fulfilledCount)}</dd>
-                </div>
-                {item.reservedCount > 0 && (
-                  <div>
-                    <dt>{fa ? "رزروشده" : "Reserved"}</dt>
-                    <dd>{number.format(item.reservedCount)}</dd>
-                  </div>
-                )}
-              </dl>
-            </li>
-          ))}
-        </ul>
-      </section>
+          </strong>
+          <span>
+            {fa
+              ? "پس از تحویل، اطلاعات در حساب مشتری نمایش داده می‌شود."
+              : "Once delivered, the details appear in the customer's account."}
+          </span>
+        </div>
+      )}
+      <div className={styles.orderDetailGrid}>
+        <section className={styles.panel} aria-labelledby="order-payment">
+          <header className={styles.panelHeader}>
+            <h2 id="order-payment">{fa ? "پرداخت و مشتری" : "Payment and customer"}</h2>
+          </header>
+          <dl className={styles.factList}>
+            <div>
+              <dt>{fa ? "نام مشتری" : "Customer name"}</dt>
+              <dd dir="auto">{order.user.name}</dd>
+            </div>
+            {(order.user.email || order.user.phone) && (
+              <div>
+                <dt>{fa ? "راه تماس" : "Contact"}</dt>
+                <dd className="break-all">
+                  <bdi>{order.user.email ?? order.user.phone}</bdi>
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>{fa ? "تاریخ ثبت" : "Placed"}</dt>
+              <dd>
+                <time dateTime={order.createdAt}>{formatDate(order.createdAt, locale)}</time>
+              </dd>
+            </div>
+            {order.paidAt && (
+              <div>
+                <dt>{fa ? "زمان پرداخت" : "Paid at"}</dt>
+                <dd>
+                  <time dateTime={order.paidAt}>{formatDate(order.paidAt, locale)}</time>
+                </dd>
+              </div>
+            )}
+            {order.paymentProvider && (
+              <div>
+                <dt>{fa ? "روش پرداخت" : "Payment method"}</dt>
+                <dd>{providers[order.paymentProvider] ?? order.paymentProvider}</dd>
+              </div>
+            )}
+            {order.paymentRefId && (
+              <div>
+                <dt>{fa ? "مرجع پرداخت" : "Payment reference"}</dt>
+                <dd className="break-all">
+                  <bdi>{order.paymentRefId}</bdi>
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>{fa ? "مبلغ سفارش" : "Order total"}</dt>
+              <dd>{price(order.totalAmount)}</dd>
+            </div>
+          </dl>
+          <Badge tone={paid ? "success" : "muted"} className="mt-3">
+            {copy[order.paymentStatus] ?? order.paymentStatus}
+          </Badge>
+        </section>
+        <section
+          className={`${styles.panel} ${styles.tablePanel}`}
+          aria-labelledby="order-fulfillment"
+        >
+          <header className={styles.panelHeader}>
+            <h2 id="order-fulfillment">{fa ? "اقلام و وضعیت تحویل" : "Items and delivery"}</h2>
+          </header>
+          <table className={styles.ordersTable}>
+            <thead>
+              <tr>
+                <th scope="col">{fa ? "محصول و پلن" : "Product and plan"}</th>
+                <th scope="col">{fa ? "تعداد" : "Qty"}</th>
+                <th scope="col">{fa ? "وضعیت" : "Status"}</th>
+                <th scope="col">{fa ? "مبلغ" : "Amount"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {order.items.map((item) => {
+                const done = item.fulfilledCount >= item.quantity;
+                return (
+                  <tr key={item.id}>
+                    <td data-label={fa ? "محصول و پلن" : "Product and plan"}>
+                      <strong className={styles.customerName} dir="auto">
+                        {item.product.name}
+                      </strong>
+                      <small className={styles.customerContact} dir="auto">
+                        {item.plan.label}
+                      </small>
+                    </td>
+                    <td data-label={fa ? "تعداد" : "Qty"}>{number.format(item.quantity)}</td>
+                    <td data-label={fa ? "وضعیت" : "Status"}>
+                      <span
+                        className={styles.statusPill}
+                        data-tone={done ? "paid" : item.reservedCount > 0 ? "attention" : "neutral"}
+                      >
+                        <span aria-hidden="true" />
+                        {done
+                          ? fa
+                            ? "تحویل‌شده"
+                            : "Delivered"
+                          : item.reservedCount > 0
+                            ? fa
+                              ? `رزروشده (${number.format(item.reservedCount)})`
+                              : `Reserved (${item.reservedCount})`
+                            : fa
+                              ? `تحویل ${number.format(item.fulfilledCount)} از ${number.format(item.quantity)}`
+                              : `${item.fulfilledCount} of ${item.quantity} delivered`}
+                      </span>
+                    </td>
+                    <td data-label={fa ? "مبلغ" : "Amount"} className={styles.orderAmount}>
+                      {price(item.lineTotal)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      </div>
     </>
   );
 }

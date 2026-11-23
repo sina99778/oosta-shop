@@ -9,7 +9,6 @@ import { api, ApiError } from "@/lib/api";
 import { QueryError } from "@/components/query-error";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { assetUrl } from "@/lib/api";
 import type { Locale } from "@/lib/i18n";
@@ -89,7 +88,17 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
   return (
     <div className={styles.dashboard}>
       <header className={styles.dashboardHeader}>
-        <h1>{t.products}</h1>
+        <div>
+          <h1>{t.products}</h1>
+          {all && (
+            <p className={styles.today}>
+              {number.format(all.length)} {fa ? "محصول" : "products"} ·{" "}
+              {number.format(all.filter((product) => product.isActive).length)}{" "}
+              {fa ? "فعال" : "active"} · {number.format(all.filter(low).length)}{" "}
+              {fa ? "با موجودی داخلی کم" : "low on internal stock"}
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -106,37 +115,6 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
           </Link>
         </div>
       </header>
-
-      {all && (
-        <dl className={styles.metrics}>
-          {[
-            [
-              fa ? "محصول فعال" : "Active products",
-              all.filter((product) => product.isActive).length,
-            ],
-            [
-              fa ? "موجودی آزاد در پلن فعال" : "Available on active plans",
-              all.reduce(
-                (total, product) => total + (product.isActive ? product.inventory.available : 0),
-                0,
-              ),
-            ],
-            [
-              fa ? "رزروشده در انبار داخلی" : "Reserved internal units",
-              all.reduce((total, product) => total + product.inventory.reserved, 0),
-            ],
-            [
-              fa ? "محصول با موجودی داخلی کم" : "Products low on internal stock",
-              all.filter(low).length,
-            ],
-          ].map(([label, value]) => (
-            <div className={styles.metric} key={label}>
-              <dt>{label}</dt>
-              <dd>{number.format(Number(value))}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
 
       {showCat && (
         <section className={styles.panel} id="new-category-form">
@@ -162,36 +140,60 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
         </section>
       )}
 
-      <section className={styles.panel}>
-        <div className={styles.toolbar}>
-          <label className={`${styles.filterField} w-full sm:max-w-sm`}>
-            <span>{fa ? "جست‌وجوی محصول" : "Find a product"}</span>
-            <Input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={fa ? "نام محصول، شناسه یا دسته‌بندی" : "Name, slug or category"}
-            />
-          </label>
-          <label className={styles.filterField}>
-            <span>{fa ? "فیلتر موجودی" : "Inventory filter"}</span>
-            <select value={stockFilter} onChange={(event) => setStockFilter(event.target.value)}>
-              <option value="all">{dict.common.all}</option>
-              <option value="low">
-                {fa ? "موجودی داخلی کم یا صفر" : "Low or empty internal stock"}
-              </option>
-              <option value="supplier">
-                {fa ? "دارای پلن تأمین‌کننده" : "Has a supplier plan"}
-              </option>
-              <option value="inactive">{t.inactive}</option>
-            </select>
-          </label>
-          {matching && (
-            <p aria-live="polite" className={styles.resultCount}>
-              {number.format(matching.length)} {dict.products.results}
-            </p>
-          )}
+      <div className={styles.orderFilters}>
+        <div
+          className={styles.pills}
+          role="group"
+          aria-label={fa ? "فیلتر موجودی" : "Inventory filter"}
+        >
+          {(
+            [
+              ["all", dict.common.all],
+              ["low", fa ? "موجودی داخلی کم یا صفر" : "Low or empty internal stock"],
+              ["supplier", fa ? "دارای پلن تأمین‌کننده" : "Has a supplier plan"],
+              ["inactive", t.inactive],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={stockFilter === key}
+              onClick={() => setStockFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
+        <label className={styles.searchBox}>
+          <span className="sr-only">{fa ? "جست‌وجوی محصول" : "Find a product"}</span>
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={fa ? "جست‌وجوی نام، شناسه یا دسته‌بندی" : "Name, slug or category"}
+          />
+        </label>
+      </div>
+      {matching && (
+        <p aria-live="polite" className="sr-only">
+          {number.format(matching.length)} {dict.products.results}
+        </p>
+      )}
+
+      <section className={`${styles.panel} ${styles.tablePanel}`}>
         {products.loading ? (
           <div role="status" className={styles.empty}>
             <Spinner className="size-5" />
@@ -204,70 +206,103 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
             {term || stockFilter !== "all" ? dict.products.empty : dict.home.noProducts}
           </p>
         ) : (
-          <ul className={styles.orderList}>
-            {matching.map((p) => (
-              <li key={p.id} className={styles.productRow}>
-                <div className={styles.productIdentity}>
-                  <div className="size-12 shrink-0 overflow-hidden rounded-lg border border-border bg-surface">
-                    {p.hasImage ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={`${assetUrl(`/products/${p.id}/image`)}?v=${reload}`}
-                        alt=""
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="grid h-full place-items-center text-sm font-bold text-muted/50">
-                        {p.name.charAt(0)}
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 [overflow-wrap:anywhere]">
-                    <p className="font-semibold" dir="auto">
-                      {p.name}
-                    </p>
-                    <p className="text-xs text-muted" dir="auto">
-                      {p.category.name}
-                    </p>
-                  </div>
-                </div>
-                <div className={styles.productCounts}>
-                  <span>
-                    {number.format(p.inventory.available)}{" "}
-                    {fa ? "آزاد داخلی" : "available internally"} ·{" "}
-                    {number.format(p.inventory.reserved)} {fa ? "رزرو" : "reserved"}
-                  </span>
-                  <span>
-                    {number.format(p.inventory.sold)} {fa ? "فروخته‌شده" : "sold"}
-                    {p.inventory.paused > 0 && (
-                      <>
-                        {" "}
-                        · {number.format(p.inventory.paused)}{" "}
-                        {fa ? "در پلن غیرفعال" : "on inactive plans"}
-                      </>
-                    )}
-                  </span>
-                  {p.sources.supplier > 0 && (
-                    <span className="text-primary">
-                      {number.format(p.sources.supplier)}{" "}
-                      {fa ? "پلن تأمین‌کننده" : "supplier plans"}
+          <table className={styles.ordersTable}>
+            <thead>
+              <tr>
+                <th scope="col">{fa ? "محصول" : "Product"}</th>
+                <th scope="col">{fa ? "دسته‌بندی" : "Category"}</th>
+                <th scope="col">{fa ? "پلن‌ها" : "Plans"}</th>
+                <th scope="col">{fa ? "موجودی" : "Inventory"}</th>
+                <th scope="col">{fa ? "وضعیت" : "Status"}</th>
+                <th scope="col">
+                  <span className="sr-only">{t.manage}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {matching.map((p) => (
+                <tr key={p.id}>
+                  <td data-label={fa ? "محصول" : "Product"}>
+                    <div className={styles.productIdentity}>
+                      <span className={styles.productTile} aria-hidden="true">
+                        {p.hasImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={`${assetUrl(`/products/${p.id}/image`)}?v=${reload}`}
+                            alt=""
+                            loading="lazy"
+                          />
+                        ) : (
+                          p.name.slice(0, 2)
+                        )}
+                      </span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        <strong className={styles.customerName} dir="auto">
+                          {p.name}
+                        </strong>
+                        <small className={styles.customerContact} dir="ltr">
+                          /{p.slug}
+                        </small>
+                      </span>
+                    </div>
+                  </td>
+                  <td data-label={fa ? "دسته‌بندی" : "Category"} dir="auto">
+                    {p.category.name}
+                  </td>
+                  <td data-label={fa ? "پلن‌ها" : "Plans"}>{number.format(p.planCount)}</td>
+                  <td data-label={fa ? "موجودی" : "Inventory"}>
+                    <span className={styles.productCounts}>
+                      <span
+                        className={styles.stockCount}
+                        data-level={
+                          p.sources.internal > 0 && p.inventory.available <= 2
+                            ? "low"
+                            : p.sources.internal > 0 && p.inventory.available <= 5
+                              ? "warn"
+                              : undefined
+                        }
+                      >
+                        {number.format(p.inventory.available)}{" "}
+                        {fa ? "آزاد داخلی" : "available internally"}
+                      </span>
+                      <small>
+                        {number.format(p.inventory.reserved)} {fa ? "رزرو" : "reserved"} ·{" "}
+                        {number.format(p.inventory.sold)} {fa ? "فروخته‌شده" : "sold"}
+                        {p.inventory.paused > 0 && (
+                          <>
+                            {" "}
+                            · {number.format(p.inventory.paused)}{" "}
+                            {fa ? "در پلن غیرفعال" : "on inactive plans"}
+                          </>
+                        )}
+                      </small>
+                      {p.sources.supplier > 0 && (
+                        <small className="text-primary">
+                          {number.format(p.sources.supplier)}{" "}
+                          {fa ? "پلن تأمین‌کننده" : "supplier plans"}
+                        </small>
+                      )}
                     </span>
-                  )}
-                </div>
-                <Badge tone={p.isActive ? "primary" : "muted"}>
-                  {p.isActive ? t.active : t.inactive}
-                </Badge>
-                <Link
-                  href={`/${locale}/admin/products/${p.id}`}
-                  className={styles.inlineLink}
-                  aria-label={`${t.manage} ${p.name}`}
-                >
-                  {t.manage} <span aria-hidden="true">↗</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+                  </td>
+                  <td data-label={fa ? "وضعیت" : "Status"}>
+                    <span className={styles.statusPill} data-tone={p.isActive ? "paid" : "neutral"}>
+                      <span aria-hidden="true" />
+                      {p.isActive ? t.active : t.inactive}
+                    </span>
+                  </td>
+                  <td className={styles.orderAction}>
+                    <Link
+                      href={`/${locale}/admin/products/${p.id}`}
+                      className={styles.rowButton}
+                      aria-label={`${t.manage} ${p.name}`}
+                    >
+                      {t.manage}
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
     </div>

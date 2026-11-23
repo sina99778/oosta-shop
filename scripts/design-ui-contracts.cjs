@@ -33,6 +33,22 @@ let sessionData = { sessions, currentTracked: true };
 let cartData = { lines: [] };
 let guestEntries = [];
 let authState = { token: "synthetic", user: { role: "USER", name: "Synthetic" } };
+const ticketData = {
+  tickets: [
+    {
+      id: "sample-open",
+      subject: "Open synthetic ticket",
+      status: "OPEN",
+      updatedAt: "2026-11-23T08:00:00Z",
+    },
+    {
+      id: "sample-closed",
+      subject: "Closed synthetic ticket",
+      status: "CLOSED",
+      updatedAt: "2026-11-23T08:00:00Z",
+    },
+  ],
+};
 const originalLoad = Module._load;
 Module._load = function (request, ...args) {
   if (request.endsWith(".module.css"))
@@ -40,7 +56,14 @@ Module._load = function (request, ...args) {
   if (request === "@/lib/use-api")
     return {
       useApi: (url) => ({
-        data: url === "/auth/sessions" ? sessionData : url === "/cart" ? cartData : null,
+        data:
+          url === "/auth/sessions"
+            ? sessionData
+            : url === "/cart"
+              ? cartData
+              : url === "/tickets"
+                ? ticketData
+                : null,
         loading: false,
         error: null,
         refetch: () => {},
@@ -71,12 +94,31 @@ Module._load = function (request, ...args) {
 const { HomeCompare } = require("../apps/web/components/home-compare.tsx");
 const { AccountSessions } = require("../apps/web/components/account-sessions.tsx");
 const { ticketImageError } = require("../apps/web/components/tickets/ticket-attachment.tsx");
+const { TicketList } = require("../apps/web/components/tickets/ticket-list.tsx");
 const { looksPromotional } = require("../apps/web/components/admin/admin-reviews.tsx");
 const { readExtraFilters } = require("../apps/web/components/products-browser.tsx");
 const { buildPrompt } = require("../apps/web/lib/prompt-lab.ts");
 const { PromptLab } = require("../apps/web/components/prompt-lab.tsx");
 const { ShoppingCart } = require("../apps/web/components/shopping-cart.tsx");
 Module._load = originalLoad;
+
+const support = renderToStaticMarkup(
+  React.createElement(TicketList, {
+    locale: "en",
+    dict: {
+      common: {},
+      tickets: {
+        title: "Support",
+        new: "New ticket",
+        status: { OPEN: "Open", ANSWERED: "Answered", CLOSED: "Closed" },
+      },
+    },
+  }),
+);
+assert.match(support, /aria-pressed="true"[^>]*>All/);
+assert.match(support, /aria-pressed="false"[^>]*>Answered/);
+assert.match(support, /\/en\/support\/sample-open/);
+assert.match(support, /\/en\/support\/sample-closed/);
 
 assert.equal(buildPrompt("   ", "extra", "auto", "fa"), null);
 const request = "یه ایمیل کوتاه بنویس\nجلسهٔ چهارشنبه را عقب بنداز";
