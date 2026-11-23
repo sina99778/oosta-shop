@@ -38,7 +38,7 @@ async function storeChallenge(kind: RecoveryChallengeKind, eligibleAccount: Pris
     () => prisma.$queryRaw<{ email: string }[]>`
     INSERT INTO "password_resets" ("userId", "tokenHash", "kind", "email", "sessionVersion", "requestedAt", "expiresAt")
     SELECT "id", ${hashToken(token)}, ${kind}::"RecoveryChallengeKind", "email", "sessionVersion", ${now}, ${expiry}
-    FROM "users" WHERE "role" = 'USER' AND ${eligibleAccount}
+    FROM "users" WHERE "role" = 'USER' AND "suspendedAt" IS NULL AND ${eligibleAccount}
     ON CONFLICT ("userId") DO UPDATE SET
       "tokenHash" = EXCLUDED."tokenHash", "kind" = EXCLUDED."kind", "email" = EXCLUDED."email",
       "sessionVersion" = EXCLUDED."sessionVersion", "requestedAt" = EXCLUDED."requestedAt",
@@ -214,6 +214,7 @@ async function consumeChallenge(reset: PasswordReset, data: Prisma.UserUpdateMan
         email,
         role: "USER",
         sessionVersion,
+        suspendedAt: null,
         ...(kind === "RESET" ? { verifiedRecoveryEmail: email } : {}),
       },
       data,

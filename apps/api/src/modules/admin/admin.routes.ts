@@ -11,11 +11,13 @@ import { validate } from "../../middleware/validate";
 import { uploadProductImage } from "../../middleware/upload";
 import * as schemas from "./admin.schemas";
 import * as ctrl from "./admin.controller";
+import { adminUsersRouter } from "./admin-users.routes";
 import { ticketAttachmentParamsSchema } from "../tickets/tickets.schemas";
 
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, requireRole("ADMIN"));
+adminRouter.use("/users", adminUsersRouter);
 adminRouter.use("/suppliers", supplierAdminRouter);
 adminRouter.get("/blu/status", async (_req, res) => {
   res.json(await readBluPollStatus());

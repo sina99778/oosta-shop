@@ -172,7 +172,10 @@ cartRouter.post(
     const line = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
       if (
-        (await tx.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role !==
+        (await tx.user.findFirst({
+          where: { id: userId, suspendedAt: null },
+          select: { role: true },
+        }))?.role !==
         "USER"
       )
         throw new AppError(403, "FORBIDDEN", "Customer account required");

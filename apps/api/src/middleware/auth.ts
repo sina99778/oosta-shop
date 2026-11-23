@@ -72,13 +72,13 @@ export async function authenticate(
     // and a password change / logout-all revokes every older token.
     const user = await prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, role: true, sessionVersion: true },
+      select: { id: true, role: true, sessionVersion: true, suspendedAt: true },
     });
     if (!user) {
       next(new AppError(401, "UNAUTHORIZED", "User no longer exists"));
       return;
     }
-    if (user.sessionVersion !== payload.sv) {
+    if (user.suspendedAt || user.sessionVersion !== payload.sv) {
       next(new AppError(401, "UNAUTHORIZED", "Session has been revoked"));
       return;
     }

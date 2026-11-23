@@ -92,7 +92,9 @@ export function ProductDetailView({
   const activePlanId = selectedPlan === undefined ? (defaultPlan?.id ?? null) : selectedPlan;
   const plan = product.plans.find((p) => p.id === activePlanId) ?? null;
   const canBuy = !!plan && canBuyPlan(plan, payment);
-  const supplierCart = plan?.source === "SUPPLIER" && availabilityOf(plan) === "SUPPLIER_STOCK";
+  const supplierStock = plan?.source === "SUPPLIER" && availabilityOf(plan) === "SUPPLIER_STOCK";
+  const supplierCart = supplierStock && !plan.supplierInquiryOnly;
+  const supplierInquiry = supplierStock && plan.supplierInquiryOnly;
   const localeFa = locale === "fa";
   const trustSummary = plan
     ? planTrustSummary(plan, locale, { cardToCard: Boolean(payment?.cardToCard) })
@@ -102,7 +104,7 @@ export function ProductDetailView({
         label: planDisplayLabel(plan.label, localeFa),
         price: plan.quoteRequired ? (
           <IndicativePriceLabel
-            price={supplierCart ? plan.indicativePrice : null}
+            price={supplierStock ? plan.indicativePrice : null}
             locale={locale}
           />
         ) : (
@@ -356,10 +358,10 @@ export function ProductDetailView({
               </div>
             )}
             {/* Price */}
-            {(supplierCart || plan?.supplierStockUnconfirmed) && (
+            {(supplierStock || plan?.supplierStockUnconfirmed) && (
               <div className="mt-2" aria-live="polite">
                 <IndicativePriceLabel
-                  price={supplierCart ? plan.indicativePrice : null}
+                  price={supplierStock ? plan.indicativePrice : null}
                   locale={locale}
                 />
               </div>
@@ -428,15 +430,17 @@ export function ProductDetailView({
                 purchaseSummary={purchaseSummary}
               />
             )}
-            {plan?.quoteRequired && availabilityOf(plan) === "ON_REQUEST" && (
-              <SupplierQuotePanel
-                key={`quote:${plan.id}:${JSON.stringify(plan.variant)}:${token ?? "anonymous"}`}
-                plan={plan}
-                token={token}
-                locale={locale}
-                loginPath={loginPath}
-              />
-            )}
+            {plan?.quoteRequired &&
+              !plan.supplierInquiryOnly &&
+              availabilityOf(plan) === "ON_REQUEST" && (
+                <SupplierQuotePanel
+                  key={`quote:${plan.id}:${JSON.stringify(plan.variant)}:${token ?? "anonymous"}`}
+                  plan={plan}
+                  token={token}
+                  locale={locale}
+                  loginPath={loginPath}
+                />
+              )}
             {plan && availabilityOf(plan) === "LOCAL_STOCK" && plan.availableStock <= 5 && (
               <p className="mt-3 text-sm text-danger">
                 {plan.availableStock.toLocaleString(locale)} {t.left}
@@ -474,6 +478,22 @@ export function ProductDetailView({
                   ? "قیمت و موجودی تأمین‌کننده پیش از پرداخت در فاکتور دوباره بررسی می‌شود."
                   : "We’ll recheck supplier price and stock on the invoice before payment."}
               </p>
+            )}
+            {supplierInquiry && (
+              <div className={layout.buy}>
+                <Link
+                  href={`/${locale}/p/contact`}
+                  className="oosta-button inline-flex min-h-11 w-full items-center justify-center px-4"
+                  data-button-variant="primary"
+                >
+                  {localeFa ? "پیگیری خرید از پشتیبانی" : "Ask support about ordering"}
+                </Link>
+                <p className={layout.purchaseNote}>
+                  {localeFa
+                    ? "این پلن از مسیر پشتیبانی تأمین می‌شود."
+                    : "Support handles orders for this plan."}
+                </p>
+              </div>
             )}
 
             {plan && !plan.quoteRequired && availabilityOf(plan) === "LOCAL_STOCK" && !canBuy && (

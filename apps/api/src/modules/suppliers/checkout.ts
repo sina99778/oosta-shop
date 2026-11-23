@@ -67,13 +67,18 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
   const available = [...registry.values()].some(supplierSupported);
   async function quote(userId: string, planId: string) {
     if (!available) throw unavailable();
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const user = await prisma.user.findFirst({
+      where: { id: userId, suspendedAt: null },
+      select: { role: true },
+    });
     if (user?.role !== "USER") throw new AppError(403, "FORBIDDEN", "Customer account required");
     const plan = await prisma.productPlan.findFirst({
       where: { id: planId, isActive: true, source: "SUPPLIER", product: { isActive: true } },
       include: { product: { select: { type: true } } },
     });
     if (!plan) throw new AppError(404, "NOT_FOUND", "Plan not found");
+    if (plan.supplierInquiryOnly)
+      throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
     const variant = readVariant(plan.variant);
     if (
       !variant ||
@@ -102,7 +107,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
       if (
-        (await tx.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role !==
+        (await tx.user.findFirst({ where: { id: userId, suspendedAt: null }, select: { role: true } }))?.role !==
         "USER"
       )
         throw new AppError(403, "FORBIDDEN", "Customer account required");
@@ -234,11 +239,14 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         where: { id: quoteId, userId },
         include: {
           plan: { include: { product: { select: { isActive: true, name: true } } } },
-          user: { select: { role: true } },
+          user: { select: { role: true, suspendedAt: true } },
         },
       });
       if (!q) throw new AppError(404, "NOT_FOUND", "Quote not found");
-      if (q.user.role !== "USER") throw new AppError(403, "FORBIDDEN", "Customer account required");
+      if (q.user.role !== "USER" || q.user.suspendedAt)
+        throw new AppError(403, "FORBIDDEN", "Customer account required");
+      if (q.plan.supplierInquiryOnly)
+        throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
       if (q.orderId) {
         if (cart) {
           const line = await lockCartLine(tx, userId, cart.lineId);

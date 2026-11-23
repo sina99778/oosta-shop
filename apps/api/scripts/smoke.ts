@@ -514,14 +514,20 @@ async function testOrders(): Promise<void> {
     "owner-only, private list summary",
   );
   const otherBuyer = await prisma.user.create({
-    data: { name: "Second buyer", email: `order_reader_${suffix}@example.invalid`, passwordHash: "unused" },
+    data: {
+      name: "Second buyer",
+      email: `order_reader_${suffix}@example.invalid`,
+      passwordHash: "unused",
+    },
   });
   const foreignList = await get("/orders", signAccessToken({ sub: otherBuyer.id, role: "USER" }));
   const anonymousList = await get("/orders");
   record(
     "GET /orders hides summaries from other users and anonymous requests",
-    foreignList.statusCode === 200 && Array.isArray(body(foreignList).orders) &&
-      (body(foreignList).orders as unknown[]).length === 0 && anonymousList.statusCode === 401,
+    foreignList.statusCode === 200 &&
+      Array.isArray(body(foreignList).orders) &&
+      (body(foreignList).orders as unknown[]).length === 0 &&
+      anonymousList.statusCode === 401,
     `other=${foreignList.statusCode} anonymous=${anonymousList.statusCode}`,
   );
 
@@ -554,7 +560,7 @@ async function testAdmin(): Promise<void> {
     email: `plain_${suffix}@example.com`,
     password: "Plain@12345",
   });
-  const userToken = String(body(userSignup).token);
+  let userToken = String(body(userSignup).token);
   const userId = String(obj(body(userSignup).user).id);
 
   // Authorization
@@ -562,6 +568,91 @@ async function testAdmin(): Promise<void> {
   record("admin route no token -> 401", noAuth.statusCode === 401, `status=${noAuth.statusCode}`);
   const asUser = await get("/admin/products", userToken);
   record("admin route as USER -> 403", asUser.statusCode === 403, `status=${asUser.statusCode}`);
+
+  const usersPath = "/admin/users";
+  const userPath = `${usersPath}/${userId}`;
+  const fixturePlan = await prisma.productPlan.findFirstOrThrow({
+    select: { id: true, productId: true },
+  });
+  const fixtureOrder = await prisma.order.create({
+    data: {
+      userId,
+      currency: "IRR",
+      paymentStatus: "PAID",
+      totalAmount: 2000,
+      items: {
+        create: {
+          planId: fixturePlan.id,
+          productId: fixturePlan.productId,
+          quantity: 1,
+          unitPrice: 2000,
+          lineTotal: 2000,
+        },
+      },
+    },
+  });
+  const customer = await get(userPath, adminToken);
+  const users = await get(`${usersPath}?q=plain_${suffix}`, adminToken);
+  record(
+    "admin customer workspace uses private summaries",
+    customer.statusCode === 200 &&
+      users.statusCode === 200 &&
+      users.payload.includes(userId) &&
+      customer.payload.includes(fixtureOrder.id) &&
+      String(customer.headers["cache-control"]).includes("no-store") &&
+      !/passwordHash|accountPassword|sessionVersion/.test(customer.payload),
+    "",
+  );
+  await prisma.order.delete({ where: { id: fixtureOrder.id } });
+  record(
+    "customer cannot access or mutate user workspace",
+    (await get(usersPath, userToken)).statusCode === 403 &&
+      (await get(usersPath)).statusCode === 401 &&
+      (await patch(`${userPath}/status`, { suspended: true, reason: "Synthetic abuse" }, userToken))
+        .statusCode === 403,
+    "",
+  );
+  const adminId = String(obj(body(adminLogin).user).id);
+  record(
+    "administrator cannot suspend another admin or self",
+    (
+      await patch(
+        `${usersPath}/${adminId}/status`,
+        { suspended: true, reason: "Synthetic abuse" },
+        adminToken,
+      )
+    ).statusCode === 409,
+    "",
+  );
+  const suspend = await patch(
+    `${userPath}/status`,
+    { suspended: true, reason: "Synthetic abuse" },
+    adminToken,
+  );
+  record(
+    "suspension revokes access and stops login",
+    suspend.statusCode === 200 &&
+      (await get("/auth/me", userToken)).statusCode === 401 &&
+      (
+        await post("/auth/login", {
+          identifier: `plain_${suffix}@example.com`,
+          password: "Plain@12345",
+        })
+      ).statusCode === 401,
+    "",
+  );
+  const restore = await patch(`${userPath}/status`, { suspended: false }, adminToken);
+  const oldSession = await get("/auth/me", userToken);
+  const newLogin = await post("/auth/login", {
+    identifier: `plain_${suffix}@example.com`,
+    password: "Plain@12345",
+  });
+  record(
+    "restoring requires a new login",
+    restore.statusCode === 200 && oldSession.statusCode === 401 && newLogin.statusCode === 200,
+    "",
+  );
+  userToken = String(body(newLogin).token);
 
   // Category
   const catRes = await post(
@@ -1105,7 +1196,9 @@ async function testRichness(): Promise<void> {
   );
   record("detail isFeatured true", detail.isFeatured === true, String(detail.isFeatured));
 
-  const checkout = body(await post("/orders", { items: [{ planId: plan.id, quantity: 1 }] }, buyerToken));
+  const checkout = body(
+    await post("/orders", { items: [{ planId: plan.id, quantity: 1 }] }, buyerToken),
+  );
   const order = obj(checkout.order);
   record(
     "order total uses sale price (150000)",
@@ -1120,7 +1213,11 @@ async function testRichness(): Promise<void> {
     authority: String(obj(checkout.payment).authority),
     status: "OK",
   });
-  record("review fixture payment settled", settled.statusCode === 200 && body(settled).status === "paid", "");
+  record(
+    "review fixture payment settled",
+    settled.statusCode === 200 && body(settled).status === "paid",
+    "",
+  );
 
   // Reviews: submit -> moderate -> reflected in rating
   const sub = await post(

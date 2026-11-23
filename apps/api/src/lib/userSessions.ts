@@ -80,7 +80,7 @@ export async function issueSessionToken(
     // Serialize issuance with the account's session-version update during recovery.
     const current = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM users
-      WHERE id = ${user.id} AND "sessionVersion" = ${user.sessionVersion}
+      WHERE id = ${user.id} AND "sessionVersion" = ${user.sessionVersion} AND "suspendedAt" IS NULL
       FOR NO KEY UPDATE
     `;
     if (!current.length) throw unauthorized("Session has been revoked");

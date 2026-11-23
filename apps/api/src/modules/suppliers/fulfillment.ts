@@ -208,6 +208,7 @@ export async function selectSupplierPurchase(
   const variant = readVariant(plan.variant);
   if (
     plan.source !== "SUPPLIER" ||
+    plan.supplierInquiryOnly ||
     !variant ||
     variant.delivery !== "AUTOMATIC" ||
     !["ACCOUNT", "CODE"].includes(variant.fulfillment)

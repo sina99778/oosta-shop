@@ -49,6 +49,7 @@ export type PlanDetail = {
   durationDays: number | null;
   sortOrder?: number;
   activationTerms?: string | null;
+  supplierInquiryOnly?: boolean;
   variant?: ProductVariant | null;
   source?: "INTERNAL" | "SUPPLIER";
   quoteRequired?: boolean;

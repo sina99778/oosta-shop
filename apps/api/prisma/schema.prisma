@@ -88,6 +88,8 @@ model User {
   // Bumped on password change / logout-all; tokens carrying an older value are revoked.
   sessionVersion Int             @default(0)
   role           Role            @default(USER)
+  suspendedAt    DateTime?
+  suspensionReason String?
   orders         Order[]
   reviews        Review[]
   tickets        Ticket[]
@@ -368,6 +370,7 @@ model ProductPlan {
   sortOrder    Int             @default(0)
   activationTerms String?
   source       String          @default("INTERNAL")
+  supplierInquiryOnly Boolean  @default(false)
   variant      Json?
   supplierMappings Json?
   supplierCheckoutQuotes SupplierCheckoutQuote[]

@@ -208,6 +208,7 @@ export async function verifyMappings(
   });
 }
 export type SourcePlan = {
+  supplierInquiryOnly?: boolean;
   productType?: "ACCOUNT" | "LICENSE" | "GIFTCARD";
   id: string;
   source: string;
@@ -336,6 +337,8 @@ export async function quote(planId: string) {
   });
   if (!plan || plan.source !== "SUPPLIER" || !readVariant(plan.variant))
     throw new AppError(404, "NOT_FOUND", "Supplier variant not found");
+  if (plan.supplierInquiryOnly)
+    throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
   const [all, policy] = await Promise.all([catalogs(), getPricing()]);
   if (
     !policy ||

@@ -1184,17 +1184,19 @@ async function main() {
       url: orderURL + "/receipt",
       headers: { ...mHeaders, "content-type": "multipart/form-data; boundary=cart-proof" },
       payload: Buffer.concat([
-        Buffer.from([
-          "--cart-proof",
-          'Content-Disposition: form-data; name="reference"',
-          "",
-          reference,
-          "--cart-proof",
-          'Content-Disposition: form-data; name="receipt"; filename="fixture.png"',
-          "Content-Type: image/png",
-          "",
-          "",
-        ].join("\r\n")),
+        Buffer.from(
+          [
+            "--cart-proof",
+            'Content-Disposition: form-data; name="reference"',
+            "",
+            reference,
+            "--cart-proof",
+            'Content-Disposition: form-data; name="receipt"; filename="fixture.png"',
+            "Content-Type: image/png",
+            "",
+            "",
+          ].join("\r\n"),
+        ),
         Buffer.from("89504e470d0a1a0a", "hex"),
         Buffer.from("\r\n--cart-proof--\r\n"),
       ]),
@@ -1351,9 +1353,11 @@ async function main() {
   assert.equal(codes.statusCode, 200);
   assert.match(String(codes.headers["cache-control"]), /private.*no-store/);
   assert.deepEqual(
-    codes.json().items[0].codes.map(
-      ({ deliveryInstructions }: { deliveryInstructions: string }) => deliveryInstructions,
-    ),
+    codes
+      .json()
+      .items[0].codes.map(
+        ({ deliveryInstructions }: { deliveryInstructions: string }) => deliveryInstructions,
+      ),
     [syntheticCode],
   );
   assert(!codes.body.includes("Synthetic-only-1"));
@@ -1366,9 +1370,11 @@ async function main() {
     403,
   );
   assert.equal(
-    (await readDeliveryCodes(deliveryPath, {
-      authorization: "Bearer " + signAccessToken({ sub: m.user.id, role: "USER" }),
-    })).statusCode,
+    (
+      await readDeliveryCodes(deliveryPath, {
+        authorization: "Bearer " + signAccessToken({ sub: m.user.id, role: "USER" }),
+      })
+    ).statusCode,
     403,
   );
   const pendingCodeOrder = await prisma.order.create({
@@ -1450,6 +1456,27 @@ async function main() {
     "REFUNDED",
   );
   assert.equal(buys, 1);
+  const inquiryPlan = await prisma.productPlan.update({
+    where: { id: m.product.plans[0].id },
+    data: { supplierInquiryOnly: true },
+  });
+  const inquiryProduct = await inject(manualApp, {
+    method: "GET",
+    url: `/products/${m.product.slug}`,
+  });
+  assert.equal(inquiryProduct.statusCode, 200);
+  assert.equal(inquiryProduct.json().product.plans[0].availability, "SUPPLIER_STOCK");
+  assert.equal(inquiryProduct.json().product.plans[0].supplierInquiryOnly, true);
+  const inquiryCheckout = await call("/supplier-checkout/quotes", { planId: inquiryPlan.id });
+  assert.equal(inquiryCheckout.statusCode, 409);
+  assert.equal(inquiryCheckout.json().error.code, "SUPPLIER_INQUIRY_ONLY");
+  const inquiryCart = await call("/cart/items", { planId: inquiryPlan.id });
+  assert.equal(inquiryCart.statusCode, 409);
+  assert.equal(inquiryCart.json().error.code, "SUPPLIER_INQUIRY_ONLY");
+  assert.equal(buys, 1);
+  console.log(
+    "PASS: inquiry-only supplier stock remains visible without starting checkout or purchase",
+  );
   Object.assign(env, { SUPPLIER_MANUAL_APPROVAL: false });
   console.log(
     "PASS: unfunded manual checkout, admin-only receipt approval and purchase, Blu isolation, cost increase, funding idempotency, concurrent final delivery and email outbox",

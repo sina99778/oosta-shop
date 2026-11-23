@@ -8,7 +8,10 @@ import { AppError } from "../../utils/httpError";
 import { newWelcomeCode } from "../orders/welcome-gift";
 import type { ChangePasswordInput, LoginInput, SignupInput } from "./auth.schemas";
 
-export type PublicUser = Omit<User, "passwordHash" | "sessionVersion" | "verifiedRecoveryEmail"> & {
+export type PublicUser = Omit<
+  User,
+  "passwordHash" | "sessionVersion" | "verifiedRecoveryEmail" | "suspendedAt" | "suspensionReason"
+> & {
   recoveryEmailVerified: boolean;
 };
 export type AuthResult = { user: PublicUser; token: string };
@@ -18,6 +21,8 @@ function toPublicUser(user: User): PublicUser {
   const {
     passwordHash: _passwordHash,
     sessionVersion: _sessionVersion,
+    suspendedAt: _suspendedAt,
+    suspensionReason: _suspensionReason,
     verifiedRecoveryEmail,
     ...rest
   } = user;
@@ -80,7 +85,7 @@ export async function loginUser(input: LoginInput, meta: SessionMeta = {}): Prom
     input.password,
     user?.passwordHash ?? (await dummyPasswordHash),
   );
-  if (!user || !validPassword) {
+  if (!user || user.suspendedAt || !validPassword) {
     throw new AppError(401, "UNAUTHORIZED", "Invalid credentials");
   }
 

@@ -559,6 +559,7 @@ export async function getProductBySlug(slug: string) {
       variant: readVariant(plan.variant),
       source: plan.source,
       quoteRequired: plan.source === "SUPPLIER",
+      supplierInquiryOnly: plan.supplierInquiryOnly,
       indicativePrice: source?.indicativePrice ?? null,
       supplierStockUnconfirmed: source?.stockUnconfirmed ?? false,
       price: plan.source === "SUPPLIER" ? 0 : view.price,

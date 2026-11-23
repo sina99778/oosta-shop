@@ -17,6 +17,8 @@ const icons: Record<string, string> = {
     "M3 7h11v9H3z M14 10h4l3 3v3h-7 M7.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z M17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
   "/receipts": "M6 3h12v18l-3-2-3 2-3-2-3 2V3Z M9 8h6 M9 12h6",
   "/tickets": "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z",
+  "/users":
+    "M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M22 20v-2a4 4 0 0 0-3-3.9 M16 3.2a4 4 0 0 1 0 7.6",
   "/products": "M4 9h16l-1 11H5L4 9Z M8 9V7a4 4 0 0 1 8 0v2",
   "/suppliers":
     "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1 M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M22 19v-1a4 4 0 0 0-3-3.9 M16 4.1a3 3 0 0 1 0 5.8",
@@ -88,6 +90,7 @@ export function AdminNav({
           : []),
         { path: "/receipts", label: labels.receipts },
         { path: "/tickets", label: labels.tickets },
+        { path: "/users", label: fa ? "کاربران" : "Users" },
       ],
     },
     {
