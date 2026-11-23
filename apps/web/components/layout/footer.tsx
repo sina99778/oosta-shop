@@ -36,14 +36,16 @@ export function Footer({
 }) {
   const fa = locale === "fa";
   const base = `/${locale}`;
-  const { settings, enamadBadge } = config;
+  const { settings, enamadBadge, enamadImageUrl } = config;
   const about = localizedSetting(settings, "footerAbout", locale) ?? dict.aboutDefault;
   const telegramHref = telegramSupportHref(settings);
   const contact = publicContactLinks(settings);
-  const badge = enamadBadge ? (
+  const badgeSrc = enamadImageUrl ?? (enamadBadge ? assetUrl("/site-assets/enamad") : null);
+  const badge = badgeSrc ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={assetUrl("/site-assets/enamad")}
+      src={badgeSrc}
+      referrerPolicy={enamadImageUrl ? "origin" : undefined}
       alt={fa ? "نماد اعتماد الکترونیکی" : "Electronic trust mark"}
       className={styles.trustMark}
       width={76}
@@ -122,8 +124,15 @@ export function Footer({
             <div className={styles.badge}>
               <span>{dict.trustTitle}</span>
               {settings.enamadLink && /^https?:\/\//i.test(settings.enamadLink) ? (
-                <a href={settings.enamadLink} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={settings.enamadLink}
+                  target="_blank"
+                  rel={enamadImageUrl ? "noopener" : "noopener noreferrer"}
+                  referrerPolicy={enamadImageUrl ? "origin" : undefined}
+                  className="inline-grid gap-1"
+                >
                   {badge}
+                  {enamadImageUrl && <span>{fa ? "استعلام اینماد" : "Verify Enamad"}</span>}
                 </a>
               ) : (
                 badge

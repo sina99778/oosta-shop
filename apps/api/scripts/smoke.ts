@@ -1530,6 +1530,29 @@ async function testPagesAndSettings(): Promise<void> {
   );
   const badColor = await patch("/admin/settings", { themePrimary: "red" }, adminToken);
   record("invalid hex color -> 400", badColor.statusCode === 400, `status=${badColor.statusCode}`);
+
+  const seal = "https://trustseal.enamad.ir/?id=123&Code=SyntheticOnly";
+  const route = "/admin/settings/enamad";
+  const savedSeal = await patch(route, { link: seal }, adminToken);
+  const sealSettings = await get("/site-settings");
+  record(
+    "official Enamad link exposes its matching live image",
+    savedSeal.statusCode === 200 &&
+      body(sealSettings).enamadImageUrl ===
+        "https://trustseal.enamad.ir/logo.aspx?id=123&Code=SyntheticOnly",
+    "",
+  );
+  record(
+    "Enamad rejects other hosts and anonymous updates",
+    (
+      await patch(
+        route,
+        { link: "https://trustseal.enamad.ir.example.org/?id=123&Code=SyntheticOnly" },
+        adminToken,
+      )
+    ).statusCode === 400 && (await patch(route, { link: seal })).statusCode === 401,
+    "",
+  );
   // Clear via "" (the AI-agent form) and null (the REST form) — both must work.
   const cleared = await patch(
     "/admin/settings",

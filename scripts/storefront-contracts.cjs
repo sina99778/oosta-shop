@@ -315,6 +315,24 @@ assert(withBadge.includes('href="https://t.me/oostaAiSupport"'));
 assert(!withBadge.includes("other.invalid"));
 assert(withBadge.includes("/site-assets/enamad"));
 assert(!withBadge.includes("javascript:"));
+const officialBadge = renderToStaticMarkup(
+  React.createElement(Footer, {
+    locale: "fa",
+    dict: dict.footer,
+    nav: dict.nav,
+    config: {
+      settings: { enamadLink: "https://trustseal.enamad.ir/?id=123&Code=Fixture" },
+      enamadBadge: false,
+      enamadImageUrl: "https://trustseal.enamad.ir/logo.aspx?id=123&Code=Fixture",
+    },
+  }),
+);
+assert.match(officialBadge, /<a [^>]*trustseal\.enamad\.ir[^>]*referrerPolicy="origin"/i);
+assert.match(
+  officialBadge,
+  /<img [^>]*trustseal\.enamad\.ir\/logo\.aspx[^>]*referrerPolicy="origin"/i,
+);
+assert(officialBadge.includes("استعلام اینماد"));
 function render() {
   return renderToStaticMarkup(
     React.createElement(OrderDetail, { locale: "fa", orderId: fixture.id, dict }),

@@ -123,16 +123,11 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
     try {
       // Send every known field; "" clears the override server-side.
       const patch: Record<string, string> = {};
-      for (const key of [
-        ...COLOR_FIELDS.map((c) => c.key),
-        ...TEXT_FIELDS,
-        ...CONTACT_FIELDS,
-        "enamadLink",
-      ]) {
+      for (const key of [...COLOR_FIELDS.map((c) => c.key), ...TEXT_FIELDS, ...CONTACT_FIELDS]) {
         patch[key] = form[key] ?? "";
       }
       const res = await api.patch<{ settings: Settings }>("/admin/settings", patch, token);
-      setForm(res.settings);
+      setForm((current) => ({ ...res.settings, enamadLink: current.enamadLink }));
       setMsg(t.saved);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : dict.common.somethingWrong);
@@ -154,6 +149,35 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
       setMsg(t.saved);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : dict.common.somethingWrong);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEnamad() {
+    if (!token || !loaded || busy) return;
+    const value = form.enamadLink?.trim() ?? "";
+    const link = (/<a\b[^>]*\shref\s*=\s*(["'])(.*?)\1/i.exec(value)?.[2] ?? value).replaceAll(
+      "&amp;",
+      "&",
+    );
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const result = await api.patch<{ enamadLink: string | null }>(
+        "/admin/settings/enamad",
+        { link: link || null },
+        token,
+      );
+      set("enamadLink", result.enamadLink ?? "");
+      setMsg(t.saved);
+    } catch (error) {
+      setErr(
+        error instanceof ApiError && error.status === 400
+          ? t.enamadInvalid
+          : dict.common.somethingWrong,
+      );
     } finally {
       setBusy(false);
     }
@@ -276,7 +300,20 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
                 )}
               </div>
             </div>
-            {field("enamadLink", t.enamadLink)}
+            <label className="block">
+              <span className="mb-1 block text-sm text-muted">{t.enamadLink}</span>
+              <textarea
+                rows={2}
+                dir="ltr"
+                maxLength={3000}
+                value={form.enamadLink ?? ""}
+                onChange={(e) => set("enamadLink", e.target.value)}
+                className="w-full rounded-xl border border-border bg-card p-3 text-sm"
+              />
+            </label>
+            <Button type="button" variant="outline" disabled={busy || !loaded} onClick={saveEnamad}>
+              {t.enamadSave}
+            </Button>
           </Card>
         </div>
         <div className={styles.settingsColumn}>

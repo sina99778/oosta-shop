@@ -24,11 +24,19 @@ export type SiteSettings = Partial<{
   enamadLink: string;
 }>;
 
-export type SiteConfig = { settings: SiteSettings; enamadBadge: boolean };
+export type SiteConfig = {
+  settings: SiteSettings;
+  enamadBadge: boolean;
+  enamadImageUrl?: string | null;
+};
 
 export async function getSiteConfig(): Promise<SiteConfig> {
   const data = await fetchJson<SiteConfig>("/site-settings");
-  return { settings: data?.settings ?? {}, enamadBadge: data?.enamadBadge ?? false };
+  return {
+    settings: data?.settings ?? {},
+    enamadBadge: data?.enamadBadge ?? false,
+    enamadImageUrl: data?.enamadImageUrl ?? null,
+  };
 }
 
 export async function getSiteSettings(): Promise<SiteSettings> {
