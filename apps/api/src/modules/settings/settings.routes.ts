@@ -3,7 +3,12 @@ import type { Request, Response } from "express";
 import { authenticate, requireRole } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { uploadProductImage } from "../../middleware/upload";
-import { settingsPatchSchema, type SettingsPatch } from "./settings.schemas";
+import {
+  officialEnamadSchema,
+  officialEnamadSeal,
+  settingsPatchSchema,
+  type SettingsPatch,
+} from "./settings.schemas";
 import * as settings from "./settings.service";
 import {
   gatewayPatchSchema,
@@ -19,7 +24,11 @@ settingsRouter.get("/site-settings", async (_req: Request, res: Response) => {
     settings.getSettings(),
     settings.hasEnamadBadge(),
   ]);
-  res.json({ settings: values, enamadBadge });
+  res.json({
+    settings: values,
+    enamadBadge,
+    enamadImageUrl: officialEnamadSeal(values.enamadLink)?.imageUrl ?? null,
+  });
 });
 settingsRouter.get("/site-assets/enamad", async (_req: Request, res: Response) => {
   const { data, mimeType } = await settings.getEnamadBadge();
@@ -38,6 +47,14 @@ settingsAdminRouter.get("/", async (_req: Request, res: Response) => {
   ]);
   res.json({ settings: values, enamadBadge });
 });
+settingsAdminRouter.patch(
+  "/enamad",
+  validate({ body: officialEnamadSchema }),
+  async (req: Request, res: Response) => {
+    const { enamadLink } = await settings.patchSettings({ enamadLink: req.body as string | null });
+    res.json({ enamadLink: enamadLink ?? null });
+  },
+);
 settingsAdminRouter.patch(
   "/",
   validate({ body: settingsPatchSchema }),

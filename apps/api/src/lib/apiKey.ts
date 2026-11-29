@@ -24,9 +24,9 @@ export function generateApiKey(): { raw: string; hash: string; prefix: string } 
 export async function resolveApiKey(raw: string): Promise<{ userId: string; role: Role } | null> {
   const key = await prisma.apiKey.findUnique({
     where: { keyHash: hashKey(raw) },
-    include: { user: { select: { id: true, role: true } } },
+    include: { user: { select: { id: true, role: true, suspendedAt: true } } },
   });
-  if (!key) return null;
+  if (!key || key.user.suspendedAt) return null;
   void prisma.apiKey
     .update({ where: { id: key.id }, data: { lastUsedAt: new Date() } })
     .catch(() => {});

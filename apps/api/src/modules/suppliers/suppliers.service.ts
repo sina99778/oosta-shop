@@ -1,0 +1,712 @@
+import { fxStatus, quotePricing } from "./fx.service";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { prisma } from "../../lib/prisma";
+import { AppError } from "../../utils/httpError";
+import {
+  blocksAutomaticPurchase,
+  catalogSchema,
+  fetchCatalog,
+  isReviewedPremiKeyPlus,
+  supplierEndpoints,
+  type Catalog,
+  type Offer,
+  type SupplierId,
+} from "./catalog";
+import { liveSupplierRegistry } from "./live-adapters";
+import { indicativePrice, pricingSchema, rateExpiry, type Pricing } from "./pricing";
+import {
+  mappingSchema,
+  readMappings,
+  readVariant,
+  supplierIds,
+  variantKey,
+  type Mapping,
+  type Variant,
+} from "./variant";
+
+const prefix = "suppliers.catalog.";
+const parsedCatalogs = new Map<string, { value: string; catalog: Catalog | null }>();
+const runningSyncs = new Map<SupplierId, Promise<Catalog>>();
+const CATALOG_CACHE_TTL_MS = 15000;
+let catalogsCache: { expiresAt: number; map: Map<SupplierId, Catalog> } | null = null;
+let catalogsInFlight: Promise<Map<SupplierId, Catalog>> | null = null;
+const catalogOfferIndex = new WeakMap<Catalog, Map<string, Offer>>();
+
+function offerMapFor(catalog: Catalog) {
+  let map = catalogOfferIndex.get(catalog);
+  if (!map) {
+    map = new Map(catalog.offers.map((offer) => [offer.externalId, offer]));
+    catalogOfferIndex.set(catalog, map);
+  }
+  return map;
+}
+
+async function loadCatalogs(client: Pick<Prisma.TransactionClient, "siteSetting">) {
+  const rows = await client.siteSetting.findMany({
+    where: { key: { in: supplierIds.map((id) => prefix + id) } },
+  });
+  const map = new Map<SupplierId, Catalog>();
+  for (const row of rows) {
+    const previous = parsedCatalogs.get(row.key);
+    if (previous?.value === row.value) {
+      if (previous.catalog) map.set(previous.catalog.supplier, previous.catalog);
+      continue;
+    }
+    let catalog: Catalog | null = null;
+    try {
+      const c = catalogSchema.parse(JSON.parse(row.value));
+      if (row.key === prefix + c.supplier) {
+        catalog = c;
+        map.set(c.supplier, c);
+      }
+    } catch {
+      /* Invalid snapshots are unavailable until an authenticated sync repairs them. */
+    }
+    // Always read the database. Only parsing is reused when the snapshot is byte-identical.
+    parsedCatalogs.set(row.key, { value: row.value, catalog });
+  }
+  return map;
+}
+
+export async function catalogs(
+  client: Pick<Prisma.TransactionClient, "siteSetting"> = prisma,
+): Promise<Map<SupplierId, Catalog>> {
+  if (client !== prisma || process.env.NODE_ENV !== "production") {
+    return loadCatalogs(client);
+  }
+  const now = Date.now();
+  if (catalogsCache && catalogsCache.expiresAt > now) {
+    return catalogsCache.map;
+  }
+  if (!catalogsInFlight) {
+    catalogsInFlight = loadCatalogs(prisma)
+      .then((map) => {
+        catalogsCache = { expiresAt: Date.now() + CATALOG_CACHE_TTL_MS, map };
+        return map;
+      })
+      .finally(() => {
+        catalogsInFlight = null;
+      });
+  }
+  return catalogsInFlight;
+}
+function storedCatalog(id: SupplierId, value: string | undefined): Catalog | null {
+  if (!value) return null;
+  try {
+    const catalog = catalogSchema.parse(JSON.parse(value));
+    return catalog.supplier === id ? catalog : null;
+  } catch {
+    return null;
+  }
+}
+
+function recentCatalog(id: SupplierId, value: string | undefined): Catalog | null {
+  const catalog = storedCatalog(id, value);
+  if (!catalog) return null;
+  const age = Date.now() - Date.parse(catalog.fetchedAt);
+  return age >= 0 && age < 20000 ? catalog : null;
+}
+
+async function refreshCatalog(id: SupplierId): Promise<Catalog> {
+  const key = prefix + id;
+  const where = { key };
+  const prior = recentCatalog(id, (await prisma.siteSetting.findUnique({ where }))?.value);
+  if (prior) return prior;
+
+  const catalog = await fetchCatalog(id);
+  const value = JSON.stringify(catalog);
+  return prisma.$transaction(async (tx) => {
+    const [lock] = await tx.$queryRaw<
+      { locked: boolean }[]
+    >`SELECT pg_try_advisory_xact_lock(hashtext(${key})) AS locked`;
+    if (!lock.locked) throw new AppError(409, "SYNC_BUSY", "A catalog update is already running");
+
+    // Another replica may have saved a fresh snapshot during the HTTP request.
+    const stored = await tx.siteSetting.findUnique({ where });
+    const current = recentCatalog(id, stored?.value);
+    if (current) return current;
+    const previous = storedCatalog(id, stored?.value);
+    if (previous) await attachRelistedOffers(tx, previous, catalog);
+    await tx.siteSetting.upsert({ where, create: { key, value }, update: { value } });
+    catalogsCache = null;
+    return catalog;
+  });
+}
+
+function relistIndex(catalog: Catalog) {
+  const byId = new Map<string, Offer>();
+  const byKey = new Map<string, Offer | null>();
+  for (const offer of catalog.offers) {
+    byId.set(offer.externalId, offer);
+    if (offer.relistKey) byKey.set(offer.relistKey, byKey.has(offer.relistKey) ? null : offer);
+  }
+  return { byId, byKey };
+}
+
+function knownRelistKey(mapping: Mapping, index: ReturnType<typeof relistIndex>) {
+  const offer = index.byId.get(mapping.externalId);
+  if (
+    offer?.relistKey &&
+    offer.fingerprint === mapping.fingerprint &&
+    !offer.flags.length &&
+    !isReviewedPremiKeyPlus(offer) &&
+    index.byKey.get(offer.relistKey) === offer
+  )
+    return offer.relistKey;
+}
+
+export function relistedMappings(
+  mappings: Mapping[],
+  previous: Catalog,
+  current: Catalog,
+  old = relistIndex(previous),
+  fresh = relistIndex(current),
+): Mapping[] {
+  if (previous.supplier !== current.supplier) return [];
+  const attached = new Set(
+    mappings.filter((m) => m.supplier === current.supplier).map((m) => m.externalId),
+  );
+  return mappings.flatMap((mapping) => {
+    if (
+      mapping.supplier !== current.supplier ||
+      mapping.automaticVerified ||
+      fresh.byId.has(mapping.externalId)
+    )
+      return [];
+    const key = old.byId.has(mapping.externalId) ? knownRelistKey(mapping, old) : mapping.relistKey;
+    const next = key && fresh.byKey.get(key);
+    if (
+      !next ||
+      next.flags.length ||
+      (old.byId.has(next.externalId) && old.byId.has(mapping.externalId))
+    )
+      return [];
+    if (attached.has(next.externalId)) return [];
+    attached.add(next.externalId);
+    return [{ ...mapping, externalId: next.externalId, fingerprint: next.fingerprint }];
+  });
+}
+
+async function attachRelistedOffers(
+  tx: Prisma.TransactionClient,
+  previous: Catalog,
+  current: Catalog,
+) {
+  const old = relistIndex(previous);
+  const fresh = relistIndex(current);
+  const plans = await tx.productPlan.findMany({
+    where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+    orderBy: { id: "asc" },
+    select: {
+      id: true,
+      variant: true,
+      durationDays: true,
+      supplierMappings: true,
+      updatedAt: true,
+    },
+  });
+  for (const plan of plans) {
+    const variant = readVariant(plan.variant);
+    const mappings = readMappings(plan.supplierMappings);
+    if (!variant || !mappings.length || !plan.supplierMappings) continue;
+    const signature = variantKey(variant, plan.durationDays);
+    const additions = relistedMappings(mappings, previous, current, old, fresh).filter(
+      (mapping) => {
+        const offer = fresh.byId.get(mapping.externalId)!;
+        return (
+          mapping.variantKey === signature &&
+          warrantyMatches(offer, variant) &&
+          deliveryMatches(offer, variant)
+        );
+      },
+    );
+    const nextMappings = [...mappings, ...additions.slice(0, 20 - mappings.length)].map(
+      (mapping) => {
+        if (
+          mapping.supplier !== current.supplier ||
+          mapping.relistKey ||
+          mapping.automaticVerified ||
+          mapping.variantKey !== signature
+        )
+          return mapping;
+        const relistKey = knownRelistKey(mapping, fresh) ?? knownRelistKey(mapping, old);
+        return relistKey ? { ...mapping, relistKey } : mapping;
+      },
+    );
+    if (nextMappings.length === mappings.length && mappings.every((m, i) => m === nextMappings[i]))
+      continue;
+    const updated = await tx.productPlan.updateMany({
+      where: {
+        id: plan.id,
+        source: "SUPPLIER",
+        isActive: true,
+        product: { isActive: true },
+        updatedAt: plan.updatedAt,
+        supplierMappings: { equals: plan.supplierMappings },
+      },
+      data: { supplierMappings: nextMappings },
+    });
+    if (!updated.count)
+      throw new AppError(409, "SYNC_BUSY", "A supplier plan changed during catalog refresh");
+  }
+}
+
+export function syncCatalog(id: SupplierId): Promise<Catalog> {
+  const running = runningSyncs.get(id);
+  if (running) return running;
+  const sync = refreshCatalog(id).finally(() => runningSyncs.delete(id));
+  runningSyncs.set(id, sync);
+  return sync;
+}
+export async function supplierOverview() {
+  const [all, plans, pricing, fx] = await Promise.all([
+    catalogs(),
+    prisma.productPlan.findMany({
+      where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+      select: { supplierMappings: true },
+    }),
+    getPricing(),
+    fxStatus(),
+  ]);
+  const mappings = plans.flatMap((plan) => readMappings(plan.supplierMappings));
+  const now = Date.now();
+  return {
+    suppliers: supplierIds.map((id) => {
+      const catalog = all.get(id);
+      const age = catalog ? now - Date.parse(catalog.fetchedAt) : NaN;
+      const current = catalog && age >= 0 && age < 60000;
+      const offers = new Map(catalog?.offers.map((offer) => [offer.externalId, offer]));
+      const mapped = new Set<string>();
+      const changed = new Set<string>();
+      const missing = new Set<string>();
+      for (const mapping of mappings) {
+        if (mapping.supplier !== id) continue;
+        const offer = offers.get(mapping.externalId);
+        if (!offer) missing.add(mapping.externalId);
+        else if (offer.fingerprint !== mapping.fingerprint) changed.add(mapping.externalId);
+        else mapped.add(mapping.externalId);
+      }
+      return {
+        id,
+        label: supplierEndpoints[id].label,
+        configured: !!process.env[supplierEndpoints[id].env]?.trim(),
+        catalog: catalog ?? null,
+        stockAudit: current
+          ? {
+              missing: missing.size,
+              changed: [...changed].filter((externalId) => !mapped.has(externalId)).length,
+              stockedUnmapped: catalog.offers.filter(
+                (offer) => (offer.stock ?? 0) > 0 && !mapped.has(offer.externalId),
+              ).length,
+            }
+          : null,
+      };
+    }),
+    pricing,
+    fx,
+  };
+}
+export async function getPricing(): Promise<Pricing | null> {
+  const row = await prisma.siteSetting.findUnique({ where: { key: "suppliers.pricing" } });
+  if (!row)
+    return process.env.NAVASAN_API_KEY?.trim()
+      ? pricingSchema.parse({
+          enabled: true,
+          rateSource: "NAVASAN_FREE",
+          rates: {},
+          markupPercent: "30",
+          minimumProfitIrr: "0",
+          fixedCostIrr: "0",
+          ttlSeconds: 60,
+          updatedAt: new Date().toISOString(),
+        })
+      : null;
+  try {
+    return pricingSchema.parse(JSON.parse(row.value));
+  } catch {
+    return null;
+  }
+}
+export async function setPricing(input: Omit<Pricing, "updatedAt">) {
+  const policy = pricingSchema.parse({ ...input, updatedAt: new Date().toISOString() });
+  if (
+    policy.enabled &&
+    policy.rateSource !== "NAVASAN_FREE" &&
+    !policy.rates.USD &&
+    !policy.rates.USDT
+  )
+    throw new AppError(400, "RATE_REQUIRED", "At least one exchange rate is required");
+  await prisma.siteSetting.upsert({
+    where: { key: "suppliers.pricing" },
+    create: { key: "suppliers.pricing", value: JSON.stringify(policy) },
+    update: { value: JSON.stringify(policy) },
+  });
+  return policy;
+}
+function deliveryMatches(offer: Offer, variant: Variant, automaticVerified?: boolean) {
+  const delivery =
+    offer.delivery === "UNVERIFIED" ? (automaticVerified ? "AUTOMATIC" : "MANUAL") : offer.delivery;
+  return (
+    delivery === variant.delivery &&
+    !(variant.delivery === "AUTOMATIC" && offer.flags.includes("INPUT_CONFLICT"))
+  );
+}
+
+function warrantyMatches(offer: Offer, variant: Variant) {
+  // The store approved this warranty for the reviewed listing, including its stated exclusions.
+  if (isReviewedPremiKeyPlus(offer)) {
+    return (
+      variant.warranty.kind === "WARRANTED" &&
+      variant.warranty.days === 30 &&
+      variant.warranty.coverage === "FULL"
+    );
+  }
+  return (
+    offer.warranty.kind === variant.warranty.kind &&
+    offer.warranty.days === variant.warranty.days &&
+    !(variant.warranty.kind === "WARRANTED" && offer.flags.includes("WARRANTY_CONFLICT"))
+  );
+}
+
+export async function verifyMappings(
+  raw: z.infer<typeof mappingSchema>[],
+  variant: Variant,
+  durationDays: number | null,
+): Promise<Mapping[]> {
+  const all = await catalogs();
+  const signature = variantKey(variant, durationDays);
+  const seen = new Set<string>();
+  return raw.map((mapping) => {
+    const identity = mapping.supplier + "\0" + mapping.externalId;
+    if (seen.has(identity))
+      throw new AppError(400, "DUPLICATE_MAPPING", "Supplier offer is already mapped");
+    seen.add(identity);
+    const catalog = all.get(mapping.supplier);
+    const offer = catalog?.offers.find((o) => o.externalId === mapping.externalId);
+    if (!offer || offer.fingerprint !== mapping.fingerprint)
+      throw new AppError(409, "OFFER_CHANGED", "Refresh and review the supplier offer again");
+    if (offer.flags.some((f) => ["SENSITIVE_MANUAL_FLOW", "DIFFERENT_PRODUCT_REVIEW"].includes(f)))
+      throw new AppError(
+        409,
+        "OFFER_REQUIRES_REVIEW",
+        "This offer requires a separate supported product flow",
+      );
+    if (!warrantyMatches(offer, variant))
+      throw new AppError(
+        409,
+        "WARRANTY_MISMATCH",
+        "Warranty duration must match the supplier offer",
+      );
+    if (!deliveryMatches(offer, variant, mapping.automaticVerified))
+      throw new AppError(
+        409,
+        "DELIVERY_NOT_VERIFIED",
+        "Supplier delivery must match the selected variant",
+      );
+    return { ...mapping, variantKey: signature };
+  });
+}
+export type SourcePlan = {
+  supplierInquiryOnly?: boolean;
+  productType?: "ACCOUNT" | "LICENSE" | "GIFTCARD";
+  id: string;
+  source: string;
+  variant: unknown;
+  supplierMappings: unknown;
+  durationDays: number | null;
+};
+export function supplierStockState(plan: SourcePlan, all: Map<SupplierId, Catalog>, now: number) {
+  const offers: Array<{ offer: Offer; expiresAt: number }> = [];
+  let stockUnconfirmed = false;
+  const variant = readVariant(plan.variant);
+  if (plan.source !== "SUPPLIER" || !variant) return { offers, stockUnconfirmed };
+  const signature = variantKey(variant, plan.durationDays);
+  for (const mapping of readMappings(plan.supplierMappings)) {
+    if (mapping.variantKey !== signature) continue;
+    const c = all.get(mapping.supplier);
+    const fetchedAt = c ? Date.parse(c.fetchedAt) : NaN;
+    const expiresAt = fetchedAt + 60000;
+    if (!c || !Number.isFinite(fetchedAt) || fetchedAt > now || expiresAt <= now) {
+      stockUnconfirmed = true;
+      continue;
+    }
+    const offer = offerMapFor(c).get(mapping.externalId);
+    if (!offer) continue;
+    if (offer.fingerprint !== mapping.fingerprint) {
+      stockUnconfirmed ||= (offer.stock ?? 0) > 0 || offer.onRequest;
+      continue;
+    }
+    if (
+      !warrantyMatches(offer, variant) ||
+      !deliveryMatches(offer, variant, mapping.automaticVerified) ||
+      offer.flags.some((f) => ["SENSITIVE_MANUAL_FLOW", "DIFFERENT_PRODUCT_REVIEW"].includes(f)) ||
+      (!((offer.stock ?? 0) > 0) &&
+        !(offer.stock === null && offer.onRequest && variant.delivery === "MANUAL"))
+    )
+      continue;
+    offers.push({ offer, expiresAt });
+  }
+  return { offers, stockUnconfirmed: !offers.length && stockUnconfirmed };
+}
+
+export function matchingOffers(plan: SourcePlan, all: Map<SupplierId, Catalog>, now = Date.now()) {
+  return supplierStockState(plan, all, now).offers;
+}
+
+export type SupplierCapabilityLike = {
+  capabilities: {
+    priceCeiling: boolean;
+    walletExposure?: boolean;
+    idempotency: boolean;
+    lookup: boolean;
+    emailInvite?: boolean;
+  };
+};
+
+export function supplierCapabilitySupported(adapter: SupplierCapabilityLike | undefined) {
+  return (
+    !!adapter &&
+    (adapter.capabilities.priceCeiling === true || adapter.capabilities.walletExposure === true) &&
+    adapter.capabilities.idempotency === true &&
+    adapter.capabilities.lookup === true
+  );
+}
+
+export function offerMatchesCheckoutVariant(
+  variant: Variant,
+  offer: Offer,
+  adapter: SupplierCapabilityLike | undefined,
+) {
+  if (!supplierCapabilitySupported(adapter) || blocksAutomaticPurchase(offer)) return false;
+  if ((offer.stock ?? 0) < 1 || offer.onRequest) return false;
+  if (variant.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment))
+    return true;
+  return (
+    variant.fulfillment === "INVITE" &&
+    offer.requiresCustomerEmail === true &&
+    adapter!.capabilities.emailInvite === true
+  );
+}
+
+export function evaluateSupplierPlanEligibility(
+  plan: SourcePlan,
+  all: Map<SupplierId, Catalog>,
+  registry: ReadonlyMap<SupplierId, SupplierCapabilityLike>,
+  now = Date.now(),
+) {
+  const variant = readVariant(plan.variant);
+  if (plan.source !== "SUPPLIER" || plan.supplierInquiryOnly || !variant)
+    return { eligible: false, emailRequired: false };
+  const matches = matchingOffers(plan, all, now).filter(({ offer }) =>
+    offerMatchesCheckoutVariant(variant, offer, registry.get(offer.supplier)),
+  );
+  if (!matches.length) return { eligible: false, emailRequired: false };
+  return { eligible: true, emailRequired: variant.fulfillment === "INVITE" };
+}
+
+export type IndicativePrice = { amount: number; currency: "IRR"; expiresAt: string };
+
+function priceOffer(
+  { offer, expiresAt }: ReturnType<typeof matchingOffers>[number],
+  resolved: Awaited<ReturnType<typeof quotePricing>>,
+  now: Date,
+) {
+  return {
+    amount: indicativePrice(offer.cost, offer.currency, resolved.policy, now),
+    expiresAt: Math.min(
+      expiresAt,
+      resolved.rateExpiresAt,
+      rateExpiry(resolved.policy),
+      now.getTime() + 60000,
+    ),
+  };
+}
+
+const staticCapabilities: ReadonlyMap<SupplierId, SupplierCapabilityLike> = new Map([
+  [
+    "canboso",
+    { capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true, emailInvite: true } },
+  ],
+  [
+    "canboso2",
+    { capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true, emailInvite: true } },
+  ],
+  [
+    "ventebot",
+    { capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true } },
+  ],
+]);
+
+export async function sourceStates(plans: SourcePlan[], includeIndicativePrice = false) {
+  const result = new Map<
+    string,
+    {
+      inStock: boolean;
+      availableStock: number;
+      quoteRequired: boolean;
+      indicativePrice: IndicativePrice | null;
+      stockUnconfirmed: boolean;
+      checkoutEligible: boolean;
+      emailRequired: boolean;
+    }
+  >();
+  if (!plans.some((p) => p.source === "SUPPLIER")) return result;
+  const all = await catalogs();
+  const registry =
+    process.env.OOSTA_SUPPLIER_WALLET_PURCHASES === "true"
+      ? liveSupplierRegistry()
+      : staticCapabilities;
+  const now = new Date();
+  const stockedOffers = new Map<string, ReturnType<typeof matchingOffers>>();
+  for (const p of plans.filter((p) => p.source === "SUPPLIER")) {
+    const { offers, stockUnconfirmed } = supplierStockState(p, all, now.getTime());
+    const variant = !p.supplierInquiryOnly && offers.length > 0 ? readVariant(p.variant) : null;
+    const eligible = Boolean(
+      variant &&
+        offers.some(({ offer }) =>
+          offerMatchesCheckoutVariant(variant, offer, registry.get(offer.supplier)),
+        ),
+    );
+    if (includeIndicativePrice) {
+      const stocked = offers.filter(({ offer }) => (offer.stock ?? 0) > 0);
+      if (stocked.length) stockedOffers.set(p.id, stocked);
+    }
+    result.set(p.id, {
+      inStock: offers.length > 0,
+      availableStock: Math.max(0, ...offers.map((x) => x.offer.stock ?? 0)),
+      quoteRequired: true,
+      indicativePrice: null,
+      stockUnconfirmed,
+      checkoutEligible: eligible,
+      emailRequired: eligible && variant!.fulfillment === "INVITE",
+    });
+  }
+  if (!stockedOffers.size) return result;
+  const policy = await getPricing();
+  if (!policy?.enabled) return result;
+  const resolved = await quotePricing(policy, now.getTime()).catch((error: unknown) => {
+    if (error instanceof AppError) return null;
+    throw error;
+  });
+  if (!resolved) return result;
+  for (const [id, offers] of stockedOffers) {
+    let lowest: ReturnType<typeof priceOffer> | null = null;
+    for (const offer of offers) {
+      try {
+        const price = priceOffer(offer, resolved, now);
+        if (price.expiresAt <= Date.now()) continue;
+        if (
+          !lowest ||
+          price.amount.lt(lowest.amount) ||
+          (price.amount.eq(lowest.amount) && price.expiresAt > lowest.expiresAt)
+        )
+          lowest = price;
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+      }
+    }
+    if (lowest)
+      result.get(id)!.indicativePrice = {
+        amount: Number(lowest.amount),
+        currency: "IRR",
+        expiresAt: new Date(lowest.expiresAt).toISOString(),
+      };
+  }
+  return result;
+}
+export async function quote(planId: string) {
+  const plan = await prisma.productPlan.findFirst({
+    where: { id: planId, isActive: true, product: { isActive: true } },
+  });
+  if (!plan || plan.source !== "SUPPLIER" || !readVariant(plan.variant))
+    throw new AppError(404, "NOT_FOUND", "Supplier variant not found");
+  if (plan.supplierInquiryOnly)
+    throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
+  const [all, policy] = await Promise.all([catalogs(), getPricing()]);
+  if (
+    !policy ||
+    !policy.enabled ||
+    (policy.rateSource !== "NAVASAN_FREE" && rateExpiry(policy) <= Date.now())
+  )
+    throw new AppError(
+      503,
+      "PRICING_UNAVAILABLE",
+      "Exchange rates and profit policy have not been configured",
+    );
+  const resolved = await quotePricing(policy);
+  let offers = matchingOffers(plan, all);
+  if (!offers.length) {
+    const ids = [...new Set(readMappings(plan.supplierMappings).map((m) => m.supplier))];
+    await Promise.allSettled(
+      ids
+        .filter((id) => !!process.env[supplierEndpoints[id].env]?.trim())
+        .map((id) => syncCatalog(id)),
+    );
+    offers = matchingOffers(plan, await catalogs());
+  }
+  if (!offers.length)
+    throw new AppError(409, "NO_CURRENT_OFFER", "No fresh matching supplier offer is available");
+  const now = new Date();
+  const prices = offers.flatMap((offer) => {
+    try {
+      return [priceOffer(offer, resolved, now)];
+    } catch (e) {
+      if (e instanceof AppError && e.code === "PRICING_UNAVAILABLE") return [];
+      throw e;
+    }
+  });
+  if (!prices.length)
+    throw new AppError(
+      503,
+      "PRICING_UNAVAILABLE",
+      "A fresh exchange rate for this currency is required",
+    );
+  const min = Prisma.Decimal.min(...prices.map((p) => p.amount));
+  const max = Prisma.Decimal.max(...prices.map((p) => p.amount));
+  return {
+    planId,
+    variantKey: variantKey(readVariant(plan.variant)!, plan.durationDays),
+    amount: Number(min),
+    range: { min: Number(min), max: Number(max) },
+    currency: "IRR",
+    quotedAt: new Date().toISOString(),
+    expiresAt: new Date(Math.min(...prices.map((p) => p.expiresAt))).toISOString(),
+    kind: "INDICATIVE" as const,
+    checkoutEnabled: false,
+    fx: resolved.fx,
+  };
+}
+
+export function startCatalogRefresh(): () => void {
+  const ids = supplierIds.filter((id) => !!process.env[supplierEndpoints[id].env]?.trim());
+  const stops = ids.map((id) => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failed = false;
+    const refresh = async () => {
+      const startedAt = Date.now();
+      try {
+        await syncCatalog(id);
+        if (failed) console.info(`[supplier-stock] ${id} refresh recovered`);
+        failed = false;
+      } catch {
+        if (!failed) console.warn(`[supplier-stock] ${id} refresh failed`);
+        failed = true;
+      }
+      if (!stopped) {
+        timer = setTimeout(
+          refresh,
+          failed ? 5000 : Math.max(1000, 30000 - (Date.now() - startedAt)),
+        );
+        timer.unref();
+      }
+    };
+    void refresh();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  });
+  return () => stops.forEach((stop) => stop());
+}
