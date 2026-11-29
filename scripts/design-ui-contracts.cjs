@@ -96,7 +96,7 @@ const { AccountSessions } = require("../apps/web/components/account-sessions.tsx
 const { ticketImageError } = require("../apps/web/components/tickets/ticket-attachment.tsx");
 const { TicketList } = require("../apps/web/components/tickets/ticket-list.tsx");
 const { looksPromotional } = require("../apps/web/components/admin/admin-reviews.tsx");
-const { readExtraFilters } = require("../apps/web/components/products-browser.tsx");
+const { readExtraFilters, readPriceDurationFilters } = require("../apps/web/components/products-browser.tsx");
 const { buildPrompt } = require("../apps/web/lib/prompt-lab.ts");
 const { PromptLab } = require("../apps/web/components/prompt-lab.tsx");
 const { ShoppingCart } = require("../apps/web/components/shopping-cart.tsx");
@@ -165,13 +165,13 @@ cartData = {
 const cart = renderToStaticMarkup(React.createElement(ShoppingCart, { locale: "fa" }));
 assert.match(cart, /<li[^>]*aria-current="step"[^>]*>(?:(?!<\/li>)[\s\S])*سبد خرید/);
 assert.match(cart, /۳ قلم/);
-// Store lines of one currency share one invoice; the supplier line keeps its own.
-assert.match(cart, /href="\/fa\/cart\/review\/line-a\?with=line-b"[^>]*>بازبینی فاکتور ۲ کالا/);
-assert.match(cart, /href="\/fa\/cart\/review\/line-s"[^>]*>بازبینی فاکتور جداگانه/);
-assert.match(cart, /۲٬۴۸۰٬۰۰۰ تومان/, "Store subtotal sums only shared-invoice lines");
+// Store and supplier lines share one combined invoice, with single-item review links available.
+assert.match(cart, /href="\/fa\/cart\/review\/line-a\?with=line-b%2Cline-s"[^>]*>بازبینی فاکتور ۳ کالا/);
+assert.match(cart, /href="\/fa\/cart\/review\/line-s"[^>]*>پرداخت فقط همین قلم/);
+assert.match(cart, /۲٬۹۸۰٬۰۰۰ تومان/, "Combined subtotal sums all purchasable store and supplier lines");
 assert.match(cart, /aria-label="حذف ChatGPT از سبد"/);
 assert.match(cart, /دست‌کم ۱۰۰ هزار تومان افزایش/);
-assert.doesNotMatch(cart, /ورود برای تکمیل خرید/);
+assert.doesNotMatch(cart, /ورود برای تکمیل خرید|ادامهٔ خرید/);
 cartData = { lines: [] };
 const emptyCart = renderToStaticMarkup(React.createElement(ShoppingCart, { locale: "fa" }));
 assert.match(emptyCart, /سبد خریدت خالی است/);
@@ -187,7 +187,7 @@ assert.doesNotMatch(adminCart, /\/cart\/review\//);
 authState = { token: null, user: null };
 guestEntries = [{ planId: "plan-a", addedAt: Date.parse("2026-11-23T08:00:00Z") }];
 const guestCart = renderToStaticMarkup(React.createElement(ShoppingCart, { locale: "fa" }));
-assert.match(guestCart, /href="\/fa\/login\?next=%2Ffa%2Fcart"[^>]*>ورود برای تکمیل خرید/);
+assert.match(guestCart, /href="\/fa\/login\?next=%2Ffa%2Fcart"[^>]*>ادامهٔ خرید/);
 assert.doesNotMatch(guestCart, /\/cart\/review\//);
 authState = { token: "synthetic", user: { role: "USER", name: "Synthetic" } };
 guestEntries = [];
@@ -291,6 +291,15 @@ assert.deepEqual(readExtraFilters({ access: ["TEAM"], delivery: "admin", inStock
   access: "",
   delivery: "",
   inStock: false,
+});
+assert.deepEqual(readPriceDurationFilters({}), { duration: "", maxPrice: "" });
+assert.deepEqual(readPriceDurationFilters({ duration: "30", maxPrice: "25000000" }), {
+  duration: "30",
+  maxPrice: "25000000",
+});
+assert.deepEqual(readPriceDurationFilters({ duration: "7", maxPrice: "123" }), {
+  duration: "",
+  maxPrice: "",
 });
 
 console.log(

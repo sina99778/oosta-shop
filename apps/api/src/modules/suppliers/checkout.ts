@@ -26,12 +26,20 @@ import { reserveWallet, settleWallet } from "./wallet-budget";
 import { expireOnlineSupplierOrder } from "./online-order-expiry";
 import { readVariant, supplierIds, variantKey } from "./variant";
 import {
+  allocateOrderAmounts,
   cartChanged,
+  cartRevision,
   cartSignature,
   checkedCartTotal,
+  isCartPlanAvailable,
   lockCartLine,
+  resolveCartCurrency,
+  toIrr,
   type CartPayment,
 } from "../orders/cart-state";
+import { cartPlanPrice } from "../orders/cart-checkout";
+import { claimAvailableStock } from "../orders/blu-stock";
+import { catalogs, evaluateSupplierPlanEligibility } from "./suppliers.service";
 
 const selectionSchema = z
   .object({
@@ -65,6 +73,18 @@ function quoteDTO(q: SupplierCheckoutQuote) {
 
 export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
   const available = [...registry.values()].some(supplierSupported);
+  async function checkPlanEligibility(planId: string) {
+    const plan = await prisma.productPlan.findFirst({
+      where: { id: planId, isActive: true, source: "SUPPLIER", product: { isActive: true } },
+      include: { product: { select: { type: true } } },
+    });
+    if (!plan) return { eligible: false, emailRequired: false };
+    return evaluateSupplierPlanEligibility(
+      { ...plan, productType: plan.product.type },
+      await catalogs(),
+      registry,
+    );
+  }
   async function quote(userId: string, planId: string) {
     if (!available) throw unavailable();
     const user = await prisma.user.findFirst({
@@ -80,11 +100,10 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     if (plan.supplierInquiryOnly)
       throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
     const variant = readVariant(plan.variant);
-    if (
-      !variant ||
-      variant.delivery !== "AUTOMATIC" ||
-      !["ACCOUNT", "CODE"].includes(variant.fulfillment)
-    )
+    const autoSupported =
+      variant?.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment);
+    const inviteSupported = variant?.fulfillment === "INVITE";
+    if (!variant || (!autoSupported && !inviteSupported))
       throw unavailable();
     const gateway = await getGatewayConfig();
     const manualSupplier = manualSupplierCardReady(gateway);
@@ -114,7 +133,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       const open = await tx.supplierCheckoutQuote.count({
         where: { userId, orderId: null, expiresAt: { gt: new Date() } },
       });
-      if (open >= 5)
+      if (open >= 15)
         throw new AppError(429, "QUOTE_LIMIT", "Use or wait for an existing quote to expire");
       return tx.supplierCheckoutQuote.create({
         data: {
@@ -262,6 +281,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         return { id: q.orderId, created: false };
       }
       await assertNoWelcomeCheckout(tx, userId);
+      let customerEmail: string | null = null;
       if (cart) {
         const line = await lockCartLine(tx, userId, cart.lineId);
         if (
@@ -271,6 +291,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           line.signature !== cartSignature(q.plan)
         )
           throw cartChanged();
+        customerEmail = line.customerEmail?.trim() || null;
         const invoice = await checkedCartTotal(tx, userId, q.amount, cart);
         if (invoice.discount.gt(0)) {
           await tx.supplierCheckoutQuote.update({
@@ -305,6 +326,12 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         variantKey(variant, q.plan.durationDays) !== q.signature
       )
         throw expired();
+      if (variant.fulfillment === "INVITE" && !customerEmail)
+        throw new AppError(
+          400,
+          "INVITE_EMAIL_REQUIRED",
+          "Customer email is required for this plan",
+        );
       const selected = selectionSchema.parse(q.selection);
       const manual =
         typeof q.snapshot === "object" &&
@@ -337,9 +364,9 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
                   ? ["PENDING", "PENDING_REVIEW"]
                   : ["PENDING", "PENDING_REVIEW", "REJECTED"],
               },
-              supplierCheckoutQuote: { isNot: null },
+              supplierCheckoutQuotes: { some: {} },
               OR: [
-                { supplierCheckoutQuote: { expiresAt: { gt: new Date() } } },
+                { supplierCheckoutQuotes: { some: { expiresAt: { gt: new Date() } } } },
                 { bluBankClaim: { isNot: null } },
               ],
             },
@@ -386,33 +413,39 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
               quantity: 1,
               unitPrice: amount,
               lineTotal: amount,
+              customerEmail: variant.fulfillment === "INVITE" ? customerEmail : null,
               planSnapshot: q.snapshot as Prisma.InputJsonValue,
             },
           },
-          supplierFulfillment: {
-            create: {
-              reference: "oosta-checkout-" + q.id,
-              supplier: selected.supplier,
-              externalId: selected.externalId,
-              variantKey: q.signature,
-              fingerprint: selected.fingerprint,
-              quoteId: selected.quoteId,
-              maximumCost: selected.maximumCost,
-              approvedCost: manual ? selected.maximumCost : null,
-              currency: selected.currency,
-              expiresAt: q.expiresAt,
-              state: "AWAITING_PAYMENT",
-            },
-          },
+        },
+        include: { items: { select: { id: true } } },
+      });
+      const orderItemId = order.items[0].id;
+      const job = await tx.supplierFulfillment.create({
+        data: {
+          orderId: order.id,
+          orderItemId,
+          reference: "oosta-checkout-" + q.id,
+          supplier: selected.supplier,
+          externalId: selected.externalId,
+          variantKey: q.signature,
+          fingerprint: selected.fingerprint,
+          quoteId: selected.quoteId,
+          maximumCost: selected.maximumCost,
+          approvedCost: manual ? selected.maximumCost : null,
+          currency: selected.currency,
+          expiresAt: q.expiresAt,
+          customerEmail: variant.fulfillment === "INVITE" ? customerEmail : null,
+          state: "AWAITING_PAYMENT",
         },
       });
-      await tx.supplierCheckoutQuote.update({ where: { id: q.id }, data: { orderId: order.id } });
+      await tx.supplierCheckoutQuote.update({
+        where: { id: q.id },
+        data: { orderId: order.id, orderItemId },
+      });
       if (cart)
         await tx.cartLine.update({ where: { id: cart.lineId }, data: { orderId: order.id } });
       if (adapter.capabilities.walletExposure && !manual) {
-        const job = await tx.supplierFulfillment.findUniqueOrThrow({
-          where: { orderId: order.id },
-        });
         await reserveWallet(tx, job);
       }
       return {
@@ -488,6 +521,408 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     return { started: true, body: await response(order.id) };
   }
 
+  async function createCombinedOrder(
+    userId: string,
+    payment: CartPayment,
+    quoteIds: Record<string, string>,
+    method: "online" | "card_to_card" = "card_to_card",
+  ) {
+    if (!available) throw unavailable();
+    if (method !== "card_to_card")
+      throw new AppError(
+        409,
+        "METHOD_UNAVAILABLE",
+        "Combined supplier checkout supports card-to-card payment only",
+      );
+    const gateway = await getGatewayConfig();
+    if (
+      !gateway.cardEnabled ||
+      !/^\d{16}$/.test(gateway.cardNumber) ||
+      !gateway.cardHolder.trim()
+    )
+      throw new AppError(409, "METHOD_UNAVAILABLE", "Card payment is unavailable");
+    const ids = [payment.lineId, ...(payment.extraIds ?? [])].sort();
+    if (ids.length < 2) throw cartChanged();
+
+    const preLines = await prisma.cartLine.findMany({
+      where: { id: { in: ids }, userId },
+      include: { plan: { include: { product: { select: { type: true } } } } },
+    });
+    if (preLines.length !== ids.length) throw cartChanged();
+    const alreadyOrdered = preLines.every((line) => line.orderId && line.orderId === preLines[0].orderId);
+    if (!alreadyOrdered) {
+      const supplierLines = preLines.filter((line) => line.plan.source === "SUPPLIER");
+      const supplierLineIdSet = new Set(supplierLines.map((line) => line.id));
+      if (
+        !supplierLines.length ||
+        Object.keys(quoteIds).length !== supplierLines.length ||
+        !Object.keys(quoteIds).every((key) => supplierLineIdSet.has(key))
+      )
+        throw cartChanged();
+      for (const line of supplierLines) {
+        const qId = quoteIds[line.id];
+        if (!qId) throw cartChanged();
+        const pending = await prisma.supplierCheckoutQuote.findFirst({
+          where: { id: qId, userId },
+          include: { plan: { include: { product: { select: { type: true } } } } },
+        });
+        if (!pending) throw cartChanged();
+        if (pending.expiresAt <= new Date()) throw expired();
+        if (pending.orderId || pending.planId !== line.planId) throw cartChanged();
+        const original = selectionSchema.parse(pending.selection);
+        const manual = (pending.snapshot as Prisma.JsonObject).manualSupplier === true;
+        const fresh = await selectSupplierPurchase(
+          { ...pending.plan, productType: pending.plan.product.type },
+          registry,
+          undefined,
+          manual,
+        ).catch(() => {
+          throw cartChanged();
+        });
+        if (
+          !fresh.price.eq(pending.amount) ||
+          fresh.offer.supplier !== original.supplier ||
+          fresh.offer.externalId !== original.externalId ||
+          fresh.offer.fingerprint !== original.fingerprint ||
+          fresh.quote.currency !== original.currency ||
+          !new Prisma.Decimal(fresh.quote.cost).eq(original.maximumCost)
+        )
+          throw cartChanged();
+      }
+    }
+
+    const reserved = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
+      const actor = await tx.user.findUnique({
+        where: { id: userId },
+        select: { role: true, suspendedAt: true },
+      });
+      if (actor?.role !== "USER" || actor.suspendedAt)
+        throw new AppError(403, "FORBIDDEN", "Customer account required");
+      const carts = [];
+      for (const id of ids) carts.push(await lockCartLine(tx, userId, id));
+      const existingOrderId = carts[0].orderId;
+      if (existingOrderId) {
+        if (carts.some((line) => line.orderId !== existingOrderId)) throw cartChanged();
+        const existing = await tx.order.findFirstOrThrow({ where: { id: existingOrderId, userId } });
+        const meta = existing.paymentMetadata as Prisma.JsonObject | null;
+        if (
+          JSON.stringify(meta?.cartLineIds) !== JSON.stringify(ids) ||
+          existing.paymentProvider !== "CARD_TO_CARD" ||
+          !["PENDING", "PENDING_REVIEW", "PAID_PENDING_FULFILLMENT", "PAID"].includes(
+            existing.paymentStatus,
+          )
+        )
+          throw cartChanged();
+        return { id: existing.id, created: false as const };
+      }
+      if (carts.some((line) => line.orderId !== null)) throw cartChanged();
+
+      const plans = await tx.productPlan.findMany({
+        where: { id: { in: carts.map((line) => line.planId) } },
+        include: { product: { select: { isActive: true, name: true } } },
+      });
+      const currency = resolveCartCurrency(
+        carts.map((line) => {
+          const plan = plans.find((candidate) => candidate.id === line.planId);
+          if (!plan) throw cartChanged();
+          return { currency: plan.currency, source: plan.source };
+        }),
+      );
+      if (currency !== "IRR") throw cartChanged();
+
+      const lockedQuoteIds = carts
+        .map((line) => {
+          const plan = plans.find((candidate) => candidate.id === line.planId);
+          return plan?.source === "SUPPLIER" ? quoteIds[line.id] : null;
+        })
+        .filter((id): id is string => typeof id === "string")
+        .sort();
+      if (!lockedQuoteIds.length || new Set(lockedQuoteIds).size !== lockedQuoteIds.length)
+        throw cartChanged();
+      for (const qId of lockedQuoteIds) {
+        await tx.$queryRaw`SELECT id FROM supplier_checkout_quotes WHERE id = ${qId} FOR UPDATE`;
+      }
+      const quoteRows = await tx.supplierCheckoutQuote.findMany({
+        where: { id: { in: lockedQuoteIds }, userId },
+      });
+      if (quoteRows.length !== lockedQuoteIds.length) throw cartChanged();
+
+      const items = await Promise.all(
+        carts.map(async (line) => {
+          const plan = plans.find((candidate) => candidate.id === line.planId);
+          if (
+            !plan ||
+            !(await isCartPlanAvailable(tx, userId, plan)) ||
+            !plan.isActive ||
+            plan.supplierInquiryOnly ||
+            line.expiresAt <= new Date() ||
+            cartSignature(plan) !== line.signature
+          )
+            throw cartChanged();
+          if (plan.source === "SUPPLIER") {
+            const q = quoteRows.find((candidate) => candidate.id === quoteIds[line.id]);
+            const variant = readVariant(plan.variant);
+            const autoSupported =
+              variant?.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment);
+            const inviteSupported = variant?.fulfillment === "INVITE";
+            if (
+              !q ||
+              q.orderId ||
+              q.planId !== plan.id ||
+              !variant ||
+              (!autoSupported && !inviteSupported) ||
+              variantKey(variant, plan.durationDays) !== q.signature
+            )
+              throw cartChanged();
+            if (inviteSupported && !line.customerEmail?.trim())
+              throw new AppError(
+                400,
+                "INVITE_EMAIL_REQUIRED",
+                "Customer email is required for this plan",
+              );
+            if (q.expiresAt.getTime() - Date.now() < 60000) throw expired();
+            return {
+              line,
+              plan,
+              quote: q,
+              selected: selectionSchema.parse(q.selection),
+              manual:
+                typeof q.snapshot === "object" &&
+                q.snapshot !== null &&
+                !Array.isArray(q.snapshot) &&
+                q.snapshot.manualSupplier === true,
+              price: toIrr(q.amount, "IRR"),
+            };
+          }
+          return {
+            line,
+            plan,
+            quote: null,
+            selected: null,
+            manual: null,
+            price: toIrr(cartPlanPrice(plan), plan.currency),
+          };
+        }),
+      );
+
+      const supplierItems = items.filter((item) => item.quote !== null);
+      if (!supplierItems.length) throw cartChanged();
+      const manual = supplierItems[0].manual === true;
+      if (supplierItems.some((item) => item.manual !== manual)) throw cartChanged();
+      if (manual && !manualSupplierCardReady(gateway)) throw unavailable();
+      if (!manual && !supplierCardReady(gateway)) throw unavailable();
+      for (const item of supplierItems) {
+        if (!supplierSupported(registry.get(item.selected!.supplier))) throw unavailable();
+      }
+
+      if (
+        cartRevision(
+          items.map(({ line, price, quote }) => ({ line, price, quoteId: quote?.id })),
+        ) !== payment.revision
+      )
+        throw cartChanged();
+
+      await assertNoWelcomeCheckout(tx, userId);
+      const subtotal = items.reduce((sum, item) => sum.add(item.price), new Prisma.Decimal(0));
+      const invoice = await checkedCartTotal(tx, userId, subtotal, payment);
+
+      if (
+        await tx.order.count({
+          where: {
+            userId,
+            paymentProvider: "CARD_TO_CARD",
+            paymentStatus: {
+              in: manual
+                ? ["PENDING", "PENDING_REVIEW"]
+                : ["PENDING", "PENDING_REVIEW", "REJECTED"],
+            },
+            supplierCheckoutQuotes: { some: {} },
+            OR: [
+              { supplierCheckoutQuotes: { some: { expiresAt: { gt: new Date() } } } },
+              { bluBankClaim: { isNot: null } },
+            ],
+          },
+        })
+      )
+        throw new AppError(
+          409,
+          "BLU_STOCK_ORDER_OPEN",
+          "An existing card invoice is awaiting payment",
+        );
+
+      const blu = manual ? null : await reserveBluInvoice(tx, gateway, invoice.total, "IRR");
+      const amount = blu?.totalAmount ?? invoice.total;
+      const minDeadline = Math.min(
+        ...carts.map((line) => line.expiresAt.getTime()),
+        ...supplierItems.map((item) => item.quote!.expiresAt.getTime()),
+        ...(blu ? [Date.parse(blu.paymentMetadata.expiresAt)] : []),
+      );
+      const expiresAt = new Date(minDeadline);
+      const hasInternal = items.some((item) => item.quote === null);
+      const allocations = allocateOrderAmounts(
+        items.map((item) => item.price),
+        amount,
+        0,
+      );
+
+      const order = await tx.order.create({
+        data: {
+          userId,
+          welcomeGift: isWelcomeCode(payment.code),
+          totalAmount: amount,
+          currency: "IRR",
+          paymentStatus: "PENDING",
+          paymentProvider: "CARD_TO_CARD",
+          ...(blu ? { bluInvoiceKey: blu.bluInvoiceKey } : {}),
+          paymentMetadata: {
+            combinedCart: true,
+            cartLineIds: ids,
+            cartSubtotal: invoice.subtotal.toString(),
+            cartDiscount: invoice.discount.toString(),
+            cartExpiresAt: expiresAt.toISOString(),
+            ...(hasInternal ? { cartStockHeld: true, stockHeld: true } : {}),
+            ...(manual
+              ? {
+                  manualSupplier: true,
+                  quoteIds: Object.fromEntries(
+                    supplierItems.map((item) => [item.line.id, item.quote!.id]),
+                  ),
+                  number: gateway.cardNumber,
+                  holder: gateway.cardHolder,
+                  bank: gateway.cardBank,
+                  expiresAt: expiresAt.toISOString(),
+                }
+              : {
+                  ...blu!.paymentMetadata,
+                  supplierCheckout: true,
+                  ...(hasInternal ? { stockHeld: true } : {}),
+                  expiresAt: expiresAt.toISOString(),
+                }),
+          },
+          items: {
+            create: items.map(({ line, plan }, index) => {
+              const lineTotal = allocations[index];
+              const variant = readVariant(plan.variant);
+              const customerEmail =
+                plan.source === "SUPPLIER" && variant?.fulfillment === "INVITE"
+                  ? (line.customerEmail?.trim() ?? null)
+                  : null;
+              return {
+                productId: plan.productId,
+                planId: plan.id,
+                quantity: 1,
+                unitPrice: lineTotal,
+                lineTotal,
+                customerEmail,
+                planSnapshot: {
+                  label: plan.label,
+                  variant,
+                  source: plan.source,
+                  durationDays: plan.durationDays,
+                } as Prisma.InputJsonValue,
+              };
+            }),
+          },
+        },
+        include: { items: { select: { id: true, planId: true } } },
+      });
+
+      const createdJobs = [];
+      for (let index = 0; index < items.length; index++) {
+        const source = items[index];
+        const orderItem = order.items[index];
+        const lineTotal = allocations[index];
+        if (source.quote && source.selected) {
+          const inviteEmail =
+            readVariant(source.plan.variant)?.fulfillment === "INVITE"
+              ? (source.line.customerEmail?.trim() ?? null)
+              : null;
+          const job = await tx.supplierFulfillment.create({
+            data: {
+              orderId: order.id,
+              orderItemId: orderItem.id,
+              reference: "oosta-checkout-" + source.quote.id,
+              supplier: source.selected.supplier,
+              externalId: source.selected.externalId,
+              variantKey: source.quote.signature,
+              fingerprint: source.selected.fingerprint,
+              quoteId: source.selected.quoteId,
+              maximumCost: source.selected.maximumCost,
+              approvedCost: manual ? source.selected.maximumCost : null,
+              currency: source.selected.currency,
+              expiresAt: source.quote.expiresAt,
+              customerEmail: inviteEmail,
+              state: "AWAITING_PAYMENT",
+            },
+          });
+          createdJobs.push(job);
+          await tx.supplierCheckoutQuote.update({
+            where: { id: source.quote.id },
+            data: { orderId: order.id, orderItemId: orderItem.id, amount: lineTotal },
+          });
+        } else {
+          const held = await tx.inventoryItem.updateMany({
+            where: {
+              cartLineId: source.line.id,
+              status: "RESERVED",
+              productId: source.plan.productId,
+              planId: orderItem.planId,
+            },
+            data: { cartLineId: null, orderItemId: orderItem.id },
+          });
+          if (held.count > 1) throw cartChanged();
+          if (!held.count)
+            await claimAvailableStock(
+              tx,
+              { ...orderItem, quantity: 1, productId: source.plan.productId },
+              "RESERVED",
+            );
+        }
+      }
+
+      await tx.cartLine.updateMany({ where: { id: { in: ids } }, data: { orderId: order.id } });
+      if (!manual && createdJobs.length === 1) {
+        const adapter = registry.get(createdJobs[0].supplier as (typeof supplierIds)[number]);
+        if (adapter?.capabilities.walletExposure) await reserveWallet(tx, createdJobs[0]);
+      }
+      return {
+        id: order.id,
+        created: true as const,
+        manual,
+        amount: invoice.total.toString(),
+        supplierItems: supplierItems.map((item) => ({
+          supplier: item.selected!.supplier,
+          cost: item.selected!.maximumCost,
+          currency: item.selected!.currency,
+          product: item.plan.product.name,
+          plan: item.plan.label,
+        })),
+      };
+    });
+
+    if (reserved.created && reserved.manual && reserved.supplierItems) {
+      const firstSupplier = reserved.supplierItems[0];
+      void prisma.supplierWalletBudget
+        .findUnique({ where: { supplier: firstSupplier.supplier }, select: { remainingAmount: true } })
+        .then((budget) =>
+          notifyAdmin(
+            [
+              "سفارش ترکیبی سبد " + reserved.id.slice(-8),
+              ...reserved.supplierItems!.map(
+                (item) => `${item.product} · ${item.plan} (${item.supplier} · ${item.cost} ${item.currency})`,
+              ),
+              new Prisma.Decimal(reserved.amount!).div(10).toString() + " تومان",
+              `بودجهٔ باقیمانده ${budget?.remainingAmount.toString() ?? "0"} ${firstSupplier.currency}`,
+            ].join("\n"),
+          ),
+        )
+        .catch(() => {});
+    }
+
+    return { started: reserved.created, body: await response(reserved.id) };
+  }
+
   async function create(
     userId: string,
     quoteId: string,
@@ -497,33 +932,37 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     return (await createWithStatus(userId, quoteId, method, cart)).body;
   }
   async function recover(orderId: string) {
-    const job = await prisma.supplierFulfillment.findUnique({ where: { orderId } });
-    if (!job) return;
-    try {
-      if (job.state === "READY") await processSupplierFulfillment(job.id, registry);
-      else if (["SENDING", "PENDING", "UNCERTAIN"].includes(job.state))
-        await reconcileSupplierFulfillment(job.id, registry);
-    } catch {
-      console.error("[supplier-checkout] recovery pending", job.id);
-    } finally {
-      // A failed lookup must move behind other paid jobs instead of monopolizing the batch.
+    const jobs = await prisma.supplierFulfillment.findMany({
+      where: { orderId, state: { in: ["READY", "SENDING", "PENDING", "UNCERTAIN"] } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    for (const job of jobs) {
       try {
-        await prisma.supplierFulfillment.updateMany({
-          where: { id: job.id, state: { in: ["READY", "SENDING", "PENDING", "UNCERTAIN"] } },
-          data: { updatedAt: new Date() },
-        });
+        if (job.state === "READY") await processSupplierFulfillment(job.id, registry);
+        else if (["SENDING", "PENDING", "UNCERTAIN"].includes(job.state))
+          await reconcileSupplierFulfillment(job.id, registry);
       } catch {
-        console.error("[supplier-checkout] recovery attempt not recorded", job.id);
+        console.error("[supplier-checkout] recovery pending", job.id);
+      } finally {
+        // A failed lookup must move behind other paid jobs instead of monopolizing the batch.
+        try {
+          await prisma.supplierFulfillment.updateMany({
+            where: { id: job.id, state: { in: ["READY", "SENDING", "PENDING", "UNCERTAIN"] } },
+            data: { updatedAt: new Date() },
+          });
+        } catch {
+          console.error("[supplier-checkout] recovery attempt not recorded", job.id);
+        }
       }
     }
   }
   async function verify(authority: string, status: string) {
     const initial = await prisma.order.findUnique({
       where: { paymentAuthority: authority },
-      include: { supplierCheckoutQuote: { select: { userId: true } } },
+      include: { supplierCheckoutQuotes: { select: { userId: true } } },
     });
-    if (!initial?.supplierCheckoutQuote) return null;
-    if (initial.supplierCheckoutQuote.userId !== initial.userId)
+    if (!initial?.supplierCheckoutQuotes.length) return null;
+    if (initial.supplierCheckoutQuotes.some((quote) => quote.userId !== initial.userId))
       throw new AppError(409, "ORDER_CLOSED", "Order is closed");
     const result = async () => {
       const current = await prisma.order.findUniqueOrThrow({ where: { id: initial.id } });
@@ -577,7 +1016,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           await tx.order.update({ where: { id: current.id }, data: { paymentStatus: "FAILED" } });
         return;
       }
-      const job = await tx.supplierFulfillment.findUnique({ where: { orderId: current.id } });
+      const job = await tx.supplierFulfillment.findFirst({ where: { orderId: current.id } });
       const closed = current.paymentStatus === "EXPIRED" || job?.state === "NO_CHARGE";
       if (closed && current.paymentProvider !== "ZARINPAL") return;
       await tx.order.update({
@@ -659,8 +1098,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         paidAt: null,
         paymentProvider: "MANUAL",
         paymentStatus: { in: ["PENDING", "FAILED"] },
-        supplierCheckoutQuote: { isNot: null },
-        supplierFulfillment: { state: "AWAITING_PAYMENT", expiresAt: { lte: new Date() } },
+        supplierCheckoutQuotes: { some: {} },
+        supplierFulfillments: { some: { state: "AWAITING_PAYMENT", expiresAt: { lte: new Date() } } },
       },
       select: { id: true, paymentAuthority: true },
       orderBy: { createdAt: "asc" },
@@ -674,14 +1113,14 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         order: {
           paymentStatus: "PAID_PENDING_FULFILLMENT",
           paidAt: { not: null },
-          supplierCheckoutQuote: { isNot: null },
+          supplierCheckoutQuotes: { some: {} },
         },
       },
       select: { orderId: true },
       orderBy: { updatedAt: "asc" },
       take: 5,
     });
-    for (const job of jobs) await recover(job.orderId);
+    for (const orderId of new Set(jobs.map((job) => job.orderId))) await recover(orderId);
     return jobs.length;
   }
   function start() {
@@ -707,9 +1146,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
   }
   return {
     available,
+    checkPlanEligibility,
     quote,
     create,
     createWithStatus,
+    createCombinedOrder,
     verify,
     sweep,
     start,

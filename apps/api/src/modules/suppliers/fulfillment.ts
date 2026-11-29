@@ -12,6 +12,8 @@ import {
   catalogs,
   getPricing,
   matchingOffers,
+  offerMatchesCheckoutVariant,
+  supplierCapabilitySupported,
   syncCatalog,
   type SourcePlan,
 } from "./suppliers.service";
@@ -37,6 +39,7 @@ type PurchaseInput = {
   productType?: "ACCOUNT" | "LICENSE" | "GIFTCARD";
   fingerprint?: string;
   estimateWithoutWallet?: boolean;
+  customerEmail?: string;
 };
 export type SupplierAdapter = {
   capabilities: {
@@ -44,6 +47,7 @@ export type SupplierAdapter = {
     walletExposure?: boolean;
     idempotency: boolean;
     lookup: boolean;
+    emailInvite?: boolean;
   };
   quote(input: Omit<PurchaseInput, "reference" | "quoteId">): Promise<unknown>;
   purchase(input: PurchaseInput): Promise<unknown>;
@@ -59,10 +63,7 @@ type Registry = ReadonlyMap<SupplierId, SupplierAdapter>;
 export type SupplierRegistry = Registry;
 const live: Registry = new Map();
 export const supplierSupported = (a: SupplierAdapter | undefined): a is SupplierAdapter =>
-  !!a &&
-  (a.capabilities.priceCeiling === true || a.capabilities.walletExposure === true) &&
-  a.capabilities.idempotency === true &&
-  a.capabilities.lookup === true;
+  supplierCapabilitySupported(a);
 const positive = z
   .string()
   .regex(/^\d{1,12}(\.\d{1,6})?$/)
@@ -83,7 +84,7 @@ const credentialSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("ACCOUNT"),
       accountEmail: z.string().min(1).max(1000),
-      accountPassword: z.string().min(1).max(10000),
+      accountPassword: z.string().max(10000).optional(),
       deliveryInstructions: z.string().max(10000).optional(),
     })
     .strict(),
@@ -110,9 +111,29 @@ function summary(job: SupplierFulfillment) {
 function denied() {
   return new AppError(409, "SUPPLIER_ORDER_INELIGIBLE", "Paid supplier order requires review");
 }
+export async function syncOrderStatusAfterItemResolution(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+) {
+  const [jobs, items] = await Promise.all([
+    tx.supplierFulfillment.findMany({ where: { orderId }, select: { state: true } }),
+    tx.orderItem.findMany({
+      where: { orderId },
+      select: { fulfilledItems: { where: { status: "SOLD" }, select: { id: true } } },
+    }),
+  ]);
+  if (jobs.some((job) => !["DELIVERED", "REFUNDED"].includes(job.state))) return;
+  const hasDelivered = items.some((item) => item.fulfilledItems.length > 0);
+  await tx.order.update({
+    where: { id: orderId },
+    data: { paymentStatus: hasDelivered ? "PAID" : "REFUNDED" },
+  });
+}
+
 async function eligible(
   tx: Pick<Prisma.TransactionClient, "order" | "receipt" | "bluBankObservation">,
   orderId: string,
+  orderItemId?: string | null,
 ) {
   const order = await tx.order.findUnique({
     where: { id: orderId },
@@ -134,9 +155,11 @@ async function eligible(
     !order.paymentRefId?.trim() ||
     order.user.role !== "USER" ||
     order.currency !== "IRR" ||
-    order.items.length !== 1
+    !order.items.length
   )
     throw denied();
+  const allocated = order.items.reduce((sum, entry) => sum.add(entry.lineTotal), new Prisma.Decimal(0));
+  if (!allocated.eq(order.totalAmount)) throw denied();
   if (order.paymentProvider === "CARD_TO_CARD" && readManualSupplier(order.paymentMetadata)) {
     const receipt = await tx.receipt.findFirst({
       where: { orderId: order.id, id: order.paymentRefId.slice(5), status: "APPROVED" },
@@ -154,7 +177,7 @@ async function eligible(
     if (
       !invoice?.supplierCheckout ||
       invoice.qaCampaign ||
-      invoice.stockHeld ||
+      (invoice.stockHeld && !invoice.combinedCart) ||
       invoice.privateStockQa ||
       invoice.iban !== env.BLU_INVOICE_IBAN ||
       invoice.number !== env.BLU_INVOICE_CARD_NUMBER ||
@@ -168,14 +191,22 @@ async function eligible(
     )
       throw denied();
   }
-  const item = order.items[0],
-    variant = readVariant(item.plan.variant);
+  const item = orderItemId
+    ? order.items.find((entry) => entry.id === orderItemId)
+    : order.items.length === 1
+      ? order.items[0]
+      : undefined;
+  const variant = readVariant(item?.plan.variant);
   const snapshot =
-    item.planSnapshot && typeof item.planSnapshot === "object" && !Array.isArray(item.planSnapshot)
+    item?.planSnapshot && typeof item.planSnapshot === "object" && !Array.isArray(item.planSnapshot)
       ? item.planSnapshot
       : null;
   const previous = readVariant(snapshot?.variant);
+  const inviteOrder = variant?.fulfillment === "INVITE";
+  const autoAccountOrCode =
+    variant?.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment);
   if (
+    !item ||
     item.quantity !== 1 ||
     item.fulfilledItems.length ||
     !item.product.isActive ||
@@ -183,8 +214,7 @@ async function eligible(
     item.plan.source !== "SUPPLIER" ||
     !variant ||
     !previous ||
-    variant.delivery !== "AUTOMATIC" ||
-    !["ACCOUNT", "CODE"].includes(variant.fulfillment) ||
+    (!autoAccountOrCode && !(inviteOrder && item.customerEmail?.trim())) ||
     snapshot?.source !== "SUPPLIER" ||
     variantKey(variant, item.plan.durationDays) !==
       variantKey(
@@ -192,7 +222,7 @@ async function eligible(
         typeof snapshot?.durationDays === "number" ? snapshot.durationDays : null,
       ) ||
     !item.unitPrice.eq(item.lineTotal) ||
-    !item.lineTotal.eq(order.totalAmount) ||
+    item.lineTotal.lte(0) ||
     order.totalAmount.lte(0)
   )
     throw denied();
@@ -206,12 +236,14 @@ export async function selectSupplierPurchase(
   estimateWithoutWallet = false,
 ) {
   const variant = readVariant(plan.variant);
+  const autoSupported =
+    variant?.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment);
+  const inviteSupported = variant?.fulfillment === "INVITE";
   if (
     plan.source !== "SUPPLIER" ||
     plan.supplierInquiryOnly ||
     !variant ||
-    variant.delivery !== "AUTOMATIC" ||
-    !["ACCOUNT", "CODE"].includes(variant.fulfillment)
+    (!autoSupported && !inviteSupported)
   )
     throw denied();
   const policy = await getPricing();
@@ -229,7 +261,8 @@ export async function selectSupplierPurchase(
   );
   const candidates = matchingOffers(plan, await catalogs())
     .flatMap((candidate) => {
-      if (!supplierSupported(registry.get(candidate.offer.supplier))) return [];
+      if (!offerMatchesCheckoutVariant(variant, candidate.offer, registry.get(candidate.offer.supplier)))
+        return [];
       try {
         const price = indicativePrice(
           candidate.offer.cost,
@@ -300,7 +333,7 @@ export async function selectSupplierPurchase(
 }
 
 export async function prepareSupplierFulfillment(orderId: string, registry: Registry = live) {
-  const previous = await prisma.supplierFulfillment.findUnique({ where: { orderId } });
+  const previous = await prisma.supplierFulfillment.findFirst({ where: { orderId } });
   if (previous) return summary(previous);
   const initial = await eligible(prisma, orderId);
   const { offer, quote, expiry } = await selectSupplierPurchase(
@@ -310,7 +343,7 @@ export async function prepareSupplierFulfillment(orderId: string, registry: Regi
   );
   return prisma.$transaction(async (tx) => {
     await lockOrder(tx, orderId);
-    const existing = await tx.supplierFulfillment.findUnique({ where: { orderId } });
+    const existing = await tx.supplierFulfillment.findFirst({ where: { orderId } });
     if (existing) return summary(existing);
     const current = await eligible(tx, orderId);
     if (
@@ -325,6 +358,7 @@ export async function prepareSupplierFulfillment(orderId: string, registry: Regi
       await tx.supplierFulfillment.create({
         data: {
           orderId,
+          orderItemId: current.item.id,
           reference: "oosta-supplier-" + randomUUID(),
           supplier: offer.supplier,
           externalId: offer.externalId,
@@ -413,7 +447,7 @@ async function applyResult(id: string, reference: string, raw: unknown) {
       );
     let current: Awaited<ReturnType<typeof eligible>>;
     try {
-      current = await eligible(tx, job.orderId);
+      current = await eligible(tx, job.orderId, job.orderItemId);
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
       return summary(
@@ -431,12 +465,20 @@ async function applyResult(id: string, reference: string, raw: unknown) {
       return summary(
         await tx.supplierFulfillment.update({ where: { id }, data: { ...data, state: "PENDING" } }),
       );
-    const { type, ...payload } = result.credential;
+    const cred = result.credential;
     await settleWallet(tx, job, result.amount);
     await tx.inventoryItem.create({
       data: {
-        type,
-        ...payload,
+        ...(cred.type === "ACCOUNT"
+          ? {
+              type: cred.type,
+              accountEmail: cred.accountEmail,
+              accountPassword: cred.accountPassword ?? "",
+              ...(cred.deliveryInstructions
+                ? { deliveryInstructions: cred.deliveryInstructions }
+                : {}),
+            }
+          : cred),
         productId: current.item.productId,
         planId: current.item.planId,
         orderItemId: current.item.id,
@@ -444,13 +486,16 @@ async function applyResult(id: string, reference: string, raw: unknown) {
         soldAt: new Date(),
       },
     });
-    await tx.order.update({ where: { id: job.orderId }, data: { paymentStatus: "PAID" } });
+    const delivered = await tx.supplierFulfillment.update({
+      where: { id },
+      data: { ...data, state: "DELIVERED" },
+    });
+    await syncOrderStatusAfterItemResolution(tx, job.orderId);
+    const eventId = current.order.items.length > 1 ? id : job.orderId;
     if (readManualSupplier(current.order.paymentMetadata))
-      await queueOrderEmail(tx, job.orderId, "ORDER_DELIVERED");
-    else await addOrderNotification(tx, current.order.userId, job.orderId, "ORDER_DELIVERED");
-    return summary(
-      await tx.supplierFulfillment.update({ where: { id }, data: { ...data, state: "DELIVERED" } }),
-    );
+      await queueOrderEmail(tx, job.orderId, "ORDER_DELIVERED", eventId);
+    else await addOrderNotification(tx, current.order.userId, job.orderId, "ORDER_DELIVERED", eventId);
+    return summary(delivered);
   });
   if (
     found.state !== updated.state &&
@@ -467,7 +512,7 @@ async function applyResult(id: string, reference: string, raw: unknown) {
 
 async function quoteManualSupplier(job: SupplierFulfillment, registry: Registry) {
   if (job.state !== "AWAITING_FUNDS") throw denied();
-  const current = await eligible(prisma, job.orderId);
+  const current = await eligible(prisma, job.orderId, job.orderItemId);
   if (!readManualSupplier(current.order.paymentMetadata)) throw denied();
   const supplier = job.supplier as SupplierId;
   const adapter = registry.get(supplier);
@@ -507,9 +552,12 @@ export async function manualSupplierWalletSnapshot(
   registry: Registry,
 ) {
   await requireManualAdmin(prisma, adminId);
-  const job = await prisma.supplierFulfillment.findUniqueOrThrow({
+  const job = await prisma.supplierFulfillment.findFirstOrThrow({
     where: pointer,
     include: {
+      orderItem: {
+        select: { product: { select: { name: true } }, plan: { select: { label: true } } },
+      },
       order: {
         select: {
           paymentMetadata: true,
@@ -522,7 +570,7 @@ export async function manualSupplierWalletSnapshot(
     },
   });
   if (!readManualSupplier(job.order.paymentMetadata)) throw denied();
-  const [item] = job.order.items;
+  const item = job.orderItem ?? job.order.items[0];
   const approved = job.approvedCost ?? job.maximumCost;
   const fields = {
     id: job.id,
@@ -607,7 +655,7 @@ export async function dispatchManualSupplier(
     await lockOrder(tx, job.orderId);
     await requireManualAdmin(tx, adminId);
     const latest = await tx.supplierFulfillment.findUniqueOrThrow({ where: { id } });
-    const fresh = await eligible(tx, job.orderId);
+    const fresh = await eligible(tx, job.orderId, latest.orderItemId);
     if (
       latest.state !== "AWAITING_FUNDS" ||
       latest.reference !== job.reference ||
@@ -674,7 +722,7 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
       throw new AppError(503, "SUPPLIER_PURCHASE_UNSUPPORTED", "Bounded supplier adapter required");
     let valid = job.expiresAt.getTime() > Date.now();
     try {
-      const current = await eligible(tx, job.orderId);
+      const current = await eligible(tx, job.orderId, job.orderItemId);
       valid =
         valid &&
         current.signature === job.variantKey &&
@@ -713,6 +761,7 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
       quoteId: job.quoteId,
       maximumCost: job.maximumCost.toString(),
       currency: job.currency as "USD" | "USDT",
+      ...(job.customerEmail ? { customerEmail: job.customerEmail } : {}),
     });
   } catch {
     return applyResult(id, job.reference, { state: "NOT_FOUND" });

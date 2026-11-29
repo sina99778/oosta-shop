@@ -13,6 +13,7 @@ import * as schemas from "./admin.schemas";
 import * as ctrl from "./admin.controller";
 import { adminUsersRouter } from "./admin-users.routes";
 import { ticketAttachmentParamsSchema } from "../tickets/tickets.schemas";
+import { getVisitStats } from "../analytics/analytics.service";
 
 export const adminRouter = Router();
 
@@ -32,6 +33,10 @@ adminRouter.post("/blu/qa-invoice", validate({ body: z.object({}).strict() }), a
 
 // Dashboard
 adminRouter.get("/stats", ctrl.stats);
+adminRouter.get("/visits", async (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({ stats: await getVisitStats() });
+});
 
 // API keys (programmatic admin access)
 adminRouter.get("/api-keys", ctrl.listApiKeys);

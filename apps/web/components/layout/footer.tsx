@@ -120,6 +120,9 @@ export function Footer({
               {label}
             </a>
           ))}
+          <p className={styles.supportHours}>
+            {fa ? "پاسخگویی: همه‌روزه ۹ تا ۲۱" : "Support hours: Daily 09:00–21:00"}
+          </p>
           {badge && (
             <div className={styles.badge}>
               <span>{dict.trustTitle}</span>

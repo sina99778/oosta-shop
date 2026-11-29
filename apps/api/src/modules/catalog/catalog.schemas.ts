@@ -28,6 +28,8 @@ export const listProductsQuery = z.object({
   inStock: boolFlag,
   access: z.enum(["PERSONAL", "SHARED", "TEAM"]).optional(),
   delivery: z.enum(["AUTOMATIC", "MANUAL"]).optional(),
+  duration: z.enum(["30", "90", "365"]).optional(),
+  maxPrice: z.coerce.number().int().positive().max(2_000_000_000).optional(),
 });
 
 export const bestsellingQuery = z.object({

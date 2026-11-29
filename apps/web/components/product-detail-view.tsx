@@ -11,6 +11,7 @@ import { addGuestCartItem } from "@/lib/guest-cart";
 import { Container } from "@/components/ui/container";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { Markdown } from "@/components/markdown";
@@ -20,6 +21,7 @@ import { ProductPurchaseAction } from "./product-purchase-action";
 import { VariantSelector } from "./variant-selector";
 import { SupplierQuotePanel } from "./supplier-quote-panel";
 import { StockAlertButton } from "./stock-alert-button";
+import { CartAddedNotice } from "./checkout-ui";
 import layout from "./product-detail.module.css";
 import { consumePlanReturn, trackStorefrontStep } from "@/lib/storefront-metrics";
 import styles from "./shop.module.css";
@@ -30,6 +32,7 @@ import {
   availabilityLabel,
   availabilityOf,
   canBuyPlan,
+  dedupePlans,
   isStockedPlan,
   plansByAvailability,
 } from "@/lib/product-availability";
@@ -43,9 +46,18 @@ function stars(n: number): string {
   return "★★★★★☆☆☆☆☆".slice(5 - r, 10 - r);
 }
 
+function minPriceExpiry(product: ProductDetail) {
+  return Math.min(
+    ...[
+      ...product.plans.map((p) => Date.parse(p.indicativePrice?.expiresAt ?? "")),
+      ...product.related.map((r) => Date.parse(r.indicativePriceFrom?.expiresAt ?? "")),
+    ].filter((value) => Number.isFinite(value)),
+  );
+}
+
 export function ProductDetailView({
   locale,
-  product,
+  product: initialProduct,
   requestedPlanId,
   payment,
   supportHref,
@@ -58,6 +70,11 @@ export function ProductDetailView({
   supportHref: string;
   dict: Dictionary;
 }) {
+  const [liveProduct, setLiveProduct] = useState<{
+    base: ProductDetail;
+    value: ProductDetail;
+  } | null>(null);
+  const product = liveProduct?.base === initialProduct ? liveProduct.value : initialProduct;
   const { slug } = product;
   const { user, token, loading: authLoading, sessionError } = useAuth();
   const router = useRouter();
@@ -67,7 +84,9 @@ export function ProductDetailView({
   const [activeImage, setActiveImage] = useState(0);
   const [tab, setTab] = useState<"description" | "specs" | "reviews">("description");
   const [buying, setBuying] = useState(false);
+  const [addedToCart, setAddedToCart] = useState(false);
   const [buyError, setBuyError] = useState<string | null>(null);
+  const [inviteEmail, setInviteEmail] = useState<string | null>(null);
 
   // Review form
   const [rating, setRating] = useState(5);
@@ -86,7 +105,9 @@ export function ProductDetailView({
   ];
   const showingCover = Boolean(primaryImage) && activeImage === 0;
   const requestedPlan = product.plans.find((p) => p.id === requestedPlanId);
-  const stocked = plansByAvailability(product.plans).filter(isStockedPlan);
+  const stocked = dedupePlans(plansByAvailability(product.plans), requestedPlanId).filter(
+    isStockedPlan,
+  );
   const defaultPlan =
     requestedPlanId === undefined
       ? (stocked[0] ?? product.plans.find((p) => p.inStock) ?? product.plans[0])
@@ -95,8 +116,30 @@ export function ProductDetailView({
   const plan = product.plans.find((p) => p.id === activePlanId) ?? null;
   const canBuy = !!plan && canBuyPlan(plan, payment);
   const supplierStock = plan?.source === "SUPPLIER" && availabilityOf(plan) === "SUPPLIER_STOCK";
-  const supplierCart = supplierStock && !plan.supplierInquiryOnly;
-  const supplierInquiry = supplierStock && plan.supplierInquiryOnly;
+  const supplierCart =
+    supplierStock && !plan.supplierInquiryOnly && plan.supplierCheckoutEligible !== false;
+  const supplierInquiry =
+    plan?.source === "SUPPLIER" &&
+    (plan.supplierInquiryOnly || (supplierStock && plan.supplierCheckoutEligible === false));
+  const inviteEmailRequired = supplierCart && Boolean(plan?.supplierEmailRequired);
+  const inviteEmailValue = inviteEmail ?? user?.email ?? "";
+  const waitingGeminiPlus =
+    slug === "gemini"
+      ? product.plans.find(
+          (option) =>
+            option.variant?.plan === "Gemini Plus" &&
+            !option.supplierInquiryOnly &&
+            availabilityOf(option) === "OUT_OF_STOCK",
+        )
+      : undefined;
+  const refreshGeminiStock = Boolean(waitingGeminiPlus);
+  useEffect(() => {
+    if (!refreshGeminiStock) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [refreshGeminiStock, router]);
   const localeFa = locale === "fa";
   const trustSummary = plan
     ? planTrustSummary(plan, locale, { cardToCard: Boolean(payment?.cardToCard) })
@@ -125,6 +168,47 @@ export function ProductDetailView({
   const loginPath = `/${locale}/login?next=${encodeURIComponent(returnPath)}`;
   const viewedSlug = useRef<string | null>(null);
 
+  const earliestExpiry = minPriceExpiry(product);
+
+  useEffect(() => {
+    if (!Number.isFinite(earliestExpiry)) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      const delay = earliestExpiry - Date.now() - 5000;
+      timer = setTimeout(
+        async () => {
+          if (!active || document.visibilityState !== "visible") return;
+          try {
+            const fresh = await api.get<{ product: ProductDetail }>(
+              `/products/${encodeURIComponent(slug)}`,
+            );
+            if (!active || !fresh?.product) return;
+            setLiveProduct({ base: initialProduct, value: fresh.product });
+            const nextExpiry = minPriceExpiry(fresh.product);
+            if (nextExpiry === earliestExpiry && nextExpiry - Date.now() <= 5000) {
+              timer = setTimeout(scheduleRefresh, 3000);
+            }
+          } catch {
+            if (active && document.visibilityState === "visible") {
+              timer = setTimeout(scheduleRefresh, 3000);
+            }
+          }
+        },
+        Math.max(0, delay),
+      );
+    };
+    scheduleRefresh();
+    document.addEventListener("visibilitychange", scheduleRefresh);
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", scheduleRefresh);
+    };
+  }, [slug, earliestExpiry, initialProduct]);
+
   useEffect(() => {
     if (viewedSlug.current === slug) return;
     viewedSlug.current = slug;
@@ -138,6 +222,7 @@ export function ProductDetailView({
   function selectPlan(id: string | null) {
     setSelectedPlan(id);
     setBuyError(null);
+    setAddedToCart(false);
     if (id) trackStorefrontStep("plan_selected");
   }
 
@@ -152,7 +237,21 @@ export function ProductDetailView({
 
   async function addToCart() {
     if (!plan || (!canBuy && !supplierCart) || buying || authLoading) return;
+    let customerEmail: string | undefined;
+    if (inviteEmailRequired) {
+      const trimmed = inviteEmailValue.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+        setBuyError(
+          localeFa
+            ? "ایمیل معتبر برای دریافت دعوت‌نامه وارد کن."
+            : "Enter a valid email address for your invite.",
+        );
+        return;
+      }
+      customerEmail = trimmed;
+    }
     setBuying(true);
+    setAddedToCart(false);
     setBuyError(null);
     try {
       if (sessionError) {
@@ -164,7 +263,7 @@ export function ProductDetailView({
         return;
       }
       if (!user) {
-        if (addGuestCartItem(plan.id) === "full") {
+        if (addGuestCartItem(plan.id, customerEmail) === "full") {
           setBuyError(
             localeFa
               ? "سبد مهمان پر است و تا ۱۰ قلم جا دارد."
@@ -174,10 +273,14 @@ export function ProductDetailView({
         }
       } else {
         if (!token) return;
-        await api.post("/cart/items", { planId: plan.id }, token);
+        await api.post(
+          "/cart/items",
+          { planId: plan.id, ...(customerEmail ? { customerEmail } : {}) },
+          token,
+        );
         notifyCartChanged();
       }
-      router.push(`/${locale}/cart`);
+      setAddedToCart(true);
     } catch (error) {
       setBuyError(apiErrorMessage(error, locale, dict.common.somethingWrong));
     } finally {
@@ -355,7 +458,11 @@ export function ProductDetailView({
             {plan && (
               <div className={layout.purchaseBadges} aria-live="polite">
                 <Badge tone={availabilityOf(plan) === "LOCAL_STOCK" ? "success" : "muted"}>
-                  {availabilityLabel(plan, locale)}
+                  {supplierInquiry
+                    ? localeFa
+                      ? "هماهنگی با پشتیبانی"
+                      : "Order through support"
+                    : availabilityLabel(plan, locale)}
                 </Badge>
                 {plan.onSale && !plan.quoteRequired && (
                   <span className={layout.oldPrice}>
@@ -427,16 +534,19 @@ export function ProductDetailView({
               </dl>
             )}
 
-            {plan && availabilityOf(plan) === "OUT_OF_STOCK" && user?.role !== "ADMIN" && (
-              <StockAlertButton
-                key={`alert:${plan.id}:${token ?? ""}`}
-                planId={plan.id}
-                locale={locale}
-                loginPath={loginPath}
-                token={user?.role === "USER" ? token : null}
-                purchaseSummary={purchaseSummary}
-              />
-            )}
+            {plan &&
+              !supplierInquiry &&
+              availabilityOf(plan) === "OUT_OF_STOCK" &&
+              user?.role !== "ADMIN" && (
+                <StockAlertButton
+                  key={`alert:${plan.id}:${token ?? ""}`}
+                  planId={plan.id}
+                  locale={locale}
+                  loginPath={loginPath}
+                  token={user?.role === "USER" ? token : null}
+                  purchaseSummary={purchaseSummary}
+                />
+              )}
             {plan?.quoteRequired &&
               !plan.supplierInquiryOnly &&
               availabilityOf(plan) === "ON_REQUEST" && (
@@ -455,6 +565,32 @@ export function ProductDetailView({
             )}
             {(canBuy || supplierCart) && (
               <div className={layout.buy}>
+                {inviteEmailRequired && (
+                  <div className="mt-4 grid gap-1.5">
+                    <label htmlFor="invite-email" className="text-sm font-medium text-foreground">
+                      {localeFa ? "ایمیل دریافت دعوت‌نامه" : "Invite email"}
+                    </label>
+                    <Input
+                      id="invite-email"
+                      type="email"
+                      dir="ltr"
+                      autoComplete="email"
+                      placeholder="name@example.com"
+                      value={inviteEmailValue}
+                      onChange={(e) => {
+                        setInviteEmail(e.target.value);
+                        if (buyError) setBuyError(null);
+                      }}
+                      disabled={buying}
+                      maxLength={254}
+                    />
+                    <p className="text-xs leading-6 text-muted">
+                      {localeFa
+                        ? "پس از تأیید پرداخت، دعوت‌نامهٔ فعال‌سازی به‌طور خودکار برای همین ایمیل ثبت و ارسال می‌شود."
+                        : "After payment approval, the activation invite is sent automatically to this email."}
+                    </p>
+                  </div>
+                )}
                 <ProductPurchaseAction
                   key={`buy:${plan?.id ?? ""}`}
                   locale={locale}
@@ -477,6 +613,25 @@ export function ProductDetailView({
                     {localeFa ? "افزودن به سبد خرید" : "Add to cart"}
                   </Button>
                 </ProductPurchaseAction>
+                {addedToCart && (
+                  <CartAddedNotice locale={locale} onContinue={() => setAddedToCart(false)} />
+                )}
+                {!authLoading && !user && (
+                  <p className="text-xs leading-6 text-primary">
+                    {localeFa
+                      ? "۱۵٪ تخفیف اولین خرید پس از ثبت‌نام (اعمال خودکار در فاکتور)"
+                      : "15% off your first purchase after sign-up (auto-applied on invoice)"}
+                  </p>
+                )}
+                <p className={layout.purchaseNote}>
+                  {plan.variant?.delivery === "MANUAL"
+                    ? localeFa
+                      ? "تحویل دستی: حداکثر ۲ ساعت در ساعات کاری (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                      : "Manual delivery: up to 2h (09:00–21:00) · Refund if undelivered: within 72 business hours"
+                    : localeFa
+                      ? "بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                      : "Refund if undelivered: within 72 business hours"}
+                </p>
               </div>
             )}
             {supplierCart && (
@@ -489,16 +644,24 @@ export function ProductDetailView({
             {supplierInquiry && (
               <div className={layout.buy}>
                 <Link
-                  href={`/${locale}/p/contact`}
+                  href={supportHref || `/${locale}/p/contact`}
+                  target={supportHref ? "_blank" : undefined}
+                  rel={supportHref ? "noopener noreferrer" : undefined}
                   className="oosta-button inline-flex min-h-11 w-full items-center justify-center px-4"
                   data-button-variant="primary"
                 >
-                  {localeFa ? "پیگیری خرید از پشتیبانی" : "Ask support about ordering"}
+                  {localeFa
+                    ? supportHref
+                      ? "هماهنگی سفارش در تلگرام"
+                      : "هماهنگی سفارش با پشتیبانی"
+                    : supportHref
+                      ? "Arrange your order on Telegram"
+                      : "Arrange your order with support"}
                 </Link>
                 <p className={layout.purchaseNote}>
                   {localeFa
-                    ? "این پلن از مسیر پشتیبانی تأمین می‌شود."
-                    : "Support handles orders for this plan."}
+                    ? "پیش از پرداخت، موجودی، قیمت و شرایط فعال‌سازی را با پشتیبانی نهایی کنید."
+                    : "Confirm availability, price, and activation requirements with support before payment."}
                 </p>
               </div>
             )}
@@ -524,6 +687,15 @@ export function ProductDetailView({
             </p>
           )}
           {product.plans.length > 0 && planPicker}
+          {waitingGeminiPlus && waitingGeminiPlus.id !== activePlanId && (
+            <Link
+              href={`/${locale}/products/${slug}?plan=${encodeURIComponent(waitingGeminiPlus.id)}`}
+              className="text-sm font-semibold text-primary underline underline-offset-4"
+              onClick={() => setSelectedPlan(undefined)}
+            >
+              {localeFa ? "اعلان موجودی Gemini Plus" : "Gemini Plus stock alert"}
+            </Link>
+          )}
           {plan && (plan.activationTerms || plan.variant) && (
             <details key={`terms:${plan.id}`} className={layout.termsBox}>
               <summary className="oosta-disclosure min-h-12 p-4 text-sm font-medium">
@@ -603,7 +775,14 @@ export function ProductDetailView({
             [
               ["description", t.tabDescription],
               ["specs", t.tabSpecs],
-              ["reviews", `${t.tabReviews} (${numbers.format(product.rating.count)})`],
+              [
+                "reviews",
+                product.rating.count > 0
+                  ? `${t.tabReviews} (${numbers.format(product.rating.count)})`
+                  : localeFa
+                    ? "ثبت نظر"
+                    : "Write a review",
+              ],
             ] as const
           ).map(([key, label]) => (
             <button

@@ -43,13 +43,34 @@ export const variantSchema = z
   })
   .strict();
 export type Variant = z.output<typeof variantSchema>;
+
+const VARIANT_CACHE_LIMIT = 2000;
+const variantCache = new Map<string, Variant | null>();
+const variantKeyCache = new Map<string, string>();
+const mappingsCache = new Map<string, Mapping[]>();
+
+function cacheSet<T>(cache: Map<string, T>, key: string, val: T): T {
+  if (cache.size >= VARIANT_CACHE_LIMIT) cache.clear();
+  cache.set(key, val);
+  return val;
+}
+
 export function readVariant(value: unknown): Variant | null {
+  if (!value || typeof value !== "object") return null;
+  const key = JSON.stringify(value);
+  if (variantCache.has(key)) return variantCache.get(key) ?? null;
   const result = variantSchema.safeParse(value);
-  return result.success ? result.data : null;
+  const frozen = result.success
+    ? Object.freeze({ ...result.data, warranty: Object.freeze(result.data.warranty) })
+    : null;
+  return cacheSet(variantCache, key, frozen);
 }
 export function variantKey(value: Variant, durationDays: number | null): string {
+  const key = JSON.stringify([value, durationDays]);
+  const cached = variantKeyCache.get(key);
+  if (cached !== undefined) return cached;
   const v = variantSchema.parse(value);
-  return createHash("sha256")
+  const hash = createHash("sha256")
     .update(
       JSON.stringify([
         v.plan.toUpperCase(),
@@ -65,6 +86,7 @@ export function variantKey(value: Variant, durationDays: number | null): string 
       ]),
     )
     .digest("hex");
+  return cacheSet(variantKeyCache, key, hash);
 }
 export const supplierIds = [
   "toolsmarket",
@@ -82,11 +104,25 @@ export const mappingSchema = z
     automaticVerified: z.boolean().optional(),
   })
   .strict();
-export type Mapping = z.infer<typeof mappingSchema> & { variantKey: string };
+export type Mapping = z.infer<typeof mappingSchema> & { variantKey: string; relistKey?: string };
+const mappingsArraySchema = z
+  .array(
+    mappingSchema.extend({
+      variantKey: z.string().regex(/^[a-f0-9]{64}$/),
+      relistKey: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    }),
+  )
+  .max(20);
 export function readMappings(value: unknown): Mapping[] {
-  const result = z
-    .array(mappingSchema.extend({ variantKey: z.string().regex(/^[a-f0-9]{64}$/) }))
-    .max(20)
-    .safeParse(value);
-  return result.success ? result.data : [];
+  if (!Array.isArray(value) || value.length === 0) return [];
+  const key = JSON.stringify(value);
+  const cached = mappingsCache.get(key);
+  if (cached) return [...cached];
+  const result = mappingsArraySchema.safeParse(value);
+  const parsed = result.success ? result.data.map((m) => Object.freeze(m)) : [];
+  cacheSet(mappingsCache, key, parsed);
+  return [...parsed];
 }

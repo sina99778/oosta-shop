@@ -40,7 +40,7 @@ async function main() {
   process.env.VENTEBOT_API_KEY = "SYNTHETIC-QA-KEY";
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    assert.equal(url.origin, "https://web-production-1c7b1.up.railway.app");
+    assert.equal(url.origin, "https://batman.sarl");
     if (url.pathname.endsWith("/products"))
       return new Response(
         JSON.stringify({

@@ -1,4 +1,5 @@
 import type { Locale } from "./i18n";
+import { planDedupeKey } from "./product-variant";
 import type { Availability, PaymentConfig, PlanDetail, ProductSummary } from "./types";
 
 export function availabilityOf(
@@ -13,13 +14,20 @@ export function availabilityOf(
 
 const labels: Record<Availability, Record<Locale, string>> = {
   LOCAL_STOCK: { fa: "موجودی فروشگاه", en: "In store stock" },
-  SUPPLIER_STOCK: { fa: "موجود نزد تأمین‌کننده", en: "In supplier stock" },
-  ON_REQUEST: { fa: "تأمین با استعلام", en: "Available on request" },
+  SUPPLIER_STOCK: { fa: "موجود", en: "In stock" },
+  ON_REQUEST: { fa: "خرید با استعلام", en: "Available on request" },
   OUT_OF_STOCK: { fa: "ناموجود", en: "Out of stock" },
 };
 
-export const availabilityLabel = (item: Parameters<typeof availabilityOf>[0], locale: Locale) =>
-  labels[availabilityOf(item)][locale];
+export function availabilityLabel(
+  item: Parameters<typeof availabilityOf>[0] & { supplierStockUnconfirmed?: boolean },
+  locale: Locale,
+) {
+  const availability = availabilityOf(item);
+  if (availability === "OUT_OF_STOCK" && item.supplierStockUnconfirmed)
+    return locale === "fa" ? "موجودی تأیید نشده" : "Stock unconfirmed";
+  return labels[availability][locale];
+}
 
 const stockRank: Record<Availability, number> = {
   LOCAL_STOCK: 2,
@@ -32,16 +40,52 @@ export function isStockedPlan(plan: PlanDetail) {
   return stockRank[availabilityOf(plan)] === 2;
 }
 
+const planPrice = (p: PlanDetail) =>
+  p.indicativePrice?.amount ?? (p.effectivePrice > 0 ? p.effectivePrice : Number.MAX_SAFE_INTEGER);
+
 export function plansByAvailability(plans: PlanDetail[]) {
   return [...plans].sort((a, b) => {
     const first = availabilityOf(a);
     const second = availabilityOf(b);
     return (
       stockRank[second] - stockRank[first] ||
+      Number(b.supplierCheckoutEligible !== false) - Number(a.supplierCheckoutEligible !== false) ||
       (b.sortOrder ?? 0) - (a.sortOrder ?? 0) ||
-      Number(second === "LOCAL_STOCK") - Number(first === "LOCAL_STOCK")
+      Number(second === "LOCAL_STOCK") - Number(first === "LOCAL_STOCK") ||
+      planPrice(a) - planPrice(b)
     );
   });
+}
+
+/** Keep one best-priced plan per normalized variant key while preserving an explicit selection. */
+export function dedupePlans(sorted: PlanDetail[], selectedId?: string | null): PlanDetail[] {
+  const rankDiff = (candidate: PlanDetail, current: PlanDetail) =>
+    stockRank[availabilityOf(candidate)] - stockRank[availabilityOf(current)] ||
+    Number(candidate.supplierCheckoutEligible !== false) -
+      Number(current.supplierCheckoutEligible !== false) ||
+    planPrice(current) - planPrice(candidate) ||
+    (candidate.sortOrder ?? 0) - (current.sortOrder ?? 0);
+  const indexByKey = new Map<string, number>();
+  const unique: PlanDetail[] = [];
+  for (const plan of sorted) {
+    const key = planDedupeKey(plan);
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex === undefined) {
+      indexByKey.set(key, unique.length);
+      unique.push(plan);
+      continue;
+    }
+    const existing = unique[existingIndex];
+    if (plan.id === selectedId) {
+      if (rankDiff(plan, existing) >= 0) unique[existingIndex] = plan;
+      else unique.push(plan);
+      continue;
+    }
+    if (existing.id !== selectedId && rankDiff(plan, existing) > 0) {
+      unique[existingIndex] = plan;
+    }
+  }
+  return unique;
 }
 
 export type CheckoutMethods = Pick<PaymentConfig, "online" | "cardToCard">;

@@ -17,7 +17,7 @@ export async function autoApproveBluReceipts(orderId?: string) {
         { paymentMetadata: { path: ["stockHeld"], equals: true } },
         {
           paymentMetadata: { path: ["supplierCheckout"], equals: true },
-          supplierCheckoutQuote: { isNot: null },
+          supplierCheckoutQuotes: { some: {} },
         },
       ],
       bluBankClaim: { is: { reviewRequired: false } },

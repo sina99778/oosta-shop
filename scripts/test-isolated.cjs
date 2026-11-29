@@ -95,9 +95,11 @@ async function main() {
     );
     const focusedScript = process.argv.includes("--password-reset-only")
       ? "password-reset-regressions"
-      : process.argv.includes("--cart-only")
-        ? "cart-regressions"
-        : process.argv.includes("--supplier-wallet-only")
+        : process.argv.includes("--cart-only")
+          ? "cart-regressions"
+          : process.argv.includes("--combined-cart-only")
+            ? "combined-cart-regressions"
+            : process.argv.includes("--supplier-wallet-only")
           ? "supplier-wallet-regressions"
           : process.argv.includes("--supplier-fulfillment-only")
             ? "supplier-fulfillment-regressions"
@@ -331,6 +333,7 @@ async function main() {
     for (const script of [
       "supplier-wallet-regressions",
       "cart-regressions",
+      "combined-cart-regressions",
       "renewal-regressions",
     ]) {
       console.log(

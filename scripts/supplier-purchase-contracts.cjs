@@ -26,7 +26,7 @@ async function main() {
   try {
     global.fetch = async (input, init) => {
       const url = new URL(String(input));
-      assert.equal(url.origin, "https://web-production-1c7b1.up.railway.app");
+      assert.equal(url.origin, "https://batman.sarl");
       assert.equal(init.redirect, "error");
       assert.equal(init.headers["X-Reseller-Key"], "SYNTHETIC-VENTE-KEY");
       if (url.pathname.endsWith("/products"))

@@ -89,7 +89,7 @@ export function AdminTickets({ locale, dict }: { locale: Locale; dict: Dictionar
           {data.items.map((tk) => (
             <li key={tk.id} data-status={tk.status}>
               <span className={styles.ticketAvatar} aria-hidden="true">
-                {Array.from(tk.user.name.trim())[0] ?? "?"}
+                {Array.from(tk.user?.name.trim() ?? "")[0] ?? "?"}
               </span>
               <div className={styles.ticketText}>
                 <Link href={`/${locale}/admin/tickets/${tk.id}`} className={styles.ticketSubject}>
@@ -97,7 +97,8 @@ export function AdminTickets({ locale, dict }: { locale: Locale; dict: Dictionar
                   <span dir="auto">{tk.subject}</span>
                 </Link>
                 <small>
-                  <bdi>{tk.user.name}</bdi> · <bdi>{tk.user.email ?? tk.user.phone ?? "—"}</bdi> ·{" "}
+                  <bdi>{tk.user?.name ?? (fa ? "مهمان" : "Guest")}</bdi> ·{" "}
+                  <bdi>{tk.guestEmail ?? tk.user?.email ?? tk.user?.phone ?? "—"}</bdi> ·{" "}
                   <time dateTime={tk.updatedAt}>{formatDate(tk.updatedAt, locale)}</time>
                 </small>
               </div>

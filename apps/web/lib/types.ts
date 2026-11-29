@@ -50,6 +50,8 @@ export type PlanDetail = {
   sortOrder?: number;
   activationTerms?: string | null;
   supplierInquiryOnly?: boolean;
+  supplierCheckoutEligible?: boolean;
+  supplierEmailRequired?: boolean;
   variant?: ProductVariant | null;
   source?: "INTERNAL" | "SUPPLIER";
   quoteRequired?: boolean;
@@ -148,7 +150,8 @@ export type AdminTicketListItem = {
   status: TicketStatus;
   messageCount: number;
   updatedAt: string;
-  user: TicketUser;
+  user: TicketUser | null;
+  guestEmail: string | null;
 };
 export type AdminTicketList = {
   items: AdminTicketListItem[];
@@ -156,8 +159,9 @@ export type AdminTicketList = {
   pagination: Pagination;
 };
 export type AdminTicketDetail = TicketDetail & {
-  user: TicketUser;
-  customer?: { memberSince: string; orderCount: number };
+  user: TicketUser | null;
+  guestEmail: string | null;
+  customer?: { memberSince: string; orderCount: number } | null;
 };
 
 // Blog
@@ -266,6 +270,9 @@ export type OrderItemDetail = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  refundedAmount?: number;
+  customerEmail?: string | null;
+  deliveryStatus?: "DELIVERED" | "REFUNDED" | "PENDING_FULFILLMENT" | "PENDING";
   credentials: Credential[];
   renewal: { estimatedEndAt: string; daysRemaining: number; planId: string | null } | null;
 };

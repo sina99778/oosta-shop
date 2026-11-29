@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CatalogFilterDrawer } from "./catalog-filter-drawer";
 import { ProductSearchForm } from "./product-search-form";
 import { fetchJson } from "@/lib/seo";
 import { getSiteSettings, telegramSupportHref } from "@/lib/settings";
@@ -40,6 +41,8 @@ export function readCatalogFilters(params: CatalogParams) {
 
 const accessValues = ["PERSONAL", "SHARED", "TEAM"] as const;
 const deliveryValues = ["AUTOMATIC", "MANUAL"] as const;
+const durationValues = ["30", "90", "365"] as const;
+const maxPriceValues = ["10000000", "25000000", "50000000", "150000000"] as const;
 
 /** Optional catalog filters added by the storefront redesign; unknown values are ignored. */
 export function readExtraFilters(params: CatalogParams) {
@@ -47,6 +50,13 @@ export function readExtraFilters(params: CatalogParams) {
   const delivery = deliveryValues.find((value) => value === params.delivery) ?? "";
   const inStock = params.inStock === "true";
   return { access, delivery, inStock };
+}
+
+/** Optional duration and max-price filters for the storefront catalog. */
+export function readPriceDurationFilters(params: CatalogParams) {
+  const duration = durationValues.find((value) => value === params.duration) ?? "";
+  const maxPrice = maxPriceValues.find((value) => value === params.maxPrice) ?? "";
+  return { duration, maxPrice };
 }
 
 export async function ProductsBrowser({
@@ -60,6 +70,7 @@ export async function ProductsBrowser({
 }) {
   const { category, term, sort, page } = readCatalogFilters(params);
   const { access, delivery, inStock } = readExtraFilters(params);
+  const { duration, maxPrice } = readPriceDurationFilters(params);
   const fa = locale === "fa";
   const query = new URLSearchParams({ page: String(page), pageSize: "12", sort });
   if (category) query.set("category", category);
@@ -67,6 +78,8 @@ export async function ProductsBrowser({
   if (access) query.set("access", access);
   if (delivery) query.set("delivery", delivery);
   if (inStock) query.set("inStock", "true");
+  if (duration) query.set("duration", duration);
+  if (maxPrice) query.set("maxPrice", maxPrice);
   const [products, categories, settings] = await Promise.all([
     fetchJson<Paginated<ProductSummary>>(`/products?${query}`, 0),
     fetchJson<{ categories: Category[] }>("/categories"),
@@ -88,6 +101,8 @@ export async function ProductsBrowser({
     if (access) next.set("access", access);
     if (delivery) next.set("delivery", delivery);
     if (inStock) next.set("inStock", "true");
+    if (duration) next.set("duration", duration);
+    if (maxPrice) next.set("maxPrice", maxPrice);
     if (targetPage > 1) next.set("page", String(targetPage));
     return `/${locale}/products${next.size ? `?${next}` : ""}`;
   }
@@ -102,7 +117,7 @@ export async function ProductsBrowser({
         "software-licenses": "Software & licenses",
         "gift-cards": "Gift cards",
       };
-  const filtered = Boolean(access || delivery || inStock);
+  const filtered = Boolean(access || delivery || inStock || duration || maxPrice);
   const accessOptions: [string, string][] = [
     ["", fa ? "همه" : "Any"],
     ["PERSONAL", fa ? "اختصاصی" : "Individual"],
@@ -113,6 +128,19 @@ export async function ProductsBrowser({
     ["", fa ? "همه" : "Any"],
     ["AUTOMATIC", fa ? "خودکار و آنی" : "Automatic"],
     ["MANUAL", fa ? "دستی" : "Manual"],
+  ];
+  const durationOptions: [string, string][] = [
+    ["", fa ? "همه" : "Any"],
+    ["30", fa ? "۱ ماهه" : "1 month"],
+    ["90", fa ? "۳ ماهه" : "3 months"],
+    ["365", fa ? "۱ ساله" : "1 year"],
+  ];
+  const maxPriceOptions: [string, string][] = [
+    ["", fa ? "همه" : "Any"],
+    ["10000000", fa ? "تا ۱ میلیون تومان" : "Up to 1M IRT"],
+    ["25000000", fa ? "تا ۲٫۵ میلیون تومان" : "Up to 2.5M IRT"],
+    ["50000000", fa ? "تا ۵ میلیون تومان" : "Up to 5M IRT"],
+    ["150000000", fa ? "تا ۱۵ میلیون تومان" : "Up to 15M IRT"],
   ];
   return (
     <div className={styles.shop}>
@@ -136,6 +164,8 @@ export async function ProductsBrowser({
             {access && <input type="hidden" name="access" value={access} />}
             {delivery && <input type="hidden" name="delivery" value={delivery} />}
             {inStock && <input type="hidden" name="inStock" value="true" />}
+            {duration && <input type="hidden" name="duration" value={duration} />}
+            {maxPrice && <input type="hidden" name="maxPrice" value={maxPrice} />}
             <label className={styles.searchLabel}>
               {fa ? "جست‌وجوی محصول" : "Search products"}
               <input
@@ -195,51 +225,59 @@ export async function ProductsBrowser({
       <div className={styles.content}>
         <aside className={styles.sidebar} aria-labelledby="filters-title">
           <h2 id="filters-title">{fa ? "پالایش محصولات" : "Refine products"}</h2>
-          <form
-            method="get"
-            action={`/${locale}/products`}
-            className={styles.filterForm}
-            aria-label={fa ? "فیلترهای پلن" : "Plan filters"}
+          <CatalogFilterDrawer
+            title={fa ? "پالایش محصولات" : "Refine products"}
+            activeCount={
+              Number(Boolean(access)) +
+              Number(Boolean(delivery)) +
+              Number(inStock) +
+              Number(Boolean(duration)) +
+              Number(Boolean(maxPrice))
+            }
+            defaultOpen={filtered}
+            locale={locale}
           >
-            {category && <input type="hidden" name="category" value={category} />}
-            {term && <input type="hidden" name="q" value={term} />}
-            {sort !== "recommended" && <input type="hidden" name="sort" value={sort} />}
-            <label className={styles.stockToggle}>
-              <input type="checkbox" name="inStock" value="true" defaultChecked={inStock} />
-              <span>{fa ? "فقط موجودها" : "In stock only"}</span>
-            </label>
-            <fieldset>
-              <legend>{fa ? "نوع دسترسی" : "Access type"}</legend>
-              {accessOptions.map(([value, label]) => (
-                <label key={value || "any"}>
-                  <input
-                    type="radio"
-                    name="access"
-                    value={value}
-                    defaultChecked={access === value}
-                  />
-                  <span>{label}</span>
-                </label>
+            <form
+              method="get"
+              action={`/${locale}/products`}
+              className={styles.filterForm}
+              aria-label={fa ? "فیلترهای پلن" : "Plan filters"}
+            >
+              {category && <input type="hidden" name="category" value={category} />}
+              {term && <input type="hidden" name="q" value={term} />}
+              {sort !== "recommended" && <input type="hidden" name="sort" value={sort} />}
+              <label className={styles.stockToggle}>
+                <input type="checkbox" name="inStock" value="true" defaultChecked={inStock} />
+                <span>{fa ? "فقط موجودها" : "In stock only"}</span>
+              </label>
+              {(
+                [
+                  [fa ? "نوع دسترسی" : "Access type", "access", access, accessOptions],
+                  [fa ? "شیوهٔ تحویل" : "Delivery", "delivery", delivery, deliveryOptions],
+                  [fa ? "مدت اشتراک" : "Duration", "duration", duration, durationOptions],
+                  [fa ? "سقف قیمت" : "Max price", "maxPrice", maxPrice, maxPriceOptions],
+                ] as const
+              ).map(([legend, name, selected, options]) => (
+                <fieldset key={name}>
+                  <legend>{legend}</legend>
+                  {options.map(([value, label]) => (
+                    <label key={value || "any"}>
+                      <input
+                        type="radio"
+                        name={name}
+                        value={value}
+                        defaultChecked={selected === value}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </fieldset>
               ))}
-            </fieldset>
-            <fieldset>
-              <legend>{fa ? "شیوهٔ تحویل" : "Delivery"}</legend>
-              {deliveryOptions.map(([value, label]) => (
-                <label key={value || "any"}>
-                  <input
-                    type="radio"
-                    name="delivery"
-                    value={value}
-                    defaultChecked={delivery === value}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </fieldset>
-            <Button type="submit" variant="soft">
-              {fa ? "اعمال فیلترها" : "Apply filters"}
-            </Button>
-          </form>
+              <Button type="submit" variant="soft">
+                {fa ? "اعمال فیلترها" : "Apply filters"}
+              </Button>
+            </form>
+          </CatalogFilterDrawer>
         </aside>
         <div className={styles.main}>
           {sort.startsWith("price_") && (

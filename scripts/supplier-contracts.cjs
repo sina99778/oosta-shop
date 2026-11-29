@@ -51,6 +51,21 @@ const reviewedOffer = {
 };
 const { blocksAutomaticPurchase } = require("../apps/api/src/modules/suppliers/catalog.ts");
 assert.equal(blocksAutomaticPurchase(reviewedOffer), false);
+const bestSellerOffer = {
+  ...reviewedOffer,
+  externalId: "6a66defc3619f83cd25cc17d",
+  fingerprint: "5ae771c066854b1015cde6a65eac8ef86e45232e948824d76829e288a0715aaf",
+};
+assert.equal(blocksAutomaticPurchase(bestSellerOffer), false);
+assert.equal(blocksAutomaticPurchase({ ...bestSellerOffer, supplier: "canboso" }), true);
+assert.equal(
+  blocksAutomaticPurchase({ ...bestSellerOffer, fingerprint: reviewedFingerprint }),
+  true,
+);
+assert.equal(
+  blocksAutomaticPurchase({ ...bestSellerOffer, flags: ["WARRANTY_CONFLICT", "INPUT_CONFLICT"] }),
+  true,
+);
 assert.equal(blocksAutomaticPurchase({ ...reviewedOffer, fingerprint: "a".repeat(64) }), true);
 assert.equal(
   blocksAutomaticPurchase({ ...reviewedOffer, flags: ["WARRANTY_CONFLICT", "INPUT_CONFLICT"] }),
@@ -72,6 +87,37 @@ const matchReviewed = (offer, warranty = reviewedVariant.warranty) => {
   );
 };
 assert.equal(matchReviewed(reviewedOffer).length, 1);
+assert.equal(matchReviewed(bestSellerOffer).length, 1);
+const { supplierStockState } = require("../apps/api/src/modules/suppliers/suppliers.service.ts");
+const stockNow = Date.now();
+const reviewedPlan = {
+  id: "stock-fixture",
+  source: "SUPPLIER",
+  durationDays: 30,
+  variant: reviewedVariant,
+  supplierMappings: [
+    {
+      supplier: "canboso2",
+      externalId: reviewedSku,
+      fingerprint: reviewedFingerprint,
+      variantKey: variantKey(reviewedVariant, 30),
+    },
+  ],
+};
+const stateFor = (fetchedAt, offer) =>
+  supplierStockState(
+    reviewedPlan,
+    new Map([["canboso2", { fetchedAt: new Date(fetchedAt).toISOString(), offers: [offer] }]]),
+    stockNow,
+  );
+assert.equal(stateFor(stockNow, reviewedOffer).offers.length, 1);
+assert.equal(stateFor(stockNow, { ...reviewedOffer, stock: 0 }).stockUnconfirmed, false);
+assert.equal(stateFor(stockNow - 60000, { ...reviewedOffer, stock: 0 }).stockUnconfirmed, true);
+assert.equal(
+  stateFor(stockNow, { ...reviewedOffer, fingerprint: "a".repeat(64) }).stockUnconfirmed,
+  true,
+);
+assert.equal(supplierStockState(reviewedPlan, new Map(), stockNow).stockUnconfirmed, true);
 assert.equal(matchReviewed({ ...reviewedOffer, fingerprint: "a".repeat(64) }).length, 0);
 assert.equal(matchReviewed({ ...reviewedOffer, externalId: "different" }).length, 0);
 assert.equal(
@@ -90,6 +136,67 @@ assert.equal(
   "Admin validation must retain structured variants",
 );
 const { normalizeCatalog } = require("../apps/api/src/modules/suppliers/catalog.ts");
+const { relistedMappings } = require("../apps/api/src/modules/suppliers/suppliers.service.ts");
+const relistFixture = {
+  id: 111,
+  name: "Netflix Premium 4K - 1 Month Slot",
+  description: "Single profile",
+  price: "1.50",
+  currency: "USD",
+  stock: 2,
+};
+const relistCatalog = (...products) => normalizeCatalog("toolsmarket", { success: true, products });
+const priorRelist = relistCatalog(relistFixture);
+const currentRelist = relistCatalog({ ...relistFixture, id: 222, price: "1.80", stock: 3 });
+const priorOffer = priorRelist.offers[0];
+assert(priorOffer);
+const priorMapping = {
+  supplier: priorOffer.supplier,
+  externalId: priorOffer.externalId,
+  fingerprint: priorOffer.fingerprint,
+  variantKey: variantKey({ ...normalized, delivery: "MANUAL" }, 30),
+};
+const rememberedMapping = { ...priorMapping, relistKey: priorOffer.relistKey };
+assert.deepEqual(relistedMappings([rememberedMapping], relistCatalog(), currentRelist), [
+  { ...rememberedMapping, externalId: "222", fingerprint: currentRelist.offers[0].fingerprint },
+]);
+assert.deepEqual(relistedMappings([priorMapping], relistCatalog(), currentRelist), []);
+assert.equal(
+  relistedMappings(
+    [rememberedMapping, { ...rememberedMapping, externalId: "888" }],
+    relistCatalog(),
+    currentRelist,
+  ).length,
+  1,
+);
+assert.deepEqual(relistedMappings([priorMapping], priorRelist, currentRelist), [
+  { ...priorMapping, externalId: "222", fingerprint: currentRelist.offers[0].fingerprint },
+]);
+for (const replacement of [
+  relistCatalog(relistFixture, { ...relistFixture, id: 222 }),
+  relistCatalog({ ...relistFixture, id: 222 }, { ...relistFixture, id: 333 }),
+  relistCatalog({ ...relistFixture, id: 222, description: "Shared profile" }),
+  relistCatalog({ ...relistFixture, id: 222, warranty_days: 30 }),
+  relistCatalog({ ...relistFixture, id: 222, delivery_type: "codes", auto_delivery: 1 }),
+  relistCatalog({ ...relistFixture, id: 222, name: "Netflix Premium 4K - 3 Month Slot" }),
+])
+  assert.deepEqual(relistedMappings([priorMapping], priorRelist, replacement), []);
+assert.deepEqual(
+  relistedMappings([{ ...priorMapping, automaticVerified: true }], priorRelist, currentRelist),
+  [],
+);
+assert.deepEqual(
+  relistedMappings([{ ...priorMapping, fingerprint: "a".repeat(64) }], priorRelist, currentRelist),
+  [],
+);
+assert.deepEqual(
+  relistedMappings(
+    [priorMapping],
+    relistCatalog(relistFixture, { ...relistFixture, id: 333 }),
+    currentRelist,
+  ),
+  [],
+);
 const digitalProduct = {
   id: 193,
   name: "Fixture Pro subscription",
@@ -112,16 +219,14 @@ const digital = normalizeCatalog("getdigitaltools", {
 });
 assert.equal(digital.rejected, 3);
 assert.deepEqual(
-  digital.offers
-    .slice(0, 2)
-    .map(({ externalId, cost, currency, stock, delivery, warranty }) => ({
-      externalId,
-      cost,
-      currency,
-      stock,
-      delivery,
-      warranty,
-    })),
+  digital.offers.slice(0, 2).map(({ externalId, cost, currency, stock, delivery, warranty }) => ({
+    externalId,
+    cost,
+    currency,
+    stock,
+    delivery,
+    warranty,
+  })),
   [
     {
       externalId: "193",
@@ -340,3 +445,114 @@ assert.equal(
   classify({ ...apiOffer, name: "Discord Nitro 3M Token not guaranteed" }, families).slug,
   "discord",
 );
+
+const slotBody = {
+  success: true,
+  products: [
+    {
+      productId: "slot-1",
+      name: "Slot Canva Pro 1 Month full warranty",
+      description: "Invite slot on your email",
+      productType: "slot",
+      delivery_type: "manual",
+      warranty_days: 30,
+      purchaseRequirements: { customerEmail: true, quantityFixed: 1 },
+      availability: { available: 12 },
+      price: { amount: 0.73, currency: "USD" },
+    },
+  ],
+};
+const slotWithoutReq = normalizeCatalog("canboso2", {
+  ...slotBody,
+  products: [{ ...slotBody.products[0], purchaseRequirements: undefined }],
+}).offers[0];
+const slotWithReq = normalizeCatalog("canboso2", slotBody).offers[0];
+assert.equal(slotWithReq.requiresCustomerEmail, true);
+assert.equal(slotWithoutReq.requiresCustomerEmail, undefined);
+assert.equal(
+  slotWithReq.fingerprint,
+  slotWithoutReq.fingerprint,
+  "requiresCustomerEmail must not break existing fingerprints",
+);
+const {
+  canbosoSlotResult,
+} = require("../apps/api/src/modules/suppliers/live-adapters.ts");
+const slotCred = canbosoSlotResult(
+  {
+    success: true,
+    order: {
+      orderCode: "ORD-SLOT-1",
+      productId: "slot-1",
+      productType: "slot",
+      status: "completed",
+      quantity: 1,
+    },
+    payment: { currency: "USD", amount: "0.73" },
+  },
+  { reference: "ref-slot-1", externalId: "slot-1" },
+  "buyer-invite@example.com",
+);
+assert.equal(slotCred.state, "COMPLETE");
+assert.equal(slotCred.credential.accountEmail, "buyer-invite@example.com");
+assert.equal(slotCred.credential.accountPassword, "");
+console.log("PASS: Canboso slot email-invite catalog & result normalization");
+const { canbosoResult } = require("../apps/api/src/modules/suppliers/live-adapters.ts");
+const canboso2fa = canbosoResult(
+  {
+    success: true,
+    order: {
+      orderCode: "ORD-2FA-1",
+      productId: "6a66defc3619f83cd25cc17d",
+      productType: "account",
+      status: "completed",
+      quantity: 1,
+      finalQuantity: 1,
+      bonusQuantity: 0,
+    },
+    payment: { currency: "USD", amount: "5.64" },
+    delivery: {
+      accounts: [
+        {
+          user: "buyer@example.com",
+          password: "Synthetic-pass",
+          verifyEmail: "SYNTHETIC2FASECRETEXAMPLE",
+        },
+      ],
+    },
+  },
+  { reference: "ref-2fa-1", externalId: "6a66defc3619f83cd25cc17d" },
+);
+assert(
+  canboso2fa.credential.deliveryInstructions.includes("کلید تأیید دومرحله‌ای (2FA): SYNTHETIC2FASECRETEXAMPLE"),
+);
+assert(canboso2fa.credential.deliveryInstructions.includes("2fa.page"));
+assert(!canboso2fa.credential.deliveryInstructions.includes("ایمیل بازیابی:"));
+const canbosoEmailNote = canbosoResult(
+  {
+    success: true,
+    order: {
+      orderCode: "ORD-EMAIL-1",
+      productId: "6a66defc3619f83cd25cc17d",
+      productType: "account",
+      status: "completed",
+      quantity: 1,
+      finalQuantity: 1,
+      bonusQuantity: 0,
+    },
+    payment: { currency: "USD", amount: "5.64" },
+    delivery: {
+      accounts: [
+        {
+          user: "buyer@example.com",
+          password: "Synthetic-pass",
+          verifyEmail: "recovery@example.com",
+        },
+      ],
+    },
+  },
+  { reference: "ref-email-1", externalId: "6a66defc3619f83cd25cc17d" },
+);
+assert(
+  canbosoEmailNote.credential.deliveryInstructions.includes("ایمیل بازیابی: recovery@example.com"),
+);
+console.log("PASS: Canboso delivery instructions distinguish 2FA secret from recovery email");

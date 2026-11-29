@@ -8,6 +8,7 @@ import { planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
 import type { IndicativePrice } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { productImageUrl } from "@/lib/api";
 import { IndicativePriceLabel } from "./indicative-price";
 import { Button } from "./ui/button";
 import { AlertIcon, LineTile, TrashIcon } from "./checkout-ui";
@@ -15,8 +16,11 @@ import styles from "./checkout.module.css";
 
 type PublicPlan = {
   planId: string;
+  productId?: string;
   product: string;
   slug: string;
+  image?: string | null;
+  hasImage?: boolean;
   label: string;
   availability: "LOCAL_STOCK" | "SUPPLIER_STOCK" | "OUT_OF_STOCK" | "ON_REQUEST";
   currency: string;
@@ -76,13 +80,24 @@ export function GuestCartItems({ locale, signedIn }: { locale: Locale; signedIn:
         </p>
       )}
       <ul className={styles.lines}>
-        {entries.map(({ planId, addedAt }) => {
+        {entries.map(({ planId, addedAt, customerEmail }) => {
           const plan = available.get(planId);
           const expiry = new Date(addedAt + guestCartLifetime).toISOString();
           const name = plan?.product ?? (fa ? "پلن ذخیره‌شده" : "Saved plan");
           return (
             <li key={planId} className={styles.line}>
-              <LineTile name={name} />
+              <LineTile
+                name={name}
+                imageUrl={
+                  plan?.productId
+                    ? productImageUrl({
+                        id: plan.productId,
+                        image: plan.image ?? null,
+                        hasImage: plan.hasImage,
+                      })
+                    : null
+                }
+              />
               <div className={styles.lineInfo}>
                 {plan ? (
                   <>
@@ -97,6 +112,12 @@ export function GuestCartItems({ locale, signedIn }: { locale: Locale; signedIn:
                     <p>
                       <bdi>{planDisplayLabel(plan.label, fa)}</bdi>
                     </p>
+                    {customerEmail && (
+                      <p className="mt-1 text-xs text-muted">
+                        {fa ? "ایمیل دعوت‌نامه: " : "Invite email: "}
+                        <bdi dir="ltr">{customerEmail}</bdi>
+                      </p>
+                    )}
                   </>
                 ) : (
                   <h3>

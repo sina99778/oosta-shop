@@ -3,12 +3,74 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 require("tsx/cjs");
-const { planDisplayLabel } = require("../apps/web/lib/product-variant.ts");
+const { planDedupeKey, planDisplayLabel } = require("../apps/web/lib/product-variant.ts");
 const rawLabel = "Chatgpt plus 1M (Apple pay)Gmail 24h warranty";
 assert.equal(planDisplayLabel(rawLabel, true), "Chatgpt plus ۱ ماهه (Apple pay) Gmail");
 assert.equal(planDisplayLabel(rawLabel, false), "Chatgpt plus 1M (Apple pay) Gmail");
 assert.equal(planDisplayLabel("ChatGPT Plus 1 month (W25D)", true), "ChatGPT Plus ۱ ماهه");
 assert.equal(planDisplayLabel("ChatGPT Plus 1 month 7 days full warranty", true), "ChatGPT Plus ۱ ماهه");
+assert.equal(
+  planDisplayLabel("ChatGPT Plus GG pay 1 month - no warranty", true),
+  "ChatGPT Plus ۱ ماهه",
+);
+assert.equal(
+  planDisplayLabel("SLOTT GEMINI PRO GG 5TB 6 MONTHS warranty 4 months", true),
+  "دعوت Gemini Pro GG ۵TB ۶ ماهه",
+);
+assert.equal(
+  planDisplayLabel("ChatGPT Plus یک‌ماهه · Best Seller · ضمانت ۳۰ روزه", true),
+  "ChatGPT Plus یک‌ماهه · ضمانت ۳۰ روزه",
+);
+assert.equal(
+  planDisplayLabel("Slot Chatgpt Business Renewal for 1 month full warranty", true),
+  "دعوت ChatGPT Business تمدید",
+);
+const baseVariant = {
+  plan: "ChatGPT Plus",
+  access: "PERSONAL",
+  fulfillment: "ACCOUNT",
+  delivery: "AUTOMATIC",
+  warranty: { kind: "WARRANTED", days: 30, coverage: "FULL" },
+  region: "UNSPECIFIED",
+  quota: "UNSPECIFIED",
+};
+assert.equal(
+  planDedupeKey({
+    id: "p1",
+    label: "ChatGPT Plus یک‌ماهه · ضمانت کامل ۳۰ روزه",
+    durationDays: 30,
+    variant: baseVariant,
+  }),
+  planDedupeKey({
+    id: "p2",
+    label: "ChatGPT Plus یک‌ماهه · Best Seller · ضمانت ۳۰ روزه",
+    durationDays: 30,
+    variant: baseVariant,
+  }),
+);
+const proVariant = {
+  plan: "ChatGPT",
+  access: "PERSONAL",
+  fulfillment: "ACCOUNT",
+  delivery: "MANUAL",
+  warranty: { kind: "NONE", days: 0, coverage: "NONE" },
+  region: "UNSPECIFIED",
+  quota: "UNSPECIFIED",
+};
+assert.equal(
+  planDedupeKey({
+    id: "pro1",
+    label: "CHATGPT PRO 100 1 MONTH (7-day warranty)",
+    durationDays: 30,
+    variant: proVariant,
+  }),
+  planDedupeKey({
+    id: "pro2",
+    label: "Chatgpt Pro 100 1 month - 14 days warranty",
+    durationDays: 30,
+    variant: proVariant,
+  }),
+);
 
 const { cartReviewRecovery, isInvoiceExpired } = require("../apps/web/lib/cart-review.ts");
 
@@ -60,6 +122,47 @@ for (const snippet of [
 ]) {
   assert(component.includes(snippet), `Missing ${snippet} in shopping-cart.tsx`);
 }
+
+// Product listings, homepage comparisons, and product detail pages include
+// short-lived supplier indicativePrice (~60s TTL); Next Data Cache (revalidate > 0)
+// would serve expired prices as "قیمت با استعلام" on a visitor's first load.
+for (const [rel, pattern] of [
+  [
+    "../apps/web/app/[locale]/products/[slug]/page.tsx",
+    /loadProduct[\s\S]*?fetchJson<[^()]+>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}`\s*,\s*0\s*,\s*true\s*\)/,
+  ],
+  [
+    "../apps/web/components/products-browser.tsx",
+    /fetchJson<[^()]+>\(\s*`\/products\?\$\{query\}`\s*,\s*0\s*\)/,
+  ],
+  [
+    "../apps/web/components/home-sections.tsx",
+    /fetchJson<[^()]+>\(\s*"\/products\?pageSize=8&sort=recommended"\s*,\s*0\s*\)/,
+  ],
+  [
+    "../apps/web/components/home-sections.tsx",
+    /fetchJson<[^()]+>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}`\s*,\s*0\s*\)/,
+  ],
+]) {
+  const src = fs.readFileSync(path.resolve(__dirname, rel), "utf8");
+  assert.match(src, pattern, `${rel} must use revalidate=0 for live product prices`);
+}
+
+const productView = fs.readFileSync(
+  path.resolve(__dirname, "../apps/web/components/product-detail-view.tsx"),
+  "utf8",
+);
+assert.match(
+  productView,
+  /liveProduct\?\.base === initialProduct \? liveProduct\.value : initialProduct[\s\S]*api\.get<[^()]+>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}`\s*,?\s*\)/,
+  "ProductDetailView must refresh live prices on open pages and still accept fresh initialProduct props",
+);
+assert.match(
+  productView,
+  /setTimeout\(scheduleRefresh,\s*3000\)/,
+  "ProductDetailView must retry unchanged or failed price refreshes after 3000ms",
+);
+assert.match(productView, /visibilitychange/);
 
 console.log(
   "PASS: invoice expiry timing, actionable recovery mapping and cart review links/actions",

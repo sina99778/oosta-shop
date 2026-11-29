@@ -1,10 +1,11 @@
 import { createPublicKey } from "node:crypto";
-import type { Order, Prisma, Receipt } from "@prisma/client";
+import { Prisma, type Order, type Receipt } from "@prisma/client";
 import { env } from "../../config/env";
 import type { GatewayConfig } from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
 import { readBluInvoice } from "../orders/blu-invoice";
 import { matchesBluReceipt } from "../orders/blu-events";
+import { addOrderNotification } from "../orders/order-notifications";
 import { readVariant, variantKey } from "./variant";
 
 export function supplierCardReady(gateway: GatewayConfig) {
@@ -38,65 +39,121 @@ export async function confirmSupplierCardPayment(
 ) {
   const order = receipt.order,
     invoice = readBluInvoice(order.paymentMetadata);
-  const [quote, job, claim, user, items] = await Promise.all([
-    tx.supplierCheckoutQuote.findUnique({
+  const [quotes, jobs, claim, user, items] = await Promise.all([
+    tx.supplierCheckoutQuote.findMany({
       where: { orderId: order.id },
       include: { plan: { include: { product: { select: { isActive: true } } } } },
     }),
-    tx.supplierFulfillment.findUnique({ where: { orderId: order.id } }),
+    tx.supplierFulfillment.findMany({ where: { orderId: order.id } }),
     tx.bluBankObservation.findUnique({ where: { matchedOrderId: order.id } }),
     tx.user.findUnique({ where: { id: order.userId }, select: { role: true } }),
-    tx.orderItem.findMany({ where: { orderId: order.id } }),
+    tx.orderItem.findMany({
+      where: { orderId: order.id },
+      include: { plan: { include: { product: { select: { isActive: true } } } }, fulfilledItems: true },
+    }),
   ]);
-  const variant = readVariant(quote?.plan.variant),
-    item = items[0];
-  if (
+  const combined = !!invoice?.combinedCart;
+  const allocated = items.reduce((sum, item) => sum.add(item.lineTotal), new Prisma.Decimal(0));
+  const invalidBase =
     !invoice?.supplierCheckout ||
     invoice.qaCampaign ||
-    invoice.stockHeld ||
-    !quote ||
-    !job ||
-    !variant ||
-    !quote.plan.isActive ||
-    !quote.plan.product.isActive ||
-    quote.plan.source !== "SUPPLIER" ||
-    quote.userId !== order.userId ||
+    (!combined && (invoice.stockHeld || items.length !== 1 || quotes.length !== 1 || jobs.length !== 1)) ||
+    (combined && items.length < 2) ||
+    !quotes.length ||
+    !jobs.length ||
     user?.role !== "USER" ||
     (automatic && (!env.BLU_AUTO_APPROVE_ENABLED || env.SUPPLIER_MANUAL_APPROVAL)) ||
     order.paymentProvider !== "CARD_TO_CARD" ||
     order.paymentStatus !== "PENDING_REVIEW" ||
     order.paidAt ||
     order.paymentRefId ||
-    job.state !== "AWAITING_PAYMENT" ||
-    quote.signature !== job.variantKey ||
-    quote.signature !== variantKey(variant, quote.plan.durationDays) ||
-    items.length !== 1 ||
-    item.quantity !== 1 ||
-    item.planId !== quote.planId ||
-    item.productId !== quote.plan.productId ||
-    !item.unitPrice.eq(order.totalAmount) ||
-    !item.lineTotal.eq(order.totalAmount) ||
     order.currency !== "IRR" ||
+    !allocated.eq(order.totalAmount) ||
     invoice.iban !== env.BLU_INVOICE_IBAN ||
     invoice.number !== env.BLU_INVOICE_CARD_NUMBER ||
     order.bluInvoiceKey !== invoice.iban + ":" + invoice.amountIrr ||
     !order.totalAmount.eq(invoice.amountIrr) ||
-    !quote.amount.eq(invoice.baseAmount) ||
-    !order.totalAmount.add(invoice.discount).eq(quote.amount) ||
-    quote.expiresAt.getTime() !== Date.parse(invoice.expiresAt) ||
-    job.expiresAt.getTime() !== quote.expiresAt.getTime() ||
+    !order.totalAmount.add(invoice.discount).eq(invoice.baseAmount) ||
     !matchesBluReceipt(receipt.reference, claim) ||
     !claim ||
     claim.invoiceKey !== order.bluInvoiceKey ||
     claim.occurredAt < order.createdAt ||
-    claim.occurredAt.getTime() >= quote.expiresAt.getTime() ||
-    Date.now() >= quote.expiresAt.getTime() + 86400000
-  )
+    claim.occurredAt.getTime() >= Date.parse(invoice.expiresAt) ||
+    Date.now() >= Date.parse(invoice.expiresAt) + 86400000;
+  if (invalidBase)
     throw new AppError(
       409,
       "SUPPLIER_BANK_PROOF_REQUIRED",
       "Supplier payment requires matching immutable bank evidence",
     );
+
+  const internalItemIds: string[] = [];
+  for (const item of items) {
+    if (item.quantity !== 1 || !item.unitPrice.eq(item.lineTotal) || item.lineTotal.lte(0))
+      throw new AppError(
+        409,
+        "SUPPLIER_BANK_PROOF_REQUIRED",
+        "Supplier payment requires matching immutable bank evidence",
+      );
+    if (item.plan.source === "SUPPLIER") {
+      const quote =
+        quotes.find((candidate) => candidate.orderItemId === item.id) ??
+        (!combined && quotes.length === 1 ? quotes[0] : undefined);
+      const job =
+        jobs.find((candidate) => candidate.orderItemId === item.id) ??
+        (!combined && jobs.length === 1 ? jobs[0] : undefined);
+      const variant = readVariant(quote?.plan.variant);
+      if (
+        !quote ||
+        !job ||
+        !variant ||
+        !quote.plan.isActive ||
+        !quote.plan.product.isActive ||
+        quote.plan.source !== "SUPPLIER" ||
+        quote.userId !== order.userId ||
+        job.state !== "AWAITING_PAYMENT" ||
+        quote.signature !== job.variantKey ||
+        quote.signature !== variantKey(variant, quote.plan.durationDays) ||
+        item.planId !== quote.planId ||
+        item.productId !== quote.plan.productId ||
+        (!combined && (!quote.amount.eq(invoice.baseAmount) || !order.totalAmount.add(invoice.discount).eq(quote.amount))) ||
+        (combined && !quote.amount.eq(item.lineTotal)) ||
+        (!combined && quote.expiresAt.getTime() !== Date.parse(invoice.expiresAt)) ||
+        claim.occurredAt.getTime() >= quote.expiresAt.getTime() ||
+        job.expiresAt.getTime() !== quote.expiresAt.getTime()
+      )
+        throw new AppError(
+          409,
+          "SUPPLIER_BANK_PROOF_REQUIRED",
+          "Supplier payment requires matching immutable bank evidence",
+        );
+    } else {
+      const held = item.fulfilledItems[0];
+      if (
+        !combined ||
+        !invoice.stockHeld ||
+        !item.plan.isActive ||
+        !item.plan.product.isActive ||
+        item.fulfilledItems.length !== 1 ||
+        held.status !== "RESERVED" ||
+        held.planId !== item.planId ||
+        held.productId !== item.productId
+      )
+        throw new AppError(
+          409,
+          "SUPPLIER_BANK_PROOF_REQUIRED",
+          "Supplier payment requires matching immutable bank evidence",
+        );
+      internalItemIds.push(held.id);
+    }
+  }
+  if (internalItemIds.length) {
+    await tx.inventoryItem.updateMany({
+      where: { id: { in: internalItemIds }, status: "RESERVED" },
+      data: { status: "SOLD", soldAt: new Date() },
+    });
+    await addOrderNotification(tx, order.userId, order.id, "ORDER_DELIVERED", `${order.id}:internal`);
+  }
   await tx.order.update({
     where: { id: order.id },
     data: {
@@ -105,5 +162,8 @@ export async function confirmSupplierCardPayment(
       paymentRefId: "card:" + receipt.id,
     },
   });
-  await tx.supplierFulfillment.update({ where: { id: job.id }, data: { state: "READY" } });
+  await tx.supplierFulfillment.updateMany({
+    where: { id: { in: jobs.map((job) => job.id) }, state: "AWAITING_PAYMENT" },
+    data: { state: "READY" },
+  });
 }

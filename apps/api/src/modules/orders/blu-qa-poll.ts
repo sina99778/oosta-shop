@@ -32,7 +32,7 @@ export async function pendingBluQaReceipts() {
       ? [
           {
             paymentMetadata: { path: ["supplierCheckout"], equals: true },
-            supplierCheckoutQuote: { isNot: null },
+            supplierCheckoutQuotes: { some: {} },
             user: { role: "USER" as const },
           },
         ]

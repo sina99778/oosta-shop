@@ -21,9 +21,15 @@ export function ProductSearchForm({
     event.preventDefault();
     const query = new URLSearchParams();
     new FormData(event.currentTarget).forEach((value, key) => {
-      if (typeof value === "string") query.append(key, value);
+      if (typeof value === "string" && value !== "") query.append(key, value);
     });
-    startTransition(() => router.push(`${action}?${query}`));
+    startTransition(() => router.push(query.size ? `${action}?${query}` : action));
+  }
+
+  function handleChange(event: FormEvent<HTMLFormElement>) {
+    if (event.target instanceof HTMLSelectElement) {
+      event.currentTarget.requestSubmit();
+    }
   }
 
   return (
@@ -34,6 +40,7 @@ export function ProductSearchForm({
       className={className}
       aria-busy={pending}
       onSubmit={submit}
+      onChange={handleChange}
     >
       {children}
       {pending && (

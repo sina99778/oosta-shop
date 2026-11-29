@@ -4,6 +4,7 @@ import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
 import { lockOrder } from "../../lib/orderLock";
 import { readVariant, variantKey } from "../suppliers/variant";
+import { settleWallet } from "../suppliers/wallet-budget";
 import { z } from "zod";
 import { isWelcomeCode, welcomePercentFor } from "./welcome-gift";
 
@@ -85,6 +86,18 @@ async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]) {
     where: { status: "RESERVED", orderItem: { orderId: { in: ids } } },
     data: { status: "AVAILABLE", orderItemId: null },
   });
+  const jobs = await tx.supplierFulfillment.findMany({
+    where: {
+      orderId: { in: ids },
+      state: "AWAITING_PAYMENT",
+      supplierOrderId: null,
+      chargedCost: null,
+    },
+  });
+  for (const job of jobs) {
+    if (job.walletExposure) await settleWallet(tx, job, "0");
+    await tx.supplierFulfillment.update({ where: { id: job.id }, data: { state: "NO_CHARGE" } });
+  }
   await tx.order.updateMany({ where: { id: { in: ids } }, data: { paymentStatus: "EXPIRED" } });
   await tx.cartLine.updateMany({ where: { orderId: { in: ids } }, data: { orderId: null } });
 }
@@ -130,16 +143,20 @@ export async function releaseExpiredCart(now = new Date()) {
             o."paymentStatus" = 'FAILED'
             OR (o."paymentProvider" IN ('ZARINPAL', 'MANUAL')
               AND o."paymentMetadata"->>'cartExpiresAt' <= ${now.toISOString()})))
-            OR (o."paymentProvider" = 'CARD_TO_CARD' AND o."paymentMetadata"->>'cartExpiresAt' <= ${now.toISOString()}))
+            OR (o."paymentProvider" = 'CARD_TO_CARD'
+              AND COALESCE(o."paymentMetadata"->>'cartExpiresAt', o."paymentMetadata"->>'expiresAt') <= ${now.toISOString()}))
           AND NOT EXISTS (SELECT 1 FROM receipts WHERE "orderId"=o.id))
         OR
         (o."paymentStatus" IN ('PENDING','REJECTED') AND o."paymentProvider" = 'CARD_TO_CARD'
-          AND EXISTS (SELECT 1 FROM welcome_gifts WHERE "userId"=o."userId")
+          AND (
+            EXISTS (SELECT 1 FROM welcome_gifts WHERE "userId"=o."userId")
+            OR o."paymentMetadata"->'combinedCart' = 'true'::jsonb
+          )
           AND ((o."paymentStatus" = 'REJECTED' AND o."paymentMetadata"->'manualSupplier' = 'true'::jsonb)
             OR COALESCE(o."paymentMetadata"->>'cartExpiresAt', o."paymentMetadata"->>'expiresAt') <= ${lateReceiptCutoff})
           AND NOT EXISTS (SELECT 1 FROM receipts WHERE "orderId"=o.id AND status <> 'REJECTED')
-          AND NOT EXISTS (SELECT 1 FROM blu_bank_observations
-            WHERE "invoiceKey"=o."bluInvoiceKey" AND "occurredAt">=o."createdAt"))
+          AND (o."bluInvoiceKey" IS NULL OR NOT EXISTS (SELECT 1 FROM blu_bank_observations
+            WHERE "invoiceKey"=o."bluInvoiceKey" AND "occurredAt">=o."createdAt")))
       )
       AND NOT EXISTS (SELECT 1 FROM blu_bank_observations WHERE "matchedOrderId"=o.id)
       ORDER BY o."createdAt" LIMIT 100 FOR UPDATE OF o SKIP LOCKED`;
@@ -158,12 +175,55 @@ export type CartPayment = {
   total: string;
   code?: string;
 };
-export function cartRevision(items: { line: { id: string }; price: Prisma.Decimal }[]) {
+export function toIrr(amount: Prisma.Decimal, currency: string): Prisma.Decimal {
+  return currency === "IRT" ? amount.mul(10) : amount;
+}
+export function resolveCartCurrency(
+  items: { currency: string; source: string }[],
+): string {
+  const hasSupplier = items.some((item) => item.source === "SUPPLIER");
+  if (hasSupplier) {
+    if (items.some((item) => !["IRR", "IRT"].includes(item.currency))) throw cartChanged();
+    return "IRR";
+  }
+  const currencies = new Set(items.map((item) => item.currency));
+  if (currencies.size === 1) return items[0].currency;
+  if ([...currencies].every((currency) => currency === "IRR" || currency === "IRT")) return "IRR";
+  throw cartChanged();
+}
+export function allocateOrderAmounts(
+  prices: Prisma.Decimal[],
+  totalAmount: Prisma.Decimal,
+  decimals = 0,
+): Prisma.Decimal[] {
+  let remaining = totalAmount;
+  let remainingSubtotal = prices.reduce((sum, price) => sum.add(price), new Prisma.Decimal(0));
+  return prices.map((price, index) => {
+    if (index === prices.length - 1 || remainingSubtotal.eq(price)) {
+      const last = remaining;
+      remaining = new Prisma.Decimal(0);
+      remainingSubtotal = new Prisma.Decimal(0);
+      return last;
+    }
+    const share = remaining
+      .mul(price)
+      .div(remainingSubtotal)
+      .toDecimalPlaces(decimals, Prisma.Decimal.ROUND_DOWN);
+    remaining = remaining.sub(share);
+    remainingSubtotal = remainingSubtotal.sub(price);
+    return share;
+  });
+}
+export function cartRevision(
+  items: { line: { id: string }; price: Prisma.Decimal; quoteId?: string }[],
+) {
   return createHash("sha256")
     .update(
       JSON.stringify(
         items
-          .map(({ line, price }) => [line.id, price.toString()])
+          .map(({ line, price, quoteId }) =>
+            quoteId ? [line.id, price.toString(), quoteId] : [line.id, price.toString()],
+          )
           .sort(([a], [b]) => a.localeCompare(b)),
       ),
     )

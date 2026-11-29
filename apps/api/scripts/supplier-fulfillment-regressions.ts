@@ -554,7 +554,7 @@ async function main() {
     await post("/supplier-checkout/quotes", { planId: customer.product.plans[0].id })
   ).json().quote;
   const lateOrder = (await post("/supplier-checkout/orders", { quoteId: late.id })).json();
-  await prisma.supplierFulfillment.update({
+  await prisma.supplierFulfillment.updateMany({
     where: { orderId: lateOrder.order.id },
     data: { expiresAt: new Date(0) },
   });
@@ -615,7 +615,7 @@ async function main() {
         paymentRefId: "synthetic-worker-" + i,
       },
     });
-    await prisma.supplierFulfillment.update({
+    await prisma.supplierFulfillment.updateMany({
       where: { orderId: next.order.id },
       data: { state: i < 5 ? "PENDING" : "READY" },
     });
@@ -911,7 +911,7 @@ async function main() {
     if (fault === "currency")
       await prisma.order.update({ where: { id }, data: { currency: "USDT" } });
     if (fault === "job")
-      await prisma.supplierFulfillment.update({
+      await prisma.supplierFulfillment.updateMany({
         where: { orderId: id },
         data: { state: "SENDING" },
       });
@@ -933,7 +933,7 @@ async function main() {
     assert.equal(buys, 1);
     await prisma.user.update({ where: { id: card.user.id }, data: { role: "USER" } });
     await prisma.order.update({ where: { id }, data: { paymentStatus: "EXPIRED" } });
-    await prisma.supplierFulfillment.update({ where: { orderId: id }, data: { state: "REVIEW" } });
+    await prisma.supplierFulfillment.updateMany({ where: { orderId: id }, data: { state: "REVIEW" } });
   }
   const reviewed = await createCard();
   assert.equal(reviewed.opened.statusCode, 201);
@@ -978,7 +978,7 @@ async function main() {
     "Bank evidence becoming ambiguous before dispatch must stop procurement",
   );
   assert.equal(
-    (await prisma.supplierFulfillment.findUniqueOrThrow({ where: { orderId: reviewedOrder.id } }))
+    (await prisma.supplierFulfillment.findFirstOrThrow({ where: { orderId: reviewedOrder.id } }))
       .state,
     "REVIEW",
   );
@@ -1107,7 +1107,7 @@ async function main() {
   const orderId = mo.json().order.id;
   assert.equal(mo.json().cardToCard.amount, Number(cartInvoice.total));
   assert.equal((await call(cartPath + "/pay", cartPayment)).json().order.id, orderId);
-  const manualJob = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { orderId } });
+  const manualJob = await prisma.supplierFulfillment.findFirstOrThrow({ where: { orderId } });
   assert.equal(manualJob.walletExposure, null);
   await assert.rejects(dispatchManualSupplier(manualJob.id, manualAdmin.id, m.registry));
   const file = { buffer: Buffer.from("synthetic PNG"), mimetype: "image/png" };
@@ -1433,7 +1433,7 @@ async function main() {
     const id = order.json().order.id;
     return {
       id,
-      job: await prisma.supplierFulfillment.findUniqueOrThrow({ where: { orderId: id } }),
+      job: await prisma.supplierFulfillment.findFirstOrThrow({ where: { orderId: id } }),
     };
   }
   const rejected = await nextManualOrder();
@@ -1443,7 +1443,7 @@ async function main() {
     (await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id: rejected.job.id } })).state,
     "REJECTED",
   );
-  await prisma.supplierCheckoutQuote.update({
+  await prisma.supplierCheckoutQuote.updateMany({
     where: { orderId: rejected.id },
     data: { expiresAt: new Date(0) },
   });

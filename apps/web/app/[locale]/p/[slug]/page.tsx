@@ -9,7 +9,13 @@ import styles from "@/components/static-page.module.css";
 import { fetchJson } from "@/lib/seo";
 import { contentAlternates, DEFAULT_SHARE_IMAGE, metadataExcerpt } from "@/lib/page-metadata";
 import { sitePolicy } from "@/lib/site-policies";
-import { getSiteSettings, publicContactLinks, telegramSupportHref } from "@/lib/settings";
+import {
+  getSiteSettings,
+  mailtoHref,
+  publicContactLinks,
+  supportEmail,
+  telegramSupportHref,
+} from "@/lib/settings";
 
 export const revalidate = 300;
 
@@ -64,6 +70,10 @@ export default async function CmsPage({
 
   const fa = locale === "fa";
   const settings = slug === "contact" ? await getSiteSettings() : null;
+  const email = settings ? supportEmail(settings) : null;
+  const extraContacts = settings
+    ? publicContactLinks(settings).filter((item) => !item.href.startsWith("mailto:"))
+    : [];
 
   const outline = markdownOutline(page.content);
   const updatedAt = "updatedAt" in page ? page.updatedAt : null;
@@ -118,21 +128,43 @@ export default async function CmsPage({
               {fa ? "تماس با ما" : "Contact us"}
             </Link>
           )}
-          {settings && (
+          {settings && email && (
             <section
               className="mt-8 rounded-2xl border border-border bg-surface p-5 sm:p-6"
               aria-labelledby="contact-channels"
             >
-              <h2 id="contact-channels" className="text-lg font-bold">
-                {fa ? "راه‌های ارتباطی" : "Contact options"}
-              </h2>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="contact-channels" className="text-lg font-bold">
+                  {fa ? "راه‌های ارتباطی" : "Contact options"}
+                </h2>
+                <p className="text-xs font-medium text-muted">
+                  {fa ? "پاسخگویی: همه‌روزه ۹ تا ۲۱ به وقت تهران" : "Support hours: Daily 09:00–21:00 Tehran time"}
+                </p>
+              </div>
+              <p className="mt-2 text-sm text-muted">
+                {fa
+                  ? "برای ارسال ایمیل، ثبت تیکت یا پیام در تلگرام نیازی به ثبت‌نام نیست."
+                  : "Email us, send a ticket, or message us on Telegram without signing up."}
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+                <span className="font-medium text-muted">
+                  {fa ? "ایمیل پشتیبانی" : "Support email"}
+                </span>
+                <a
+                  href={mailtoHref(email)}
+                  dir="ltr"
+                  className="max-w-full wrap-anywhere font-semibold text-primary underline underline-offset-4"
+                >
+                  {email}
+                </a>
+              </div>
               <div className="mt-4 flex flex-wrap gap-3">
                 <Link
                   href={`/${locale}/support`}
                   className="oosta-button inline-flex min-h-11 items-center px-4 text-sm"
                   data-button-variant="primary"
                 >
-                  {fa ? "ثبت و پیگیری تیکت" : "Open or track a ticket"}
+                  {fa ? "ثبت تیکت آنلاین" : "Send an online ticket"}
                 </Link>
                 <a
                   href={telegramSupportHref(settings)}
@@ -144,18 +176,22 @@ export default async function CmsPage({
                   {fa ? "پشتیبانی تلگرام" : "Telegram support"}
                 </a>
               </div>
-              {publicContactLinks(settings).map(({ href, label }) => (
-                <a
-                  key={href}
-                  href={href}
-                  className="mt-3 block w-fit max-w-full wrap-anywhere text-sm underline underline-offset-4"
-                  dir="ltr"
-                  target={href.startsWith("https:") ? "_blank" : undefined}
-                  rel={href.startsWith("https:") ? "noopener noreferrer" : undefined}
-                >
-                  {label}
-                </a>
-              ))}
+              {extraContacts.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-border pt-3">
+                  {extraContacts.map(({ href, label }) => (
+                    <a
+                      key={href}
+                      href={href}
+                      className="block w-fit max-w-full wrap-anywhere text-sm underline underline-offset-4"
+                      dir="ltr"
+                      target={href.startsWith("https:") ? "_blank" : undefined}
+                      rel={href.startsWith("https:") ? "noopener noreferrer" : undefined}
+                    >
+                      {label}
+                    </a>
+                  ))}
+                </div>
+              )}
             </section>
           )}
         </div>

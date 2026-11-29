@@ -43,7 +43,14 @@ export function bluStockVerifierReady() {
 
 type OrderWithItems = Prisma.OrderGetPayload<{
   include: {
-    items: { include: { product: true; plan: true; fulfilledItems: true } };
+    items: {
+      include: {
+        product: true;
+        plan: true;
+        fulfilledItems: true;
+        supplierFulfillment: { select: { state: true } };
+      };
+    };
     receipts: true;
     user: { select: { role: true } };
   };
@@ -113,29 +120,50 @@ async function serializeOrderDetail(order: OrderWithItems) {
     paymentRefId: order.paymentRefId,
     createdAt: order.createdAt,
     paidAt: order.paidAt,
-    items: order.items.map((item) => ({
-      id: item.id,
-      product: {
-        id: item.product.id,
-        name: item.product.name,
-        slug: item.product.slug,
-        type: item.product.type,
-      },
-      plan: {
-        id: item.plan.id,
-        ...(savedPlan(item.planSnapshot) ?? {
-          label: item.plan.label,
-          variant: readVariant(item.plan.variant),
-          durationDays: item.plan.durationDays,
-        }),
-      },
-      quantity: item.quantity,
-      unitPrice: Number(item.unitPrice),
-      lineTotal: Number(item.lineTotal),
-      renewal: renewalEstimate(order, item, now),
-      // The account vault: delivered credentials, exposed only for paid orders.
-      credentials: paid ? item.fulfilledItems.map(credentialOf) : [],
-    })),
+    items: order.items.map((item) => {
+      const refundedAmount = Number(item.refundedAmount);
+      const itemRefunded =
+        Boolean(item.refundedAt) ||
+        item.refundedAmount.gt(0) ||
+        item.supplierFulfillment?.state === "REFUNDED" ||
+        order.paymentStatus === "REFUNDED";
+      const delivered =
+        !itemRefunded &&
+        (paid || (order.paidAt !== null && item.fulfilledItems.some((unit) => unit.status === "SOLD")));
+      const deliveryStatus = itemRefunded
+        ? ("REFUNDED" as const)
+        : delivered
+          ? ("DELIVERED" as const)
+          : order.paidAt !== null
+            ? ("PENDING_FULFILLMENT" as const)
+            : ("PENDING" as const);
+      return {
+        id: item.id,
+        product: {
+          id: item.product.id,
+          name: item.product.name,
+          slug: item.product.slug,
+          type: item.product.type,
+        },
+        plan: {
+          id: item.plan.id,
+          ...(savedPlan(item.planSnapshot) ?? {
+            label: item.plan.label,
+            variant: readVariant(item.plan.variant),
+            durationDays: item.plan.durationDays,
+          }),
+        },
+        quantity: item.quantity,
+        unitPrice: Number(item.unitPrice),
+        lineTotal: Number(item.lineTotal),
+        refundedAmount,
+        customerEmail: item.customerEmail ?? null,
+        deliveryStatus,
+        renewal: renewalEstimate(order, item, now),
+        // The account vault: delivered credentials, exposed only for paid/delivered items.
+        credentials: delivered ? item.fulfilledItems.map(credentialOf) : [],
+      };
+    }),
     // Card-to-card receipts the buyer uploaded (metadata only — image fetched separately).
     receipts: order.receipts.map((r) => ({
       id: r.id,
@@ -644,7 +672,14 @@ export async function getOrderDetail(userId: string, orderId: string) {
   const order = await prisma.order.findFirst({
     where: { id: orderId, userId },
     include: {
-      items: { include: { product: true, plan: true, fulfilledItems: true } },
+      items: {
+        include: {
+          product: true,
+          plan: true,
+          fulfilledItems: true,
+          supplierFulfillment: { select: { state: true } },
+        },
+      },
       receipts: { orderBy: { createdAt: "desc" } },
       user: { select: { role: true } },
     },

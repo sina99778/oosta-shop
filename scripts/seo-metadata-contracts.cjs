@@ -225,17 +225,24 @@ async function main() {
   }
 
   for (const mod of [login, signup]) {
-    assert.deepEqual(mod.metadata.robots, { index: false, follow: true });
-    assert.equal(mod.metadata.alternates, null);
+    const meta = mod.metadata ?? (await mod.generateMetadata(params("fa")));
+    assert.deepEqual(meta.robots, { index: false, follow: true });
+    assert.equal(meta.alternates, null);
     // These pages are prerendered; on the VPS the build has no public origin,
     // so inherited og:url/og:image would point at localhost.
-    assert.equal(mod.metadata.openGraph, null);
+    assert.equal(meta.openGraph, null);
   }
+  assert.equal((await login.generateMetadata(params("fa"))).title, "ورود به حساب");
+  assert.equal((await login.generateMetadata(params("en"))).title, "Sign in");
   for (const [segment, mod] of privatePages) {
-    assert.deepEqual(mod.metadata.robots, { index: false, follow: false }, segment);
-    assert.equal(mod.metadata.alternates, null, segment);
-    assert.equal(mod.metadata.openGraph, null, segment);
+    const meta = mod.metadata ?? (await mod.generateMetadata(params("fa")));
+    assert.deepEqual(meta.robots, { index: false, follow: false }, segment);
+    assert.equal(meta.alternates, null, segment);
+    assert.equal(meta.openGraph, null, segment);
   }
+  const cartMod = privatePages.find(([segment]) => segment === "cart/page.tsx")[1];
+  assert.equal((await cartMod.generateMetadata(params("fa"))).title, "سبد خرید");
+  assert.equal((await cartMod.generateMetadata(params("en"))).title, "Cart");
   const [rule] = robots().rules;
   for (const locale of ["fa", "en"]) {
     for (const route of ["cart", "checkout", "login", "signup"]) {

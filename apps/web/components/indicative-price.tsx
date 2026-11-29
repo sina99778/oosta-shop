@@ -33,19 +33,21 @@ export function IndicativePriceLabel({
   if (!price || !fresh)
     return <small className="text-muted">{fa ? "قیمت با استعلام" : "Price on request"}</small>;
 
+  const formatted = formatPrice(price.amount, price.currency, locale);
+  const space = formatted.lastIndexOf(" ");
+
   return (
     <>
-      <small className="block text-muted">
-        {from
-          ? fa
-            ? "قیمت تقریبی از"
-            : "Estimated price from"
-          : fa
-            ? "قیمت تقریبی"
-            : "Estimated price"}
-      </small>
+      {from && <small className="block text-muted">{fa ? "از" : "From"}</small>}
       <strong className={from || compact ? undefined : "text-3xl font-bold"}>
-        <bdi>{formatPrice(price.amount, price.currency, locale)}</bdi>
+        {space > 0 ? (
+          <>
+            <bdi dir="ltr">{formatted.slice(0, space)}</bdi>
+            {formatted.slice(space)}
+          </>
+        ) : (
+          <bdi dir="ltr">{formatted}</bdi>
+        )}
       </strong>
     </>
   );

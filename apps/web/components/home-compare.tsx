@@ -13,7 +13,7 @@ export type CompareProduct = { name: string; slug: string; plans: PlanDetail[] }
 function priceLabel(plan: PlanDetail, locale: Locale): string {
   if (plan.quoteRequired || plan.effectivePrice <= 0) {
     return plan.indicativePrice
-      ? `${locale === "fa" ? "حدود" : "About"} ${formatPrice(plan.indicativePrice.amount, plan.indicativePrice.currency, locale)}`
+      ? formatPrice(plan.indicativePrice.amount, plan.indicativePrice.currency, locale)
       : locale === "fa"
         ? "قیمت با استعلام"
         : "Price on request";

@@ -230,6 +230,11 @@
   padding-inline: 0.65rem;
   font-size: 0.85rem;
 }
+.supportHours {
+  color: var(--c-muted);
+  font-size: 0.8rem;
+  margin-block-start: 0.25rem;
+}
 .badge {
   display: grid;
   justify-items: start;

@@ -88,6 +88,10 @@ export function AdminTicketDetailView({
     );
   }
   const ticket = data.ticket;
+  const name = ticket.user?.name ?? (fa ? "مهمان" : "Guest");
+  const guestReplyHref = ticket.guestEmail
+    ? `mailto:${encodeURIComponent(ticket.guestEmail)}?subject=${encodeURIComponent(`Oosta · #${ticket.id.slice(-8)}`)}`
+    : null;
 
   return (
     <div className={styles.dashboard}>
@@ -98,8 +102,7 @@ export function AdminTicketDetailView({
           </Link>
           <h1 dir="auto">{ticket.subject}</h1>
           <p className={styles.today}>
-            {fa ? "تیکت" : "Ticket"} <bdi>#{ticket.id.slice(-6)}</bdi> ·{" "}
-            <bdi>{ticket.user.name}</bdi>
+            {fa ? "تیکت" : "Ticket"} <bdi>#{ticket.id.slice(-8)}</bdi> · <bdi>{name}</bdi>
             {ticket.order && (
               <>
                 {" "}
@@ -137,12 +140,12 @@ export function AdminTicketDetailView({
           <dl className={styles.factList}>
             <div>
               <dt>{fa ? "نام" : "Name"}</dt>
-              <dd dir="auto">{ticket.user.name}</dd>
+              <dd dir="auto">{name}</dd>
             </div>
             <div>
               <dt>{fa ? "راه تماس" : "Contact"}</dt>
               <dd>
-                <bdi>{ticket.user.email ?? ticket.user.phone ?? "—"}</bdi>
+                <bdi>{ticket.guestEmail ?? ticket.user?.email ?? ticket.user?.phone ?? "—"}</bdi>
               </dd>
             </div>
             {ticket.customer && (
@@ -190,19 +193,32 @@ export function AdminTicketDetailView({
               {actionError}
             </p>
           )}
-          <form onSubmit={reply} className={styles.replyBox}>
-            <textarea
-              aria-label={t.writeReply}
-              maxLength={5000}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              rows={3}
-              placeholder={t.writeReply}
-            />
-            <Button type="submit" disabled={busy || !body.trim()}>
-              {busy ? <Spinner /> : t.reply}
-            </Button>
-          </form>
+          {guestReplyHref ? (
+            <div className={styles.replyBox}>
+              <a href={guestReplyHref} className={styles.secondaryLink}>
+                {fa ? "پاسخ از طریق ایمیل" : "Reply by email"}
+              </a>
+              <p className="text-sm text-muted">
+                {fa
+                  ? "ایمیل مهمان تأیید نشده است. اطلاعات سفارش یا حساب را از این مسیر نفرست."
+                  : "The guest email is unverified. Keep order and account details out of the reply."}
+              </p>
+            </div>
+          ) : (
+            <form onSubmit={reply} className={styles.replyBox}>
+              <textarea
+                aria-label={t.writeReply}
+                maxLength={5000}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                rows={3}
+                placeholder={t.writeReply}
+              />
+              <Button type="submit" disabled={busy || !body.trim()}>
+                {busy ? <Spinner /> : t.reply}
+              </Button>
+            </form>
+          )}
         </section>
       </div>
     </div>

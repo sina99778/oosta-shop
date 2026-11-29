@@ -14,10 +14,12 @@ import type { Locale } from "@/lib/i18n";
 export function RequireAuth({
   locale,
   role,
+  signedOut,
   children,
 }: {
   locale: Locale;
   role?: "ADMIN";
+  signedOut?: ReactNode;
   children: ReactNode;
 }) {
   const { user, loading, sessionError, retrySession } = useAuth();
@@ -27,13 +29,16 @@ export function RequireAuth({
   useEffect(() => {
     if (loading || sessionError) return;
     if (!user) {
+      if (signedOut) return;
       router.replace(`/${locale}/login?next=${encodeURIComponent(pathname)}`);
       return;
     }
     if (role && user.role !== role) {
       router.replace(`/${locale}`);
     }
-  }, [loading, sessionError, user, role, router, locale, pathname]);
+  }, [loading, sessionError, user, role, router, locale, pathname, signedOut]);
+
+  if (!user && signedOut) return <>{signedOut}</>;
 
   if (sessionError)
     return (

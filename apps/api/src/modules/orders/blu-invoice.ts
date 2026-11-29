@@ -21,6 +21,7 @@ const invoiceSchema = z.object({
   stockHeld: z.literal(true).optional(),
   privateStockQa: z.literal(true).optional(),
   supplierCheckout: z.literal(true).optional(),
+  combinedCart: z.literal(true).optional(),
 });
 
 export function readBluInvoice(metadata: Prisma.JsonValue | null) {

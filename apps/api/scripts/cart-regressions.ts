@@ -88,7 +88,8 @@ async function main() {
   assert.equal(preview.statusCode, 200, preview.body);
   assert.match(String(preview.headers["cache-control"]), /private.*no-store/);
   assert.deepEqual(preview.json().items, [{
-    planId: plans[0].id, product: product.name, slug: product.slug, label: plans[0].label,
+    planId: plans[0].id, productId: product.id, product: product.name, slug: product.slug,
+    image: null, hasImage: false, label: plans[0].label,
     availability: "LOCAL_STOCK", currency: plans[0].currency, amount: 2000000, indicativePrice: null,
   }]);
   assert.equal((await inject(app, {

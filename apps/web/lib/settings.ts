@@ -55,13 +55,23 @@ export function telegramSupportHref(settings: SiteSettings): string {
   return `https://t.me/${chat ?? deepLink ?? "oostaAiSupport"}`;
 }
 
-export function publicContactLinks(settings: SiteSettings) {
-  const links: { label: string; href: string }[] = [];
+export const DEFAULT_SUPPORT_EMAIL = "support@oostaai.store";
+
+const CONTACT_EMAIL_PATTERN = /^[^\s@?#%,]+@[a-z\d.-]+\.[a-z]{2,}$/i;
+
+export function supportEmail(settings: SiteSettings): string {
   const email = settings.contactEmail?.trim();
-  if (email && /^[^\s@?#%,]+@[a-z\d.-]+\.[a-z]{2,}$/i.test(email)) {
-    const [name, domain] = email.split("@");
-    links.push({ label: email, href: `mailto:${encodeURIComponent(name)}@${domain}` });
-  }
+  return email && CONTACT_EMAIL_PATTERN.test(email) ? email : DEFAULT_SUPPORT_EMAIL;
+}
+
+export function mailtoHref(email: string): string {
+  const [name, domain] = email.split("@");
+  return `mailto:${encodeURIComponent(name)}@${domain}`;
+}
+
+export function publicContactLinks(settings: SiteSettings) {
+  const email = supportEmail(settings);
+  const links: { label: string; href: string }[] = [{ label: email, href: mailtoHref(email) }];
   const phone = settings.contactPhone?.trim();
   if (phone && /^\+?[\d\s()-]+$/.test(phone)) {
     const number = phone.replace(/[\s()-]/g, "");

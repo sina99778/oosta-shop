@@ -38,6 +38,7 @@ export type SupplierOverview = {
     id: string;
     label: string;
     configured: boolean;
+    stockAudit?: { missing: number; changed: number; stockedUnmapped: number } | null;
     catalog: null | {
       supplier: string;
       fetchedAt: string;

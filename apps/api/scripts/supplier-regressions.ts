@@ -338,6 +338,13 @@ async function main() {
         c.offers[0].stock = 0;
       });
     }
+    const staleZero = await call("GET", "/products/supplier-fixture", undefined, null);
+    assert.equal(staleZero.json().product.plans[0].supplierStockUnconfirmed, true);
+    for (const id of ["canboso", "canboso2"]) {
+      await replaceCatalog(id, (c) => {
+        c.fetchedAt = new Date().toISOString();
+      });
+    }
     const soldOut = await call("GET", "/products/supplier-fixture", undefined, null);
     assert.equal(soldOut.json().product.supplierStockUnconfirmed, false);
     assert.equal(soldOut.json().product.plans[0].supplierStockUnconfirmed, false);

@@ -21,13 +21,13 @@ export async function expireOnlineSupplierOrder(id: string, authority: string | 
       select: {
         userId: true,
         paymentMetadata: true,
-        supplierCheckoutQuote: { select: { id: true, userId: true, planId: true } },
-        supplierFulfillment: true,
+        supplierCheckoutQuotes: { select: { id: true, userId: true, planId: true } },
+        supplierFulfillments: true,
         items: { select: { planId: true } },
       },
     });
-    const quote = order?.supplierCheckoutQuote;
-    const job = order?.supplierFulfillment;
+    const quote = order?.supplierCheckoutQuotes.length === 1 ? order.supplierCheckoutQuotes[0] : null;
+    const job = order?.supplierFulfillments.length === 1 ? order.supplierFulfillments[0] : null;
     const metadata = order?.paymentMetadata;
     if (
       !order ||

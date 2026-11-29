@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
 import {
+  blocksAutomaticPurchase,
   catalogSchema,
   fetchCatalog,
   isReviewedPremiKeyPlus,
@@ -12,6 +13,7 @@ import {
   type Offer,
   type SupplierId,
 } from "./catalog";
+import { liveSupplierRegistry } from "./live-adapters";
 import { indicativePrice, pricingSchema, rateExpiry, type Pricing } from "./pricing";
 import {
   mappingSchema,
@@ -26,9 +28,21 @@ import {
 const prefix = "suppliers.catalog.";
 const parsedCatalogs = new Map<string, { value: string; catalog: Catalog | null }>();
 const runningSyncs = new Map<SupplierId, Promise<Catalog>>();
-export async function catalogs(
-  client: Pick<Prisma.TransactionClient, "siteSetting"> = prisma,
-): Promise<Map<SupplierId, Catalog>> {
+const CATALOG_CACHE_TTL_MS = 15000;
+let catalogsCache: { expiresAt: number; map: Map<SupplierId, Catalog> } | null = null;
+let catalogsInFlight: Promise<Map<SupplierId, Catalog>> | null = null;
+const catalogOfferIndex = new WeakMap<Catalog, Map<string, Offer>>();
+
+function offerMapFor(catalog: Catalog) {
+  let map = catalogOfferIndex.get(catalog);
+  if (!map) {
+    map = new Map(catalog.offers.map((offer) => [offer.externalId, offer]));
+    catalogOfferIndex.set(catalog, map);
+  }
+  return map;
+}
+
+async function loadCatalogs(client: Pick<Prisma.TransactionClient, "siteSetting">) {
   const rows = await client.siteSetting.findMany({
     where: { key: { in: supplierIds.map((id) => prefix + id) } },
   });
@@ -54,15 +68,44 @@ export async function catalogs(
   }
   return map;
 }
-function recentCatalog(id: SupplierId, value: string | undefined): Catalog | null {
+
+export async function catalogs(
+  client: Pick<Prisma.TransactionClient, "siteSetting"> = prisma,
+): Promise<Map<SupplierId, Catalog>> {
+  if (client !== prisma || process.env.NODE_ENV !== "production") {
+    return loadCatalogs(client);
+  }
+  const now = Date.now();
+  if (catalogsCache && catalogsCache.expiresAt > now) {
+    return catalogsCache.map;
+  }
+  if (!catalogsInFlight) {
+    catalogsInFlight = loadCatalogs(prisma)
+      .then((map) => {
+        catalogsCache = { expiresAt: Date.now() + CATALOG_CACHE_TTL_MS, map };
+        return map;
+      })
+      .finally(() => {
+        catalogsInFlight = null;
+      });
+  }
+  return catalogsInFlight;
+}
+function storedCatalog(id: SupplierId, value: string | undefined): Catalog | null {
   if (!value) return null;
   try {
     const catalog = catalogSchema.parse(JSON.parse(value));
-    const age = Date.now() - Date.parse(catalog.fetchedAt);
-    return catalog.supplier === id && age >= 0 && age < 20000 ? catalog : null;
+    return catalog.supplier === id ? catalog : null;
   } catch {
     return null;
   }
+}
+
+function recentCatalog(id: SupplierId, value: string | undefined): Catalog | null {
+  const catalog = storedCatalog(id, value);
+  if (!catalog) return null;
+  const age = Date.now() - Date.parse(catalog.fetchedAt);
+  return age >= 0 && age < 20000 ? catalog : null;
 }
 
 async function refreshCatalog(id: SupplierId): Promise<Catalog> {
@@ -80,11 +123,133 @@ async function refreshCatalog(id: SupplierId): Promise<Catalog> {
     if (!lock.locked) throw new AppError(409, "SYNC_BUSY", "A catalog update is already running");
 
     // Another replica may have saved a fresh snapshot during the HTTP request.
-    const current = recentCatalog(id, (await tx.siteSetting.findUnique({ where }))?.value);
+    const stored = await tx.siteSetting.findUnique({ where });
+    const current = recentCatalog(id, stored?.value);
     if (current) return current;
+    const previous = storedCatalog(id, stored?.value);
+    if (previous) await attachRelistedOffers(tx, previous, catalog);
     await tx.siteSetting.upsert({ where, create: { key, value }, update: { value } });
+    catalogsCache = null;
     return catalog;
   });
+}
+
+function relistIndex(catalog: Catalog) {
+  const byId = new Map<string, Offer>();
+  const byKey = new Map<string, Offer | null>();
+  for (const offer of catalog.offers) {
+    byId.set(offer.externalId, offer);
+    if (offer.relistKey) byKey.set(offer.relistKey, byKey.has(offer.relistKey) ? null : offer);
+  }
+  return { byId, byKey };
+}
+
+function knownRelistKey(mapping: Mapping, index: ReturnType<typeof relistIndex>) {
+  const offer = index.byId.get(mapping.externalId);
+  if (
+    offer?.relistKey &&
+    offer.fingerprint === mapping.fingerprint &&
+    !offer.flags.length &&
+    !isReviewedPremiKeyPlus(offer) &&
+    index.byKey.get(offer.relistKey) === offer
+  )
+    return offer.relistKey;
+}
+
+export function relistedMappings(
+  mappings: Mapping[],
+  previous: Catalog,
+  current: Catalog,
+  old = relistIndex(previous),
+  fresh = relistIndex(current),
+): Mapping[] {
+  if (previous.supplier !== current.supplier) return [];
+  const attached = new Set(
+    mappings.filter((m) => m.supplier === current.supplier).map((m) => m.externalId),
+  );
+  return mappings.flatMap((mapping) => {
+    if (
+      mapping.supplier !== current.supplier ||
+      mapping.automaticVerified ||
+      fresh.byId.has(mapping.externalId)
+    )
+      return [];
+    const key = old.byId.has(mapping.externalId) ? knownRelistKey(mapping, old) : mapping.relistKey;
+    const next = key && fresh.byKey.get(key);
+    if (
+      !next ||
+      next.flags.length ||
+      (old.byId.has(next.externalId) && old.byId.has(mapping.externalId))
+    )
+      return [];
+    if (attached.has(next.externalId)) return [];
+    attached.add(next.externalId);
+    return [{ ...mapping, externalId: next.externalId, fingerprint: next.fingerprint }];
+  });
+}
+
+async function attachRelistedOffers(
+  tx: Prisma.TransactionClient,
+  previous: Catalog,
+  current: Catalog,
+) {
+  const old = relistIndex(previous);
+  const fresh = relistIndex(current);
+  const plans = await tx.productPlan.findMany({
+    where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+    orderBy: { id: "asc" },
+    select: {
+      id: true,
+      variant: true,
+      durationDays: true,
+      supplierMappings: true,
+      updatedAt: true,
+    },
+  });
+  for (const plan of plans) {
+    const variant = readVariant(plan.variant);
+    const mappings = readMappings(plan.supplierMappings);
+    if (!variant || !mappings.length || !plan.supplierMappings) continue;
+    const signature = variantKey(variant, plan.durationDays);
+    const additions = relistedMappings(mappings, previous, current, old, fresh).filter(
+      (mapping) => {
+        const offer = fresh.byId.get(mapping.externalId)!;
+        return (
+          mapping.variantKey === signature &&
+          warrantyMatches(offer, variant) &&
+          deliveryMatches(offer, variant)
+        );
+      },
+    );
+    const nextMappings = [...mappings, ...additions.slice(0, 20 - mappings.length)].map(
+      (mapping) => {
+        if (
+          mapping.supplier !== current.supplier ||
+          mapping.relistKey ||
+          mapping.automaticVerified ||
+          mapping.variantKey !== signature
+        )
+          return mapping;
+        const relistKey = knownRelistKey(mapping, fresh) ?? knownRelistKey(mapping, old);
+        return relistKey ? { ...mapping, relistKey } : mapping;
+      },
+    );
+    if (nextMappings.length === mappings.length && mappings.every((m, i) => m === nextMappings[i]))
+      continue;
+    const updated = await tx.productPlan.updateMany({
+      where: {
+        id: plan.id,
+        source: "SUPPLIER",
+        isActive: true,
+        product: { isActive: true },
+        updatedAt: plan.updatedAt,
+        supplierMappings: { equals: plan.supplierMappings },
+      },
+      data: { supplierMappings: nextMappings },
+    });
+    if (!updated.count)
+      throw new AppError(409, "SYNC_BUSY", "A supplier plan changed during catalog refresh");
+  }
 }
 
 export function syncCatalog(id: SupplierId): Promise<Catalog> {
@@ -95,16 +260,51 @@ export function syncCatalog(id: SupplierId): Promise<Catalog> {
   return sync;
 }
 export async function supplierOverview() {
-  const all = await catalogs();
+  const [all, plans, pricing, fx] = await Promise.all([
+    catalogs(),
+    prisma.productPlan.findMany({
+      where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+      select: { supplierMappings: true },
+    }),
+    getPricing(),
+    fxStatus(),
+  ]);
+  const mappings = plans.flatMap((plan) => readMappings(plan.supplierMappings));
+  const now = Date.now();
   return {
-    suppliers: supplierIds.map((id) => ({
-      id,
-      label: supplierEndpoints[id].label,
-      configured: !!process.env[supplierEndpoints[id].env]?.trim(),
-      catalog: all.get(id) ?? null,
-    })),
-    pricing: await getPricing(),
-    fx: await fxStatus(),
+    suppliers: supplierIds.map((id) => {
+      const catalog = all.get(id);
+      const age = catalog ? now - Date.parse(catalog.fetchedAt) : NaN;
+      const current = catalog && age >= 0 && age < 60000;
+      const offers = new Map(catalog?.offers.map((offer) => [offer.externalId, offer]));
+      const mapped = new Set<string>();
+      const changed = new Set<string>();
+      const missing = new Set<string>();
+      for (const mapping of mappings) {
+        if (mapping.supplier !== id) continue;
+        const offer = offers.get(mapping.externalId);
+        if (!offer) missing.add(mapping.externalId);
+        else if (offer.fingerprint !== mapping.fingerprint) changed.add(mapping.externalId);
+        else mapped.add(mapping.externalId);
+      }
+      return {
+        id,
+        label: supplierEndpoints[id].label,
+        configured: !!process.env[supplierEndpoints[id].env]?.trim(),
+        catalog: catalog ?? null,
+        stockAudit: current
+          ? {
+              missing: missing.size,
+              changed: [...changed].filter((externalId) => !mapped.has(externalId)).length,
+              stockedUnmapped: catalog.offers.filter(
+                (offer) => (offer.stock ?? 0) > 0 && !mapped.has(offer.externalId),
+              ).length,
+            }
+          : null,
+      };
+    }),
+    pricing,
+    fx,
   };
 }
 export async function getPricing(): Promise<Pricing | null> {
@@ -216,38 +416,93 @@ export type SourcePlan = {
   supplierMappings: unknown;
   durationDays: number | null;
 };
-function eligibleOffers(
-  plan: SourcePlan,
-  all: Map<SupplierId, Catalog>,
-  now: number,
-): Array<{ offer: Offer; expiresAt: number }> {
+export function supplierStockState(plan: SourcePlan, all: Map<SupplierId, Catalog>, now: number) {
+  const offers: Array<{ offer: Offer; expiresAt: number }> = [];
+  let stockUnconfirmed = false;
   const variant = readVariant(plan.variant);
-  if (plan.source !== "SUPPLIER" || !variant) return [];
+  if (plan.source !== "SUPPLIER" || !variant) return { offers, stockUnconfirmed };
   const signature = variantKey(variant, plan.durationDays);
-  return readMappings(plan.supplierMappings).flatMap((mapping) => {
-    if (mapping.variantKey !== signature) return [];
+  for (const mapping of readMappings(plan.supplierMappings)) {
+    if (mapping.variantKey !== signature) continue;
     const c = all.get(mapping.supplier);
-    if (!c) return [];
-    const fetchedAt = Date.parse(c.fetchedAt);
-    if (fetchedAt > now) return [];
-    const offer = c.offers.find(
-      (o) => o.externalId === mapping.externalId && o.fingerprint === mapping.fingerprint,
-    );
+    const fetchedAt = c ? Date.parse(c.fetchedAt) : NaN;
+    const expiresAt = fetchedAt + 60000;
+    if (!c || !Number.isFinite(fetchedAt) || fetchedAt > now || expiresAt <= now) {
+      stockUnconfirmed = true;
+      continue;
+    }
+    const offer = offerMapFor(c).get(mapping.externalId);
+    if (!offer) continue;
+    if (offer.fingerprint !== mapping.fingerprint) {
+      stockUnconfirmed ||= (offer.stock ?? 0) > 0 || offer.onRequest;
+      continue;
+    }
     if (
-      !offer ||
       !warrantyMatches(offer, variant) ||
       !deliveryMatches(offer, variant, mapping.automaticVerified) ||
       offer.flags.some((f) => ["SENSITIVE_MANUAL_FLOW", "DIFFERENT_PRODUCT_REVIEW"].includes(f)) ||
       (!((offer.stock ?? 0) > 0) &&
         !(offer.stock === null && offer.onRequest && variant.delivery === "MANUAL"))
     )
-      return [];
-    return [{ offer, expiresAt: fetchedAt + 60000 }];
-  });
+      continue;
+    offers.push({ offer, expiresAt });
+  }
+  return { offers, stockUnconfirmed: !offers.length && stockUnconfirmed };
 }
 
 export function matchingOffers(plan: SourcePlan, all: Map<SupplierId, Catalog>, now = Date.now()) {
-  return eligibleOffers(plan, all, now).filter(({ expiresAt }) => expiresAt > now);
+  return supplierStockState(plan, all, now).offers;
+}
+
+export type SupplierCapabilityLike = {
+  capabilities: {
+    priceCeiling: boolean;
+    walletExposure?: boolean;
+    idempotency: boolean;
+    lookup: boolean;
+    emailInvite?: boolean;
+  };
+};
+
+export function supplierCapabilitySupported(adapter: SupplierCapabilityLike | undefined) {
+  return (
+    !!adapter &&
+    (adapter.capabilities.priceCeiling === true || adapter.capabilities.walletExposure === true) &&
+    adapter.capabilities.idempotency === true &&
+    adapter.capabilities.lookup === true
+  );
+}
+
+export function offerMatchesCheckoutVariant(
+  variant: Variant,
+  offer: Offer,
+  adapter: SupplierCapabilityLike | undefined,
+) {
+  if (!supplierCapabilitySupported(adapter) || blocksAutomaticPurchase(offer)) return false;
+  if ((offer.stock ?? 0) < 1 || offer.onRequest) return false;
+  if (variant.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment))
+    return true;
+  return (
+    variant.fulfillment === "INVITE" &&
+    offer.requiresCustomerEmail === true &&
+    adapter!.capabilities.emailInvite === true
+  );
+}
+
+export function evaluateSupplierPlanEligibility(
+  plan: SourcePlan,
+  all: Map<SupplierId, Catalog>,
+  registry: ReadonlyMap<SupplierId, SupplierCapabilityLike>,
+  now = Date.now(),
+) {
+  const variant = readVariant(plan.variant);
+  if (plan.source !== "SUPPLIER" || plan.supplierInquiryOnly || !variant)
+    return { eligible: false, emailRequired: false };
+  const matches = matchingOffers(plan, all, now).filter(({ offer }) =>
+    offerMatchesCheckoutVariant(variant, offer, registry.get(offer.supplier)),
+  );
+  if (!matches.length) return { eligible: false, emailRequired: false };
+  return { eligible: true, emailRequired: variant.fulfillment === "INVITE" };
 }
 
 export type IndicativePrice = { amount: number; currency: "IRR"; expiresAt: string };
@@ -268,6 +523,21 @@ function priceOffer(
   };
 }
 
+const staticCapabilities: ReadonlyMap<SupplierId, SupplierCapabilityLike> = new Map([
+  [
+    "canboso",
+    { capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true, emailInvite: true } },
+  ],
+  [
+    "canboso2",
+    { capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true, emailInvite: true } },
+  ],
+  [
+    "ventebot",
+    { capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true } },
+  ],
+]);
+
 export async function sourceStates(plans: SourcePlan[], includeIndicativePrice = false) {
   const result = new Map<
     string,
@@ -277,15 +547,27 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
       quoteRequired: boolean;
       indicativePrice: IndicativePrice | null;
       stockUnconfirmed: boolean;
+      checkoutEligible: boolean;
+      emailRequired: boolean;
     }
   >();
   if (!plans.some((p) => p.source === "SUPPLIER")) return result;
   const all = await catalogs();
+  const registry =
+    process.env.OOSTA_SUPPLIER_WALLET_PURCHASES === "true"
+      ? liveSupplierRegistry()
+      : staticCapabilities;
   const now = new Date();
   const stockedOffers = new Map<string, ReturnType<typeof matchingOffers>>();
   for (const p of plans.filter((p) => p.source === "SUPPLIER")) {
-    const eligible = eligibleOffers(p, all, now.getTime());
-    const offers = eligible.filter(({ expiresAt }) => expiresAt > now.getTime());
+    const { offers, stockUnconfirmed } = supplierStockState(p, all, now.getTime());
+    const variant = !p.supplierInquiryOnly && offers.length > 0 ? readVariant(p.variant) : null;
+    const eligible = Boolean(
+      variant &&
+        offers.some(({ offer }) =>
+          offerMatchesCheckoutVariant(variant, offer, registry.get(offer.supplier)),
+        ),
+    );
     if (includeIndicativePrice) {
       const stocked = offers.filter(({ offer }) => (offer.stock ?? 0) > 0);
       if (stocked.length) stockedOffers.set(p.id, stocked);
@@ -295,7 +577,9 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
       availableStock: Math.max(0, ...offers.map((x) => x.offer.stock ?? 0)),
       quoteRequired: true,
       indicativePrice: null,
-      stockUnconfirmed: offers.length === 0 && eligible.some(({ offer }) => (offer.stock ?? 0) > 0),
+      stockUnconfirmed,
+      checkoutEligible: eligible,
+      emailRequired: eligible && variant!.fulfillment === "INVITE",
     });
   }
   if (!stockedOffers.size) return result;
@@ -396,21 +680,33 @@ export async function quote(planId: string) {
 
 export function startCatalogRefresh(): () => void {
   const ids = supplierIds.filter((id) => !!process.env[supplierEndpoints[id].env]?.trim());
-  if (!ids.length) return () => {};
-  let running = false;
-  const refresh = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await Promise.allSettled(ids.map((id) => syncCatalog(id)));
-    } finally {
-      running = false;
-    }
-  };
-  void refresh();
-  const timer = setInterval(() => {
+  const stops = ids.map((id) => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failed = false;
+    const refresh = async () => {
+      const startedAt = Date.now();
+      try {
+        await syncCatalog(id);
+        if (failed) console.info(`[supplier-stock] ${id} refresh recovered`);
+        failed = false;
+      } catch {
+        if (!failed) console.warn(`[supplier-stock] ${id} refresh failed`);
+        failed = true;
+      }
+      if (!stopped) {
+        timer = setTimeout(
+          refresh,
+          failed ? 5000 : Math.max(1000, 30000 - (Date.now() - startedAt)),
+        );
+        timer.unref();
+      }
+    };
     void refresh();
-  }, 30000);
-  timer.unref();
-  return () => clearInterval(timer);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  });
+  return () => stops.forEach((stop) => stop());
 }

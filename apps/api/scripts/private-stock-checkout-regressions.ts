@@ -62,7 +62,7 @@ async function main() {
     wallet = 1.17;
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    assert.equal(url.origin, "https://web-production-1c7b1.up.railway.app");
+    assert.equal(url.origin, "https://batman.sarl");
     assert.equal(new Headers(init?.headers).get("X-Reseller-Key"), "SYNTHETIC-HELD-KEY");
     if (url.pathname.endsWith("/products"))
       return Response.json({

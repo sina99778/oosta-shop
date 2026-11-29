@@ -370,7 +370,10 @@ async function ticketsMessage(): Promise<string> {
   const { items, openCount } = await listTickets({ status: "OPEN", page: 1, pageSize: 10 });
   if (items.length === 0) return "🎫 تیکت بازی وجود ندارد. ✅";
   const lines = items.map(
-    (t) => `• #${t.id.slice(-8)} — ${t.subject}\n  از ${t.user.name} · ${t.messageCount} پیام`,
+    (t) =>
+      t.user
+        ? `• #${t.id.slice(-8)} — ${t.subject}\n  از ${t.user.name} · ${t.messageCount} پیام`
+        : `• #${t.id.slice(-8)} — تیکت مهمان · پاسخ از پنل سایت`,
   );
   const header =
     openCount > items.length

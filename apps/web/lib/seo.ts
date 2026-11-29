@@ -38,7 +38,7 @@ export async function fetchJson<T>(
       ...(revalidateSeconds > 0
         ? { next: { revalidate: revalidateSeconds } }
         : { cache: "no-store" as const }),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(10000),
     });
     if (res.status === 404) return null;
     if (!res.ok) {

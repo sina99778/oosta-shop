@@ -231,6 +231,30 @@ assert(
   ).includes('href="https://t.me/oostaAiSupport"'),
 );
 assert(html.includes('value="fixture-manual"'), "Preserve the original plan ID");
+const supportOnlyPlan = {
+  ...viewedProduct.plans[0],
+  source: "SUPPLIER",
+  supplierInquiryOnly: true,
+  availability: "OUT_OF_STOCK",
+  availableStock: 0,
+  inStock: false,
+  quoteRequired: true,
+};
+const supportOnlyHtml = renderToStaticMarkup(
+  React.createElement(ProductDetailView, {
+    locale: "fa",
+    product: { ...viewedProduct, plans: [supportOnlyPlan] },
+    requestedPlanId: supportOnlyPlan.id,
+    payment: paymentOptions,
+    supportHref: "https://t.me/oostaAiSupport",
+    dict,
+  }),
+);
+assert.match(
+  supportOnlyHtml,
+  /href="https:\/\/t\.me\/oostaAiSupport"[^>]*>هماهنگی سفارش در تلگرام<\/a>/,
+);
+assert(!supportOnlyHtml.includes("افزودن به سبد خرید"));
 assert(html.includes("شمارهٔ سفارش و شرح مشکل را در تیکت بنویسید"));
 const termsHtml = renderToStaticMarkup(
   React.createElement(ProductDetailView, {
@@ -371,10 +395,10 @@ assert.equal(
   planDisplayLabel("Canva Pro Business Slot Invite for 99 Slots for 1 Month - full warranty", true),
   "Canva Pro Business ۹۹ جای دعوت ۱ ماهه",
 );
-assert(html.includes("موجود نزد تأمین‌کننده"));
+assert(html.includes(">موجود<"));
 assert(html.includes("افزودن به سبد خرید"));
 assert(!html.includes("استعلام قیمت"));
-assert(html.includes("۲ عدد نزد تأمین‌کننده"), "Render the count for a fresh matching supplier");
+assert(html.includes("فقط ۲ عدد باقی مانده"), "Render low-stock urgency for matching supplier <= 5");
 assert(!html.includes("۷۷۷٬۷۷۷"), "Stored placeholder price must never appear for supplier offers");
 function renderReturn(requestedPlanId, product = p) {
   return renderToStaticMarkup(
@@ -508,10 +532,10 @@ assert.match(
 );
 assert.deepEqual(
   [...complete.matchAll(/type="radio"[^>]*value="([^"]+)"/g)].map((m) => m[1]),
-  ["stock-100", "stock-70", "stock-50", "fixture-manual", "fixture-auto", "unavailable"],
+  ["stock-100", "stock-70", "stock-50", "fixture-manual", "fixture-auto"],
 );
-assert.match(complete, /Estimated price/);
-assert.match(complete, /2,600,000 IRR/);
+assert.doesNotMatch(complete, /Estimated price/);
+assert.match(complete, /2,600,000(?:<\/bdi>)? IRR/);
 const identicalPlans = [
   {
     ...selectorPlans[0],
@@ -533,7 +557,8 @@ assert.deepEqual(
   ["cheap", "manual"],
 );
 assert.match(similarCards, /Manual delivery/);
-assert.match(similarList, /value="expensive"/);
+assert.doesNotMatch(similarList, /value="expensive"/);
+assert.match(similarList, /value="cheap"/);
 assert.match(quick, /(?:Individual|Team|Shared)/);
 assert.match(quick, /(?:No warranty|days warranty)/);
 assert.doesNotMatch(complete, /text-3xl/);
@@ -547,19 +572,19 @@ const staleSelector = renderSelector([
 ]);
 hydrated = false;
 assert.match(staleSelector, /Price on request/);
-assert.doesNotMatch(staleSelector, /2,600,000 IRR/);
+assert.doesNotMatch(staleSelector, /2,600,000(?:<\/bdi>)? IRR/);
 assert.doesNotMatch(renderSelector([selectorPlans[0]]), /Quick plan selection/);
 assert.doesNotMatch(
   renderSelector([selectorPlans.at(-1), { ...selectorPlans.at(-1), id: "none" }]),
   /Quick plan selection/,
 );
-assert.match(guestEstimate, /Estimated price/);
-assert.match(guestEstimate, /2,600,000 IRR/);
+assert.doesNotMatch(guestEstimate, /Estimated price/);
+assert.match(guestEstimate, /2,600,000(?:<\/bdi>)? IRR/);
 assert.doesNotMatch(
   renderReturn(p.plans[1].id, supplierEstimateProduct).split(
     'aria-label="Quick plan selection"',
   )[0],
-  /2,600,000 IRR/,
+  /2,600,000(?:<\/bdi>)? IRR/,
 );
 hydrated = true;
 const expiredEstimate = renderReturn(p.plans[0].id, {
@@ -573,7 +598,7 @@ const expiredEstimate = renderReturn(p.plans[0].id, {
 });
 hydrated = false;
 assert.match(expiredEstimate, /Price on request/);
-assert.doesNotMatch(expiredEstimate, /2,600,000 IRR/);
+assert.doesNotMatch(expiredEstimate, /2,600,000(?:<\/bdi>)? IRR/);
 const requestOnly = renderReturn(p.plans[1].id, {
   ...p,
   plans: [{ ...p.plans[1], availableStock: 0, availability: "ON_REQUEST" }],
@@ -601,7 +626,7 @@ const home = renderToStaticMarkup(
   }),
 );
 assert(home.includes("قیمت با استعلام"));
-assert(home.includes("موجود نزد تأمین‌کننده"));
+assert(home.includes(">موجود<"));
 assert(home.includes("انتخاب پلن"), "Purchasable cards invite choosing a plan");
 assert.match(home, /href="\/fa\/products\?category=fixture"/);
 assert.doesNotMatch(home, /<select[^>]+name="sort"/);
@@ -616,8 +641,8 @@ const homeEstimate = renderToStaticMarkup(
     unavailable: false,
   }),
 );
-assert.match(homeEstimate, /قیمت تقریبی از/);
-assert.match(homeEstimate, /<bdi>۲۶۰٬۰۰۰ تومان<\/bdi>/);
+assert.match(homeEstimate, /<small[^>]*>از<\/small>/);
+assert(homeEstimate.includes('<bdi dir="ltr">۲۶۰٬۰۰۰</bdi> تومان'));
 assert.match(homeEstimate, /href="\/fa\/products\/fixture"/);
 const staleHome = renderToStaticMarkup(
   React.createElement(HomeCatalog, {
@@ -662,7 +687,7 @@ viewedProduct = {
 };
 const closed = renderProduct();
 assert(closed.includes("موجودی فروشگاه"));
-assert(closed.includes("تأمین با استعلام"));
+assert(closed.includes("خرید با استعلام"));
 assert(closed.includes("ناموجود"));
 assert(closed.includes("خرید این پلن فعلاً فعال نیست"));
 const cartButton = "افزودن به سبد خرید";
@@ -787,7 +812,10 @@ async function checkCartActions() {
       assert.equal(cartChanges, priorCartChanges);
       api.post = async () => ({ id: "synthetic-cart-item" });
       await actionIn(view(), "addToCart")();
-      assert.equal(navigations.at(-1), "/en/cart");
+      assert.equal(navigations.length, priorNavigationCount);
+      const afterAdd = renderToStaticMarkup(view());
+      assert.match(afterAdd, /Added to your cart/);
+      assert.match(afterAdd, /href="\/en\/cart"/);
     }
     assert.equal(cartChanges, 3);
     for (const availability of ["OUT_OF_STOCK", "ON_REQUEST"]) {
@@ -895,7 +923,9 @@ async function checkHomepage() {
     "Show the selected plan summary above the plan picker",
   );
   assert(detailSource.indexOf("onClick={addToCart}") > 0);
-  assert(detailSource.indexOf("onClick={addToCart}") < detailSource.indexOf("className={layout.choose}"));
+  assert(
+    detailSource.indexOf("onClick={addToCart}") < detailSource.indexOf("className={layout.choose}"),
+  );
   assert(
     !detailSource.includes("href={`/${locale}/support`}"),
     "Pre-purchase help must not need login",

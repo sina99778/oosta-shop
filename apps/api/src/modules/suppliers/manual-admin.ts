@@ -7,6 +7,7 @@ import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
 import { readManualSupplier } from "./manual-payment";
 import { queueOrderEmail } from "../../lib/mailer";
+import { syncOrderStatusAfterItemResolution } from "./fulfillment";
 import { manualUsesLiveWallet } from "./wallet-budget";
 
 export const supplierAmount = z
@@ -32,6 +33,13 @@ export async function manualSupplierJobs(orderId?: string, id?: string) {
       state: true,
       currency: true,
       maximumCost: true,
+      orderItem: {
+        select: {
+          lineTotal: true,
+          product: { select: { name: true } },
+          plan: { select: { label: true } },
+        },
+      },
       order: {
         select: {
           totalAmount: true,
@@ -47,11 +55,11 @@ export async function manualSupplierJobs(orderId?: string, id?: string) {
   const budgets = await prisma.supplierWalletBudget.findMany({
     select: { supplier: true, remainingAmount: true },
   });
-  return rows.map(({ order, ...job }) => ({
+  return rows.map(({ order, orderItem, ...job }) => ({
     ...job,
-    amount: order.totalAmount.toString(),
-    product: order.items[0]?.product.name,
-    plan: order.items[0]?.plan.label,
+    amount: (orderItem?.lineTotal ?? order.totalAmount).toString(),
+    product: orderItem?.product.name ?? order.items[0]?.product.name,
+    plan: orderItem?.plan.label ?? order.items[0]?.plan.label,
     usesLiveWallet: manualUsesLiveWallet(job.supplier),
     remaining:
       budgets.find((budget) => budget.supplier === job.supplier)?.remainingAmount.toString() ?? "0",
@@ -131,15 +139,22 @@ export async function refundManualSupplier(id: string, adminId: string, tracking
     await lockOrder(tx, pointer.orderId);
     const job = await tx.supplierFulfillment.findUniqueOrThrow({
       where: { id },
-      include: { order: true },
+      include: {
+        orderItem: true,
+        order: { include: { items: true } },
+      },
     });
+    const item =
+      job.orderItem ?? (job.order.items.length === 1 ? job.order.items[0] : undefined);
     if (
       !readManualSupplier(job.order.paymentMetadata) ||
       job.order.paymentStatus !== "PAID_PENDING_FULFILLMENT" ||
       !["AWAITING_FUNDS", "NO_CHARGE"].includes(job.state) ||
       job.walletExposure ||
       job.chargedCost ||
-      job.supplierOrderId
+      job.supplierOrderId ||
+      !item ||
+      item.refundedAmount.gt(0)
     )
       throw new AppError(
         409,
@@ -149,12 +164,29 @@ export async function refundManualSupplier(id: string, adminId: string, tracking
     await tx.siteSetting.create({
       data: {
         key: "supplierAudit." + randomUUID(),
-        value: JSON.stringify({ action: "refund", id, adminId, tracking }),
+        value: JSON.stringify({
+          action: "refund",
+          id,
+          orderId: job.orderId,
+          orderItemId: item.id,
+          amount: item.lineTotal.toString(),
+          adminId,
+          tracking,
+        }),
       },
     });
-    await tx.order.update({ where: { id: job.orderId }, data: { paymentStatus: "REFUNDED" } });
+    await tx.orderItem.update({
+      where: { id: item.id },
+      data: { refundedAmount: item.lineTotal, refundedAt: new Date() },
+    });
     await tx.supplierFulfillment.update({ where: { id }, data: { state: "REFUNDED" } });
-    await queueOrderEmail(tx, job.orderId, "ORDER_REFUNDED");
+    await syncOrderStatusAfterItemResolution(tx, job.orderId);
+    await queueOrderEmail(
+      tx,
+      job.orderId,
+      "ORDER_REFUNDED",
+      job.order.items.length > 1 ? id : job.orderId,
+    );
     return { state: "REFUNDED" };
   });
 }

@@ -102,7 +102,8 @@ async function main() {
   }
   assert.equal(listProductsQuery.parse({}).sort, "recommended");
   const recommended = await items();
-  assert.equal(recommended[0].id, known.id);
+  assert.equal(recommended[0].id, obscure.id);
+  assert.equal(recommended[1].id, known.id);
   assert.equal((await items("recommended", 2, 1))[0].id, recommended[1].id);
   assert.equal((await items("recommended", 5, 1)).length, 0);
   const setOrder = (token: string) =>
@@ -118,9 +119,9 @@ async function main() {
   });
   const pin = await setOrder(signAccessToken({ sub: admin.id, role: "ADMIN" }));
   assert.equal(pin.statusCode, 200, pin.body);
-  for (const sort of ["recommended", "newest"]) {
-    assert.equal((await items(sort, 1, 1))[0].id, obscure.id);
-  }
+  await prisma.product.update({ where: { id: obscure.id }, data: { createdAt: new Date(0) } });
+  assert.equal((await items("recommended", 1, 1))[0].id, obscure.id);
+  assert.equal((await items("newest")).at(-1)?.id, obscure.id);
   const available = await items("available");
   assert.equal(available[0].id, obscure.id);
   assert.equal(available[0].availability, "LOCAL_STOCK");
@@ -149,7 +150,13 @@ async function main() {
     },
   });
   const alternate = await prisma.productPlan.create({
-    data: { productId: known.id, label: "Other", price: 192, currency: "IRR" },
+    data: {
+      productId: known.id,
+      label: "Other",
+      price: 192,
+      currency: "IRR",
+      variant: { delivery: "MANUAL" },
+    },
   });
   await prisma.inventoryItem.createMany({
     data: [selected, alternate].map((p) => ({
@@ -166,6 +173,21 @@ async function main() {
   assert.equal((await items("price_desc", 1, 1))[0].id, known.id);
   const detail = await inject(app, { method: "GET", url: "/products/" + known.slug });
   assert.equal(detail.statusCode, 200);
+  const filtered = await inject(app, {
+    method: "GET",
+    url:
+      "/products?" +
+      new URLSearchParams({
+        category: category.slug,
+        delivery: "MANUAL",
+        inStock: "true",
+        sort: "price_asc",
+      }),
+  });
+  assert.equal(filtered.statusCode, 200, filtered.body);
+  assert.equal(filtered.json().items[0]?.pricePlanId, alternate.id);
+  assert.equal(filtered.json().items[0]?.priceFrom, 192);
+  assert.equal(filtered.json().items[0]?.availableStock, 1);
   for (const summary of [detail.json().product, (await items("price_asc", 2, 1))[0]]) {
     assert.equal(summary.pricePlanId, selected.id);
     assert.equal(summary.priceDurationDays, 30);
@@ -199,6 +221,17 @@ async function main() {
   }
   const invalid = await inject(app, { method: "GET", url: "/products?sort=invalid" });
   assert.equal(invalid.statusCode, 400);
+  const badDuration = await inject(app, { method: "GET", url: "/products?duration=7" });
+  assert.equal(badDuration.statusCode, 400);
+  const byDurationAndPrice = await inject(app, {
+    method: "GET",
+    url: "/products?" + new URLSearchParams({ category: category.slug, duration: "30", maxPrice: "190" }),
+  });
+  assert.equal(byDurationAndPrice.statusCode, 200, byDurationAndPrice.body);
+  assert.deepEqual(
+    byDurationAndPrice.json().items.map((item: { id: string }) => item.id),
+    [known.id],
+  );
   const chatgpt = await prisma.product.create({
     data: {
       slug: "chatgpt",

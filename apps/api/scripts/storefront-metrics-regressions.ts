@@ -29,6 +29,14 @@ async function main() {
   assert.deepEqual(report.stepsWeek, [{ step: "plan_selected", count: 2 }]);
   assert.equal(report.week.views, 0);
   const remoteAddress = "198.18.0.10";
+  for (const path of [
+    "/fa/dashboard/orders/synthetic-order",
+    "/fa/cart/review/synthetic-invoice",
+    "/en/support/synthetic-ticket",
+    "/fa/reset-password",
+  ]) {
+    assert.equal((await submit({ path })).statusCode, 204);
+  }
   for (const forwardedAddress of ["198.18.0.11", "198.18.0.12"]) {
     const visit = await inject(app, {
       method: "POST",
@@ -79,6 +87,23 @@ async function main() {
   const admin = await prisma.user.create({
     data: { name: "Dashboard admin", role: "ADMIN", passwordHash: "unused" },
   });
+  const readVisits = (token?: string) =>
+    inject(app, {
+      method: "GET",
+      url: "/admin/visits",
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    });
+  assert.equal((await readVisits()).statusCode, 401);
+  assert.equal(
+    (await readVisits(signAccessToken({ sub: buyer.id, role: "ADMIN" }))).statusCode,
+    403,
+  );
+  const traffic = await readVisits(signAccessToken({ sub: admin.id, role: "ADMIN" }));
+  assert.equal(traffic.statusCode, 200, traffic.body);
+  assert.match(String(traffic.headers["cache-control"]), /no-store/);
+  assert.deepEqual(traffic.json().stats.week, { views: 2, visitors: 1 });
+  assert.deepEqual(traffic.json().stats.countriesMonth, []);
+  assert.equal(traffic.body.includes("visitorHash"), false);
   const response = await readStats(admin.id, "ADMIN");
   assert.equal(response.statusCode, 200, response.body);
   assert.match(String(response.headers["cache-control"]), /no-store/);

@@ -89,6 +89,61 @@ export async function listMyTickets(userId: string) {
   }));
 }
 
+export async function createGuestTicket(input: {
+  email: string;
+  subject: string;
+  body: string;
+  requestId?: string;
+}) {
+  try {
+    const ticket = await prisma.ticket.create({
+      data: {
+        guestEmail: input.email,
+        guestRequestId: input.requestId,
+        subject: input.subject,
+        messages: { create: { body: input.body, isStaff: false } },
+      },
+      select: { id: true, status: true },
+    });
+    void notifyAdmin(`🆕 تیکت مهمان #${shortId(ticket.id)}`);
+    return { created: true, ticket };
+  } catch (error) {
+    if (
+      !input.requestId ||
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      error.code !== "P2002"
+    )
+      throw error;
+    const ticket = await prisma.ticket.findUnique({
+      where: { guestRequestId: input.requestId },
+      select: {
+        id: true,
+        status: true,
+        guestEmail: true,
+        subject: true,
+        messages: {
+          where: { isStaff: false },
+          orderBy: { createdAt: "asc" },
+          take: 1,
+          select: { body: true },
+        },
+      },
+    });
+    if (!ticket) throw error;
+    if (
+      ticket.guestEmail !== input.email ||
+      ticket.subject !== input.subject ||
+      ticket.messages[0]?.body !== input.body
+    )
+      throw new AppError(
+        409,
+        "TICKET_REQUEST_CONFLICT",
+        "This request identifier already belongs to another submission",
+      );
+    return { created: false, ticket: { id: ticket.id, status: ticket.status } };
+  }
+}
+
 export async function getMyTicket(userId: string, id: string) {
   const ticket = await prisma.ticket.findFirst({
     where: { id, userId },
@@ -189,6 +244,7 @@ export async function getAttachment(
   ticketId: string,
   messageId: string,
 ) {
+  if (!who.admin && !who.userId) throw new AppError(404, "NOT_FOUND", "Attachment not found");
   const message = await prisma.ticketMessage.findFirst({
     where: {
       id: messageId,

@@ -94,13 +94,13 @@ async function observe(
     const supplierCheckout =
       snapshot?.supplierCheckout &&
       !snapshot.qaCampaign &&
-      !snapshot.stockHeld &&
+      (!snapshot.stockHeld || snapshot.combinedCart) &&
       !!(await tx.order.findFirst({
         where: {
           id: order.id,
           user: { role: "USER" },
-          supplierCheckoutQuote: { isNot: null },
-          supplierFulfillment: { state: "AWAITING_PAYMENT" },
+          supplierCheckoutQuotes: { some: {} },
+          supplierFulfillments: { some: { state: "AWAITING_PAYMENT" } },
         },
         select: { id: true },
       }));

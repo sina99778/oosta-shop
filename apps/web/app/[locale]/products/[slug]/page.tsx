@@ -137,7 +137,7 @@ export default async function ProductDetailPage({
         label: post.title,
       })),
   ];
-  const prices = localPlans.flatMap((plan) => {
+  const localPrices = localPlans.flatMap((plan) => {
     if (!canBuyPlan(plan, payment)) return [];
     const price =
       plan.currency === "IRT"
@@ -145,15 +145,43 @@ export default async function ProductDetailPage({
         : plan.currency === "IRR"
           ? plan.effectivePrice
           : null;
-    return price !== null && Number.isFinite(price) && price > 0 ? [{ price }] : [];
+    return price !== null && Number.isFinite(price) && price > 0 ? [price] : [];
   });
-  const offer = prices.reduce<(typeof prices)[number] | undefined>(
-    (cheapest, item) => (!cheapest || item.price < cheapest.price ? item : cheapest),
-    undefined,
-  );
+  const supplierPrices = p.plans.flatMap((plan) => {
+    if (
+      availabilityOf(plan) !== "SUPPLIER_STOCK" ||
+      plan.supplierInquiryOnly ||
+      plan.supplierCheckoutEligible !== true ||
+      plan.indicativePrice?.currency !== "IRR"
+    )
+      return [];
+    const amount = plan.indicativePrice.amount;
+    return Number.isFinite(amount) && amount > 0 ? [amount] : [];
+  });
+  const sortedPrices = [...localPrices, ...supplierPrices].sort((a, b) => a - b);
   const url = productUrl(CONTENT_LOCALE, p.slug);
+  const offers =
+    sortedPrices.length === 1
+      ? {
+          "@type": "Offer",
+          url,
+          price: sortedPrices[0],
+          priceCurrency: "IRR",
+          availability: "https://schema.org/InStock",
+        }
+      : sortedPrices.length > 1
+        ? {
+            "@type": "AggregateOffer",
+            url,
+            lowPrice: sortedPrices[0],
+            highPrice: sortedPrices[sortedPrices.length - 1],
+            offerCount: sortedPrices.length,
+            priceCurrency: "IRR",
+            availability: "https://schema.org/InStock",
+          }
+        : undefined;
   const jsonLd =
-    offer || p.rating.count > 0
+    offers || p.rating.count > 0
       ? {
           "@type": "Product",
           "@id": `${url}#product`,
@@ -163,15 +191,7 @@ export default async function ProductDetailPage({
           description: p.shortDescription || metadataExcerpt(p.description, 200),
           image: imageFor(p) ? [imageFor(p)] : undefined,
           category: p.category.name,
-          offers: offer
-            ? {
-                "@type": "Offer",
-                url,
-                price: offer.price,
-                priceCurrency: "IRR",
-                availability: "https://schema.org/InStock",
-              }
-            : undefined,
+          offers,
           aggregateRating:
             p.rating.count > 0
               ? {

@@ -14,7 +14,7 @@ import { AppError } from "../src/utils/httpError";
 import { signAccessToken } from "../src/lib/jwt";
 import { getPaymentProviderForOrder } from "../src/modules/payments/provider";
 
-const app = createApp();
+const app = createApp({ guestCaptchaAnswer: () => "271846" });
 // Per-actor IP, reassigned at the start of each test group so their auth rate-limit
 // buckets stay independent (the limiter keys on client IP).
 let ip = "127.0.0.1";
@@ -1845,6 +1845,90 @@ async function testTickets(): Promise<void> {
   const adminList = body(await get("/admin/tickets?status=OPEN", adminToken)) as {
     items?: Array<Record<string, unknown>>;
   };
+  const guestForm = { email: "guest@example.com", subject: "Guest question", body: "Help" };
+  const guestCaptcha = await get("/tickets/guest/captcha");
+  record(
+    "guest CAPTCHA is public and private/no-store",
+    guestCaptcha.statusCode === 200 &&
+      String(guestCaptcha.headers["cache-control"]).includes("no-store"),
+    "",
+  );
+  const challengeId = body(guestCaptcha).id;
+  record(
+    "guest cannot submit without CAPTCHA",
+    (await post("/tickets/guest", guestForm)).statusCode === 400,
+    "",
+  );
+  const wrong = await post("/tickets/guest", { ...guestForm, challengeId, answer: "999999" });
+  record(
+    "wrong guest CAPTCHA denied",
+    wrong.statusCode === 400 && obj(body(wrong).error).code === "CAPTCHA_INVALID",
+    "",
+  );
+  record(
+    "wrong attempt consumes CAPTCHA",
+    (await post("/tickets/guest", { ...guestForm, challengeId, answer: "271846" })).statusCode ===
+      400,
+    "",
+  );
+  const freshId = body(await get("/tickets/guest/captcha")).id;
+  const guestInput = {
+    ...guestForm,
+    challengeId: freshId,
+    answer: "271846",
+    requestId: "e53d1f98-47a7-4e57-ad0d-71c081b18faa",
+  };
+  record(
+    "guest cannot attach a private order",
+    (await post("/tickets/guest", { ...guestInput, orderId: ticketId })).statusCode === 400,
+    "",
+  );
+  const attempts = await Promise.all([
+    post("/tickets/guest", guestInput),
+    post("/tickets/guest", guestInput),
+  ]);
+  const guest = attempts.find((response) => response.statusCode === 201);
+  record(
+    "guest CAPTCHA creates exactly one ticket",
+    !!guest && attempts.some((response) => response.statusCode === 400),
+    "",
+  );
+  if (guest) {
+    const guestId = body(guest).id;
+    const retryId = body(await get("/tickets/guest/captcha")).id;
+    const retried = await post("/tickets/guest", { ...guestInput, challengeId: retryId });
+    record(
+      "guest retry after a lost response returns the existing ticket",
+      retried.statusCode === 200 && body(retried).id === guestId,
+      "",
+    );
+    const alteredId = body(await get("/tickets/guest/captcha")).id;
+    const altered = await post("/tickets/guest", {
+      ...guestInput,
+      challengeId: alteredId,
+      email: "different@example.com",
+    });
+    record(
+      "guest request key cannot be used for other data",
+      altered.statusCode === 409 && !("id" in body(altered)),
+      "",
+    );
+    record(
+      "guest ticket cannot be read publicly or claimed by another customer",
+      (await get(`/tickets/${guestId}`)).statusCode === 401 &&
+        (await get(`/tickets/${guestId}`, token)).statusCode === 404,
+      "",
+    );
+    const adminGuest = obj(body(await get(`/admin/tickets/${guestId}`, adminToken)).ticket);
+    record(
+      "guest appears with email only for staff",
+      adminGuest.guestEmail === guestForm.email &&
+        adminGuest.user === null &&
+        adminGuest.order === null,
+      "",
+    );
+    await prisma.ticket.delete({ where: { id: String(guestId) } });
+  }
   record(
     "admin tickets queue contains it",
     (adminList.items ?? []).some((tk) => tk.id === ticketId),

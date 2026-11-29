@@ -38,11 +38,56 @@ export function CheckoutSteps({ locale, current }: { locale: Locale; current: 1 
   );
 }
 
-export function LineTile({ name }: { name: string }) {
+export function LineTile({ name, imageUrl }: { name: string; imageUrl?: string | null }) {
+  if (imageUrl) {
+    return (
+      <span className={styles.tile} data-kind="image" aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={imageUrl} alt="" />
+      </span>
+    );
+  }
   return (
     <span className={styles.tile} aria-hidden="true">
       {monogram(name)}
     </span>
+  );
+}
+
+export function CartAddedNotice({
+  locale,
+  onContinue,
+}: {
+  locale: Locale;
+  onContinue: () => void;
+}) {
+  const fa = locale === "fa";
+  return (
+    <div
+      role="status"
+      className="mt-3 grid gap-2 rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm"
+    >
+      <p className="font-semibold text-foreground">
+        {fa ? "به سبد خرید اضافه شد." : "Added to your cart."}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Link
+          href={`/${locale}/cart`}
+          className="oosta-button inline-flex min-h-11 flex-1 items-center justify-center px-3"
+          data-button-variant="primary"
+        >
+          {fa ? "تکمیل خرید و مشاهدهٔ سبد" : "View cart & checkout"}
+        </Link>
+        <button
+          type="button"
+          className="oosta-button inline-flex min-h-11 items-center px-4"
+          data-button-variant="outline"
+          onClick={onContinue}
+        >
+          {fa ? "ادامهٔ گشتن در فروشگاه" : "Keep browsing"}
+        </button>
+      </div>
+    </div>
   );
 }
 

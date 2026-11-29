@@ -159,6 +159,31 @@ async function main() {
   const rated = (await graphs()).entities.find((entry) => entry["@type"] === "Product");
   assert.equal(rated.aggregateRating.reviewCount, 2);
   assert(!rated.offers);
+  product.plans[0].supplierCheckoutEligible = true;
+  const singleSupplierOffer = (await graphs()).entities.find(
+    (entry) => entry["@type"] === "Product",
+  );
+  assert.equal(singleSupplierOffer.offers["@type"], "Offer");
+  assert.equal(singleSupplierOffer.offers.price, 2600000);
+  assert.equal(singleSupplierOffer.offers.priceCurrency, "IRR");
+  product.plans.push({
+    ...product.plans[0],
+    id: "synthetic-supplier-plan-2",
+    indicativePrice: {
+      amount: 5200000,
+      currency: "IRR",
+      expiresAt: new Date(Date.now() + 30000).toISOString(),
+    },
+  });
+  const multiSupplierOffer = (await graphs()).entities.find(
+    (entry) => entry["@type"] === "Product",
+  );
+  assert.equal(multiSupplierOffer.offers["@type"], "AggregateOffer");
+  assert.equal(multiSupplierOffer.offers.lowPrice, 2600000);
+  assert.equal(multiSupplierOffer.offers.highPrice, 5200000);
+  assert.equal(multiSupplierOffer.offers.offerCount, 2);
+  product.plans.pop();
+  delete product.plans[0].supplierCheckoutEligible;
   product.name = "</script><script>unsafe()</script>";
   assert(!(await graphs()).html.includes("</script><script>unsafe()"));
   product.slug = "chatgpt";

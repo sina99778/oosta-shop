@@ -4,6 +4,7 @@ import type { PlanDetail } from "@/lib/types";
 import {
   availabilityLabel,
   availabilityOf,
+  dedupePlans,
   isStockedPlan,
   plansByAvailability,
 } from "@/lib/product-availability";
@@ -85,9 +86,10 @@ export function VariantSelector({
 }) {
   const fa = locale === "fa";
   const [filters, setFilters] = useState<Partial<Record<Facet, string>>>({});
-  const sorted = plansByAvailability(plans);
-  const quick = plans.length > 1 ? quickChoices(sorted) : [];
-  const hasVariants = plans.some((plan) => plan.variant);
+  const [showOutOfStock, setShowOutOfStock] = useState(false);
+  const deduped = dedupePlans(plansByAvailability(plans), value);
+  const quick = deduped.length > 1 ? quickChoices(deduped) : [];
+  const hasVariants = deduped.some((plan) => plan.variant);
   const names: Record<Facet, string> = {
     plan: fa ? "پلن" : "Plan",
     duration: fa ? "مدت اشتراک" : "Duration",
@@ -100,7 +102,15 @@ export function VariantSelector({
   };
   const matches = (p: PlanDetail, f = filters) =>
     Object.entries(f).every(([key, val]) => !val || values(p)[key as Facet] === val);
-  const shown = sorted.filter((p) => matches(p));
+  const shown = deduped.filter((p) => matches(p));
+  const availableTotal = deduped.filter((p) => availabilityOf(p) !== "OUT_OF_STOCK").length;
+  const availableShown = shown.filter((p) => availabilityOf(p) !== "OUT_OF_STOCK");
+  const outOfStockShown = shown.filter((p) => availabilityOf(p) === "OUT_OF_STOCK");
+  const outOfStockExpanded =
+    showOutOfStock ||
+    availableShown.length === 0 ||
+    outOfStockShown.some((p) => p.id === value);
+  const visibleShown = outOfStockExpanded ? shown : availableShown;
   function price(plan: PlanDetail) {
     const availability = availabilityOf(plan);
     if (plan.source === "SUPPLIER" || plan.quoteRequired) {
@@ -224,7 +234,9 @@ export function VariantSelector({
               )}
               <span aria-hidden="true">·</span>
               <bdi>
-                {plans.length.toLocaleString(fa ? "fa-IR" : "en-US")} {fa ? "گزینه" : "options"}
+                {availableTotal > 0
+                  ? `${availableTotal.toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "گزینهٔ موجود" : "in stock"}`
+                  : `${deduped.length.toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "گزینه" : "options"}`}
               </bdi>
             </span>
           </span>
@@ -233,7 +245,7 @@ export function VariantSelector({
           <div className="grid gap-3 sm:grid-cols-2">
             {hasVariants &&
               facets
-                .filter((f) => new Set(plans.map((p) => values(p)[f])).size > 1)
+                .filter((f) => new Set(deduped.map((p) => values(p)[f])).size > 1)
                 .map((f) => (
                   <label key={f} className="block text-sm">
                     <span className="mb-2 block text-muted">{names[f]}</span>
@@ -246,11 +258,11 @@ export function VariantSelector({
                       className="h-11 w-full rounded-xl border border-border bg-card px-3 text-foreground"
                     >
                       <option value="">{fa ? "همهٔ گزینه‌ها" : "All options"}</option>
-                      {[...new Set(plans.map((p) => values(p)[f]))].map((option) => (
+                      {[...new Set(deduped.map((p) => values(p)[f]))].map((option) => (
                         <option
                           key={option}
                           value={option}
-                          disabled={!plans.some((p) => matches(p, { ...filters, [f]: option }))}
+                          disabled={!deduped.some((p) => matches(p, { ...filters, [f]: option }))}
                         >
                           {label(f, option)}
                         </option>
@@ -275,7 +287,7 @@ export function VariantSelector({
             <legend className="mb-3 text-sm font-medium">
               {fa ? "ترکیب موردنظرت را انتخاب کن" : "Choose your configuration"}
             </legend>
-            {shown.map((p) => (
+            {visibleShown.map((p) => (
               <label
                 key={p.id}
                 className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${p.id === value ? "border-primary bg-primary/5" : "border-border"}`}
@@ -301,18 +313,36 @@ export function VariantSelector({
                     <span className="rounded border border-border px-2 py-0.5">
                       {availabilityLabel(p, locale)}
                     </span>
-                    {availabilityOf(p) === "SUPPLIER_STOCK" && p.availableStock > 0 && (
-                      <span className="text-muted">
-                        {p.availableStock.toLocaleString(fa ? "fa-IR" : "en-US")}{" "}
-                        {fa ? "عدد نزد تأمین‌کننده" : "at supplier"}
-                      </span>
-                    )}
+                    {availabilityOf(p) === "SUPPLIER_STOCK" &&
+                      p.availableStock > 0 &&
+                      p.availableStock <= 5 && (
+                        <span className="text-danger">
+                          {fa
+                            ? `فقط ${p.availableStock.toLocaleString("fa-IR")} عدد باقی مانده`
+                            : `Only ${p.availableStock} left`}
+                        </span>
+                      )}
                     {price(p)}
                   </span>
                 </span>
               </label>
             ))}
           </fieldset>
+          {availableShown.length > 0 && outOfStockShown.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowOutOfStock((open) => !open)}
+              className="min-h-11 text-sm font-medium text-primary underline underline-offset-4"
+            >
+              {outOfStockExpanded
+                ? fa
+                  ? "پنهان کردن گزینه‌های ناموجود"
+                  : "Hide out-of-stock options"
+                : fa
+                  ? `نمایش ${outOfStockShown.length.toLocaleString("fa-IR")} گزینهٔ ناموجود`
+                  : `Show ${outOfStockShown.length} out-of-stock options`}
+            </button>
+          )}
           {!shown.length && (
             <p role="status" className="text-sm text-muted">
               {fa

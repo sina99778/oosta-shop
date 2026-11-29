@@ -8,12 +8,14 @@ import { AppError } from "../../utils/httpError";
 import { getPublicCartPlans } from "../catalog/catalog.service";
 import { quote } from "../suppliers/suppliers.service";
 import type { SupplierCheckout } from "../suppliers/checkout";
+import { readVariant } from "../suppliers/variant";
 import { getPaymentConfig } from "./orders.service";
 import { recordStorefrontStep } from "../analytics/analytics.service";
 import { cartPlanPrice, createInternalCartOrder } from "./cart-checkout";
 import { assertRenewalCartPlan } from "./renewals";
 import {
   CART_LIFETIME,
+  allocateOrderAmounts,
   cartChanged,
   cartNotice,
   cartRevision,
@@ -24,6 +26,8 @@ import {
   lockCartLine,
   releaseCartLine,
   releaseExpiredCart,
+  resolveCartCurrency,
+  toIrr,
 } from "./cart-state";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
@@ -41,6 +45,7 @@ const code = z
   .regex(/^[A-Z0-9_-]{1,48}$/)
   .optional();
 const amount = z.string().regex(/^\d{1,10}(\.\d{1,2})?$/);
+const emailField = z.string().trim().toLowerCase().email().max(254);
 const extraIds = z
   .array(id)
   .max(9)
@@ -48,7 +53,9 @@ const extraIds = z
   .optional();
 const notFound = () => new AppError(404, "NOT_FOUND", "Cart item not found");
 const unavailable = () => new AppError(409, "OUT_OF_STOCK", "Product is no longer available");
-const planInclude = { product: { select: { name: true, slug: true, isActive: true } } } as const;
+const planInclude = {
+  product: { select: { id: true, name: true, slug: true, image: true, imageMimeType: true, isActive: true } },
+} as const;
 const cartInclude = {
   plan: { include: planInclude },
   _count: { select: { inventory: true } },
@@ -136,8 +143,15 @@ cartRouter.get("/", async (req, res) => {
         currency: line.currency,
         savedAmount: line.amount.toString(),
         supplier: line.plan.source === "SUPPLIER",
+        emailRequired:
+          line.plan.source === "SUPPLIER" &&
+          readVariant(line.plan.variant)?.fulfillment === "INVITE",
+        customerEmail: line.customerEmail ?? null,
+        productId: line.plan.product.id,
         product: line.plan.product.name,
         slug: line.plan.product.slug,
+        image: line.plan.product.image,
+        hasImage: Boolean(line.plan.product.imageMimeType),
         label: line.plan.label,
         ...(await preview(line, available)),
       })),
@@ -150,6 +164,7 @@ cartRouter.post(
     planId: id,
     renewalOrderItemId: id.optional(),
     expectedCustomerId: id.optional(),
+    customerEmail: emailField.optional(),
   }).strict() }),
   async (req, res) => {
     const userId = req.user!.id;
@@ -159,6 +174,7 @@ cartRouter.post(
     await releaseExpiredCart();
     const idOfPlan: string = req.body.planId;
     const renewalOrderItemId: string | undefined = req.body.renewalOrderItemId;
+    const requestedEmail: string | undefined = req.body.customerEmail;
     if (renewalOrderItemId)
       await assertRenewalCartPlan(prisma, userId, renewalOrderItemId, idOfPlan);
     const current = await prisma.productPlan.findUnique({
@@ -167,6 +183,22 @@ cartRouter.post(
     });
     if (!current || (expectedCustomerId && !current.isActive) ||
       !(await isCartPlanAvailable(prisma, userId, current))) throw unavailable();
+    const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
+    let inviteEmail: string | null = null;
+    if (current.source === "SUPPLIER") {
+      const eligibility = await checkout.checkPlanEligibility(current.id);
+      if (!eligibility.eligible)
+        throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
+      if (eligibility.emailRequired) {
+        if (!requestedEmail)
+          throw new AppError(
+            400,
+            "INVITE_EMAIL_REQUIRED",
+            "Customer email is required for this plan",
+          );
+        inviteEmail = requestedEmail;
+      }
+    }
     const signature = cartSignature(current);
     const estimate = current.source === "SUPPLIER" ? await quote(current.id) : null;
     const line = await prisma.$transaction(async (tx) => {
@@ -204,7 +236,14 @@ cartRouter.post(
           if (!order || !["PAID", "EXPIRED", "REFUNDED"].includes(order.paymentStatus))
             throw new AppError(409, "ORDER_IN_PROGRESS", "This item already has an open order");
         }
-        if (!locked.orderId && locked.expiresAt > new Date()) return locked;
+        if (!locked.orderId && locked.expiresAt > new Date()) {
+          if (inviteEmail && locked.customerEmail !== inviteEmail)
+            return tx.cartLine.update({
+              where: { id: locked.id },
+              data: { customerEmail: inviteEmail },
+            });
+          return locked;
+        }
         await releaseCartLine(tx, locked.id);
       }
       if ((await tx.cartLine.count({ where: { userId, orderId: null } })) >= CART_LIMIT)
@@ -222,6 +261,7 @@ cartRouter.post(
           userId,
           planId: idOfPlan,
           signature,
+          customerEmail: inviteEmail,
           expiresAt: new Date(Date.now() + CART_LIFETIME),
           currency: estimate?.currency ?? plan.currency,
           amount: estimate ? new Prisma.Decimal(estimate.amount) : cartPlanPrice(plan),
@@ -247,8 +287,8 @@ cartRouter.post(
     const extras: string[] = req.body.extraIds ?? [];
     if (extras.includes(line.id)) throw cartChanged();
     const lines = [line, ...(await Promise.all(extras.map((id) => readLine(line.userId, id))))];
+    if (lines.length > CART_LIMIT) throw cartChanged();
     const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
-    const supplier = line.plan.source === "SUPPLIER";
     const privateStock = lines.some((item) => !item.plan.isActive);
     const [availability, available] = await Promise.all([
       Promise.all(lines.map((item) => isCartPlanAvailable(prisma, line.userId, item.plan))),
@@ -260,22 +300,54 @@ cartRouter.post(
       lines.some(
         (item) =>
           item.signature !== cartSignature(item.plan) ||
-          item.currency !== line.currency ||
-          (item.plan.source === "SUPPLIER" ? lines.length > 1 : !hasInternalStock(item, available)),
+          item.plan.supplierInquiryOnly ||
+          (item.plan.source !== "SUPPLIER" && !hasInternalStock(item, available)),
       )
     )
       throw unavailable();
+    const currency = resolveCartCurrency(
+      lines.map((item) => ({ currency: item.currency, source: item.plan.source })),
+    );
     const discountPercent = await discountPercentFor(prisma, line.userId, req.body.code);
-    const firm = supplier ? await checkout.quote(line.userId, line.planId) : null;
-    const items = lines.map((line) => ({
-      line,
-      price: firm ? new Prisma.Decimal(firm.amount) : cartPlanPrice(line.plan),
-    }));
+    const firms = new Map<string, Awaited<ReturnType<SupplierCheckout["quote"]>>>();
+    for (const item of lines) {
+      if (item.plan.source === "SUPPLIER") {
+        if (readVariant(item.plan.variant)?.fulfillment === "INVITE" && !item.customerEmail?.trim())
+          throw new AppError(
+            400,
+            "INVITE_EMAIL_REQUIRED",
+            "Customer email is required for this plan",
+          );
+        firms.set(item.id, await checkout.quote(line.userId, item.planId));
+      }
+    }
+    const items = lines.map((item) => {
+      const firm = firms.get(item.id);
+      const rawPrice = firm ? new Prisma.Decimal(firm.amount) : cartPlanPrice(item.plan);
+      const price = currency === "IRR" ? toIrr(rawPrice, item.currency) : rawPrice;
+      const saved = currency === "IRR" ? toIrr(item.amount, item.currency) : item.amount;
+      return { line: item, firm, price, saved };
+    });
     const subtotal = items.reduce((total, item) => total.add(item.price), new Prisma.Decimal(0));
     if (subtotal.gte("10000000000"))
       throw new AppError(409, "INVOICE_LIMIT", "Split the invoice into smaller orders");
     const discount = discountFor(subtotal, discountPercent);
-    const methods = firm?.methods ?? (await getPaymentConfig());
+    const grandTotal = subtotal.sub(discount);
+    const netAmounts = allocateOrderAmounts(
+      items.map((item) => item.price),
+      grandTotal,
+      currency === "IRR" ? 0 : 2,
+    );
+    const singleSupplier = lines.length === 1 && firms.size === 1;
+    const firmList = [...firms.values()];
+    const methods = singleSupplier
+      ? firmList[0].methods
+      : firmList.length > 0
+        ? {
+            online: false,
+            cardToCard: firmList.every((firm) => firm.methods.cardToCard),
+          }
+        : await getPaymentConfig();
     await recordStorefrontStep(
       "cart_invoice_reviewed",
       String(req.headers["user-agent"] ?? ""),
@@ -283,23 +355,46 @@ cartRouter.post(
     res.json({
       invoice: {
         id: line.id,
-        currency: line.currency,
-        items: items.map(({ line, price }) => ({
-          id: line.id,
-          product: line.plan.product.name,
-          label: line.plan.label,
-          amount: price.toString(),
-          notice: cartNotice(line.amount, price, line.currency),
-        })),
+        currency,
+        items: items.map(({ line: item, firm, price, saved }, index) => {
+          const netAmount = netAmounts[index];
+          return {
+            id: item.id,
+            product: item.plan.product.name,
+            label: item.plan.label,
+            supplier: item.plan.source === "SUPPLIER",
+            ...(item.customerEmail ? { customerEmail: item.customerEmail } : {}),
+            ...(firm ? { quoteId: firm.id } : {}),
+            amount: price.toString(),
+            discountShare: price.sub(netAmount).toString(),
+            netAmount: netAmount.toString(),
+            notice: cartNotice(saved, price, currency),
+          };
+        }),
         subtotal: subtotal.toString(),
         discount: discount.toString(),
-        total: subtotal.sub(discount).toString(),
-        revision: firm ? undefined : cartRevision(items),
-        quoteId: firm?.id,
+        total: grandTotal.toString(),
+        revision: singleSupplier
+          ? undefined
+          : cartRevision(
+              items.map(({ line: item, firm, price }) => ({
+                line: item,
+                price,
+                quoteId: firm?.id,
+              })),
+            ),
+        quoteId: singleSupplier ? firmList[0].id : undefined,
+        ...(!singleSupplier && firmList.length > 0
+          ? {
+              quoteIds: Object.fromEntries(
+                [...firms.entries()].map(([lineId, firm]) => [lineId, firm.id]),
+              ),
+            }
+          : {}),
         expiresAt: new Date(
           Math.min(
             ...lines.map((item) => item.expiresAt.getTime()),
-            firm ? Date.parse(firm.expiresAt) : Infinity,
+            ...firmList.map((firm) => Date.parse(firm.expiresAt)),
           ),
         ),
         methods: { online: !privateStock && methods.online, cardToCard: methods.cardToCard },
@@ -317,6 +412,7 @@ cartRouter.post(
         total: amount,
         code,
         quoteId: id.optional(),
+        quoteIds: z.record(id, id).optional(),
         extraIds,
         revision: z
           .string()
@@ -329,13 +425,19 @@ cartRouter.post(
   async (req, res) => {
     const userId = req.user!.id;
     const lineId = String(req.params.id);
-    const line = await prisma.cartLine.findFirst({
-      where: { id: lineId, userId },
-      include: { plan: { select: { source: true } } },
-    });
-    if (!line || (!line.orderId && line.expiresAt <= new Date())) throw notFound();
     const extras: string[] = req.body.extraIds ?? [];
     if (extras.includes(lineId)) throw cartChanged();
+    const requestedIds = [lineId, ...extras];
+    if (requestedIds.length > CART_LIMIT) throw cartChanged();
+    const lines = await prisma.cartLine.findMany({
+      where: { id: { in: requestedIds }, userId },
+      include: { plan: { select: { source: true } } },
+    });
+    if (
+      lines.length !== requestedIds.length ||
+      lines.some((item) => !item.orderId && item.expiresAt <= new Date())
+    )
+      throw notFound();
     const payment = {
       lineId,
       extraIds: extras,
@@ -344,16 +446,22 @@ cartRouter.post(
       total: req.body.total,
       code: req.body.code,
     };
-    const { started, body } =
-      line.plan.source === "SUPPLIER"
+    const hasSupplier = lines.some((item) => item.plan.source === "SUPPLIER");
+    const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
+    const { started, body } = !hasSupplier
+      ? await (() => {
+          if (req.body.quoteId || req.body.quoteIds || !payment.revision) throw cartChanged();
+          return createInternalCartOrder(userId, payment, req.body.method);
+        })()
+      : lines.length === 1
         ? await (() => {
-            if (!req.body.quoteId || extras.length || payment.revision) throw cartChanged();
-            const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
+            if (!req.body.quoteId || req.body.quoteIds || extras.length || payment.revision)
+              throw cartChanged();
             return checkout.createWithStatus(userId, req.body.quoteId, req.body.method, payment);
           })()
         : await (() => {
-            if (req.body.quoteId || !payment.revision) throw cartChanged();
-            return createInternalCartOrder(userId, payment, req.body.method);
+            if (req.body.quoteId || !req.body.quoteIds || !payment.revision) throw cartChanged();
+            return checkout.createCombinedOrder(userId, payment, req.body.quoteIds, req.body.method);
           })();
     if (started) {
       await recordStorefrontStep(

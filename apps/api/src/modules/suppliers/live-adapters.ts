@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import {
   blocksAutomaticPurchase,
+  isReviewedPremiKeyBestSeller,
   fetchCatalog,
   supplierEndpoints,
   type SupplierId,
@@ -202,8 +203,20 @@ export function canbosoResult(raw: unknown, input: { reference: string; external
       throw new Error("Invalid packed supplier account");
     [accountEmail, accountPassword] = parts;
   }
+  const verifyRaw = account.verifyEmail?.trim();
+  const verifyNote = verifyRaw
+    ? verifyRaw.includes("@")
+      ? "ایمیل بازیابی: " + verifyRaw
+      : [
+          "کلید تأیید دومرحله‌ای (2FA): " + verifyRaw,
+          "راهنمای ورود و دریافت کد یک‌بارمصرف (OTP):",
+          "۱. با ایمیل و رمز عبور تحویل‌شده وارد حساب شوید.",
+          "۲. هنگام درخواست کد تأیید (OTP)، وارد سایت 2fa.page شوید یا کلید بالا را در برنامهٔ Authenticator ثبت کنید.",
+          "۳. کلید 2FA بالا را وارد کرده و کد ۶ رقمی نمایش‌داده‌شده را برای تکمیل ورود وارد کنید.",
+        ].join("\n")
+    : null;
   const notes = [
-    account.verifyEmail ? "ایمیل بازیابی: " + account.verifyEmail : null,
+    verifyNote,
     account.expiryText ? "انقضا: " + account.expiryText : null,
     account.otherInfo,
   ]
@@ -224,22 +237,68 @@ export function canbosoResult(raw: unknown, input: { reference: string; external
     },
   };
 }
-export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
+export function canbosoSlotResult(
+  raw: unknown,
+  input: { reference: string; externalId: string },
+  customerEmail: string,
+) {
+  const data = z
+    .object({
+      success: z.literal(true),
+      order: z.object({
+        orderCode: text,
+        productId: z.literal(input.externalId),
+        productType: z.literal("slot"),
+        status: z.enum(["completed", "pending", "processing"]),
+        quantity: z.literal(1),
+      }),
+      payment: z.object({ currency: z.literal("USD"), amount: money.refine((v) => v.gt(0)) }),
+    })
+    .parse(raw);
+  const paid = {
+    ...input,
+    quantity: 1 as const,
+    currency: "USD" as const,
+    amount: data.payment.amount.toString(),
+    supplierOrderId: data.order.orderCode,
+  };
+  if (data.order.status !== "completed") return { state: "PENDING" as const, ...paid };
   return {
-    capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true },
+    state: "COMPLETE" as const,
+    ...paid,
+    credential: {
+      type: "ACCOUNT" as const,
+      accountEmail: customerEmail,
+      accountPassword: "",
+      deliveryInstructions: `سفارش دعوت‌نامهٔ شما برای ایمیل ${customerEmail} در تأمین‌کننده ثبت و تکمیل شد (کد پیگیری تأمین‌کننده: ${data.order.orderCode}). در صورت ندیدن دعوت‌نامه، پوشهٔ Spam را هم بررسی کنید.`,
+    },
+  };
+}
+export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
+  const emailInvite = supplier === "canboso" || supplier === "canboso2";
+  return {
+    capabilities: {
+      priceCeiling: false,
+      walletExposure: true,
+      idempotency: true,
+      lookup: true,
+      ...(emailInvite ? { emailInvite: true } : {}),
+    },
     async walletBalance() {
       return { amount: (await balance(supplier)).toString(), currency: "USD" };
     },
     async quote(input) {
-      if (input.currency !== "USD" || (supplier !== "ventebot" && input.productType !== "ACCOUNT"))
-        throw new Error("Unsupported product");
       const offer = await currentOffer(supplier, input.externalId);
+      const validCanbosoType =
+        input.productType === "ACCOUNT" || (emailInvite && offer.requiresCustomerEmail === true);
+      if (input.currency !== "USD" || (supplier !== "ventebot" && !validCanbosoType))
+        throw new Error("Unsupported product");
       if (offer.fingerprint !== input.fingerprint) throw new Error("Offer changed");
       const { wallet, cost } = await currentPrice(supplier, input.externalId, offer.cost);
       if (
         cost.lte(0) ||
         cost.gt(input.maximumCost) ||
-        (!input.estimateWithoutWallet &&
+        ((!input.estimateWithoutWallet || isReviewedPremiKeyBestSeller(offer)) &&
           (wallet.lt(cost) || wallet.gt(await walletAllowance(supplier, input.currency))))
       )
         throw new Error("Wallet unavailable");
@@ -256,6 +315,7 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
     async purchase(input) {
       const identity = { reference: input.reference, externalId: input.externalId };
       let type: "ACCOUNT" | "LICENSE" | "GIFTCARD";
+      let inviteEmail: string | null = null;
       try {
         const job = await jobFor(input.reference, supplier, input.externalId);
         if (
@@ -266,9 +326,13 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
         )
           throw new Error("Purchase unavailable");
         type = job.order.items[0].product.type;
-        if (supplier !== "ventebot" && type !== "ACCOUNT") throw new Error("Unsupported product");
-        const limit = await reservedWallet(job);
+        inviteEmail = job.customerEmail?.trim() || null;
         const offer = await currentOffer(supplier, input.externalId);
+        if (inviteEmail && (!emailInvite || !offer.requiresCustomerEmail))
+          throw new Error("Unsupported product");
+        if (!inviteEmail && supplier !== "ventebot" && type !== "ACCOUNT")
+          throw new Error("Unsupported product");
+        const limit = await reservedWallet(job);
         const { wallet, cost } = await currentPrice(supplier, input.externalId, offer.cost);
         if (
           offer.fingerprint !== job.fingerprint ||
@@ -301,11 +365,12 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
             key: process.env[supplierEndpoints[supplier].env]!.trim(),
             product_id: input.externalId,
             quantity: 1,
+            ...(inviteEmail ? { customer_email: inviteEmail } : {}),
           },
           input.reference,
         );
         await retain(input.reference, raw);
-        return canbosoResult(raw, identity);
+        return inviteEmail ? canbosoSlotResult(raw, identity, inviteEmail) : canbosoResult(raw, identity);
       } catch {
         return missing();
       } // No new reference or vendor fallback after an ambiguous debit.
@@ -314,8 +379,45 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
       try {
         const job = await jobFor(input.reference, supplier, input.externalId);
         if (supplier !== "ventebot") {
+          const inviteEmail = job.customerEmail?.trim() || null;
           // Recover a retained response without replaying the purchase; lost responses require manual review.
           const saved = z.object({ upstreamResponse: z.unknown() }).safeParse(job.result);
+          if (inviteEmail && saved.success) {
+            const parsed = canbosoSlotResult(
+              saved.data.upstreamResponse,
+              { reference: input.reference, externalId: input.externalId },
+              inviteEmail,
+            );
+            if (parsed.state === "COMPLETE" || !job.supplierOrderId) return parsed;
+            const history = z
+              .object({
+                orders: z.array(
+                  z.object({
+                    orderCode: text,
+                    status: z.enum(["completed", "pending", "processing"]),
+                  }),
+                ),
+              })
+              .parse(
+                await request(
+                  supplier,
+                  "/api/v2/telegram-buyer/orders?orderCode=" + encodeURIComponent(job.supplierOrderId),
+                ),
+              );
+            const row = history.orders.find((o) => o.orderCode === job.supplierOrderId);
+            if (!row) return parsed;
+            return canbosoSlotResult(
+              {
+                ...(saved.data.upstreamResponse as Record<string, unknown>),
+                order: {
+                  ...((saved.data.upstreamResponse as { order: Record<string, unknown> }).order ?? {}),
+                  status: row.status,
+                },
+              },
+              { reference: input.reference, externalId: input.externalId },
+              inviteEmail,
+            );
+          }
           return saved.success
             ? canbosoResult(saved.data.upstreamResponse, {
                 reference: input.reference,

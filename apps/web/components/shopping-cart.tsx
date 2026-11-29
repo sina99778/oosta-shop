@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, productImageUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
 import { cartChangedEvent, isGuestCartChange, notifyCartChanged } from "@/lib/cart-events";
@@ -12,7 +12,7 @@ import { useGuestCart } from "@/lib/guest-cart";
 import { formatDate, formatPrice } from "@/lib/format";
 import { planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
-import type { CreateOrderResponse, PaymentMethod } from "@/lib/types";
+import type { CreateOrderResponse, PaymentMethod, WelcomeGift } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/ui/container";
 import { Input } from "@/components/ui/input";
@@ -35,8 +35,11 @@ import { cn } from "@/lib/cn";
 type Notice = "UNAVAILABLE" | "PRICE_UNAVAILABLE" | "PRICE_INCREASE" | null;
 type Line = {
   id: string;
+  productId?: string;
   product: string;
   slug: string;
+  image?: string | null;
+  hasImage?: boolean;
   label: string;
   notice: Notice;
   currency: string;
@@ -44,15 +47,28 @@ type Line = {
   savedAmount: string;
   expiresAt: string;
   supplier: boolean;
+  emailRequired?: boolean;
+  customerEmail?: string | null;
 };
 type Invoice = {
   id: string;
   currency: string;
-  items: { id: string; product: string; label: string; amount: string; notice: Notice }[];
+  items: {
+    id: string;
+    product: string;
+    label: string;
+    amount: string;
+    discountShare?: string;
+    netAmount?: string;
+    supplier?: boolean;
+    customerEmail?: string | null;
+    notice: Notice;
+  }[];
   subtotal: string;
   discount: string;
   total: string;
   quoteId?: string;
+  quoteIds?: Record<string, string>;
   revision?: string;
   expiresAt: string;
   methods: { online: boolean; cardToCard: boolean };
@@ -124,13 +140,25 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
     token ? "/cart" : null,
     token ?? undefined,
   );
+  const guestPlanIds =
+    !authLoading && !user && guestCart.length > 0
+      ? new URLSearchParams({ planIds: guestCart.map((item) => item.planId).join(",") }).toString()
+      : null;
+  const { data: guestPreview } = useApi<{
+    items: {
+      currency: string;
+      amount: number | null;
+      indicativePrice: { amount: number; currency: string; expiresAt: string } | null;
+    }[];
+  }>(guestPlanIds ? "/cart/guest-preview?" + guestPlanIds : null);
+  const guestSubtotal = (guestPreview?.items ?? []).reduce((sum, item) => {
+    const val = item.amount ?? item.indicativePrice?.amount ?? null;
+    if (val === null) return sum;
+    const cur = item.amount !== null ? item.currency : (item.indicativePrice?.currency ?? item.currency);
+    return sum + (cur === "IRT" ? val * 10 : val);
+  }, 0);
   const [removing, setRemoving] = useState<string>();
   const [message, setMessage] = useState("");
-  const groups = new Map<string, Line[]>();
-  for (const line of data?.lines ?? []) {
-    if (!line.supplier && line.amount !== null)
-      groups.set(line.currency, [...(groups.get(line.currency) ?? []), line]);
-  }
   useEffect(() => {
     if (!token) return;
     const refresh = () => {
@@ -164,18 +192,35 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
   const itemCount = lines.length + guestCart.length;
   const digits = new Intl.NumberFormat(fa ? "fa-IR" : "en-US");
   const supplierLines = lines.filter((line) => line.supplier);
-  const reviewLinks = [...groups].map(([currency, [first, ...rest]]) => ({
-    currency,
-    count: rest.length + 1,
-    subtotal: [first, ...rest].reduce((sum, line) => sum + Number(line.amount), 0),
-    href:
-      rest.length > 0
-        ? {
-            pathname: `/${locale}/cart/review/${first.id}`,
-            query: { with: rest.map((line) => line.id).join(",") },
-          }
-        : { pathname: `/${locale}/cart/review/${first.id}` },
-  }));
+  const purchasableLines = lines.filter((line) => line.amount !== null);
+  const hasSupplier = purchasableLines.some((line) => line.supplier);
+  const currencies = new Set(purchasableLines.map((line) => line.currency));
+  const summaryCurrency =
+    hasSupplier || currencies.size > 1 ? "IRR" : (purchasableLines[0]?.currency ?? "IRR");
+  const reviewLinks = purchasableLines.length
+    ? [
+        {
+          currency: summaryCurrency,
+          count: purchasableLines.length,
+          subtotal: purchasableLines.reduce((sum, line) => {
+            const amount = Number(line.amount);
+            return sum + (summaryCurrency === "IRR" && line.currency === "IRT" ? amount * 10 : amount);
+          }, 0),
+          href:
+            purchasableLines.length > 1
+              ? {
+                  pathname: `/${locale}/cart/review/${purchasableLines[0].id}`,
+                  query: {
+                    with: purchasableLines
+                      .slice(1)
+                      .map((line) => line.id)
+                      .join(","),
+                  },
+                }
+              : { pathname: `/${locale}/cart/review/${purchasableLines[0].id}` },
+        },
+      ]
+    : [];
   const signedInEmpty = Boolean(token && data && lines.length === 0 && guestCart.length === 0);
   const guestEmpty = !authLoading && !sessionError && !user && guestCart.length === 0;
   const secureNote = (
@@ -204,8 +249,8 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
       </header>
       <p className="mb-5 max-w-3xl text-sm leading-7 text-muted">
         {fa
-          ? "هر گزینه تا ۲۴ ساعت در سبد می‌ماند. موجودی هنگام شروع پرداخت بررسی می‌شود. کالاهای فروشگاه را می‌توانی یکجا پرداخت کنی. کالاهای تأمین‌کننده فاکتور جدا دارند."
-          : "Items stay in your cart for 24 hours. Stock is checked when payment starts. Store items can be paid for together. Supplier items have separate invoices."}
+          ? "اقلام تا ۲۴ ساعت در سبد می‌مانند و در مرحلهٔ بازبینی فاکتور قیمت نهایی تا پیش از اتمام مهلت فاکتور برایت ثابت می‌شود. کد تخفیف هم در همین مرحلهٔ بازبینی فاکتور قابل ثبت است."
+          : "Items stay in your cart for 24 hours, and your final price locks during the invoice review step. Discount codes can also be applied there."}
       </p>
       <div className={styles.notices}>
         {authLoading && <p role="status">{fa ? "در حال بررسی ورود…" : "Checking your session…"}</p>}
@@ -290,18 +335,29 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                 <dt>{fa ? "تعداد اقلام" : "Items"}</dt>
                 <dd>{digits.format(guestCart.length)}</dd>
               </div>
+              {guestSubtotal > 0 && (
+                <div>
+                  <dt>{fa ? "جمع کل اقلام" : "Estimated total"}</dt>
+                  <dd>{renderLtrPrice(formatPrice(guestSubtotal, "IRR", locale))}</dd>
+                </div>
+              )}
             </dl>
             <p className="mt-4 text-sm leading-7 text-muted">
               {fa
                 ? "برای دیدن فاکتور و پرداخت وارد حسابت شو؛ اقلام این مرورگر به سبد حسابت منتقل می‌شوند."
                 : "Sign in to see your invoice and pay. Items saved in this browser move to your account cart."}
             </p>
+            <p className="mt-2 text-xs leading-6 font-medium text-primary">
+              {fa
+                ? "۱۵٪ تخفیف اولین خرید — پس از ورود به‌صورت خودکار روی اولین فاکتور اعمال می‌شود."
+                : "15% off your first order — applied automatically on your first invoice after sign-in."}
+            </p>
             <div className={styles.cta}>
               <Link
                 className="oosta-button inline-flex min-h-12 items-center px-5"
                 href={{ pathname: `/${locale}/login`, query: { next: `/${locale}/cart` } }}
               >
-                {fa ? "ورود برای تکمیل خرید" : "Sign in to check out"}
+                {fa ? "ادامهٔ خرید" : "Continue to checkout"}
               </Link>
             </div>
             {secureNote}
@@ -321,7 +377,18 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                 <ul className={styles.lines}>
                   {lines.map((line) => (
                     <li key={line.id} className={styles.line}>
-                      <LineTile name={line.product} />
+                      <LineTile
+                        name={line.product}
+                        imageUrl={
+                          line.productId
+                            ? productImageUrl({
+                                id: line.productId,
+                                image: line.image ?? null,
+                                hasImage: line.hasImage,
+                              })
+                            : null
+                        }
+                      />
                       <div className={styles.lineInfo}>
                         <Link href={`/${locale}/products/${line.slug}`}>
                           <bdi>{line.product}</bdi>
@@ -329,6 +396,12 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                         <p>
                           <bdi>{planDisplayLabel(line.label, fa)}</bdi>
                         </p>
+                        {line.customerEmail && (
+                          <p className="mt-1 text-xs text-muted">
+                            {fa ? "ایمیل دعوت‌نامه: " : "Invite email: "}
+                            <bdi dir="ltr">{line.customerEmail}</bdi>
+                          </p>
+                        )}
                         {line.notice && (
                           <p role="status" className={styles.lineAlert}>
                             <AlertIcon size={14} />
@@ -359,19 +432,12 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                             {formatDate(line.expiresAt, locale)}
                           </time>
                         </span>
-                        {line.amount !== null &&
-                          (line.supplier || (groups.get(line.currency)?.length ?? 0) > 1) && (
+                        {line.amount !== null && purchasableLines.length > 1 && (
                             <Link
                               className={styles.textLink}
                               href={`/${locale}/cart/review/${line.id}`}
                             >
-                              {line.supplier
-                                ? fa
-                                  ? "بازبینی فاکتور جداگانه"
-                                  : "Review separate invoice"
-                                : fa
-                                  ? "پرداخت فقط همین قلم"
-                                  : "Pay for this item only"}
+                              {fa ? "پرداخت فقط همین قلم" : "Pay for this item only"}
                             </Link>
                           )}
                         {line.notice === "UNAVAILABLE" && (
@@ -403,7 +469,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
               </div>
               {reviewLinks.map((group) => (
                 <div key={group.currency}>
-                  <dt>{fa ? "جمع اقلام فروشگاه" : "Store items subtotal"}</dt>
+                  <dt>{fa ? "جمع اقلام قابل خرید" : "Purchasable subtotal"}</dt>
                   <dd>{formatPrice(group.subtotal, group.currency, locale)}</dd>
                 </div>
               ))}
@@ -411,7 +477,8 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                 <div>
                   <dt>{fa ? "اقلام تأمین‌کننده" : "Supplier items"}</dt>
                   <dd>
-                    {digits.format(supplierLines.length)} {fa ? "فاکتور جدا" : "separate invoices"}
+                    {digits.format(supplierLines.length)}{" "}
+                    {fa ? "قلم در همین فاکتور" : "items in this invoice"}
                   </dd>
                 </div>
               )}
@@ -448,6 +515,17 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
   );
 }
 
+function renderLtrPrice(formatted: string) {
+  const space = formatted.lastIndexOf(" ");
+  if (space <= 0) return <bdi dir="ltr">{formatted}</bdi>;
+  return (
+    <>
+      <bdi dir="ltr">{formatted.slice(0, space)}</bdi>
+      {formatted.slice(space)}
+    </>
+  );
+}
+
 type CartReviewProps = {
   locale: Locale;
   id: string;
@@ -477,21 +555,52 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
 
   useEffect(() => {
     let current = true;
-    api
-      .post<{ invoice: Invoice }>(path + "/review", { extraIds }, token)
-      .then((data) => {
-        if (current) {
-          setInvoice(data.invoice);
-          setErrorCode(null);
-          setExpiredAt(null);
+    (async () => {
+      const inbox = await api
+        .get<{ welcomeGift: WelcomeGift | null }>("/auth/inbox", token)
+        .catch(() => null);
+      const giftCode =
+        inbox?.welcomeGift?.state === "AVAILABLE" ? inbox.welcomeGift.code : "";
+      if (giftCode) {
+        try {
+          const data = await api.post<{ invoice: Invoice }>(
+            path + "/review",
+            { extraIds, code: giftCode },
+            token,
+          );
+          if (current) {
+            setInvoice(data.invoice);
+            setApplied(giftCode);
+            setEntered(giftCode);
+            setErrorCode(null);
+            setExpiredAt(null);
+          }
+          return;
+        } catch (error) {
+          if (
+            !(error instanceof ApiError) ||
+            ![
+              "WELCOME_GIFT_USED",
+              "WELCOME_GIFT_PENDING",
+              "INVALID_DISCOUNT_CODE",
+            ].includes(error.code ?? "")
+          ) {
+            throw error;
+          }
         }
-      })
-      .catch((error) => {
-        if (current) {
-          setErrorCode(error instanceof ApiError ? (error.code ?? null) : null);
-          setMessage(failure(error, fa));
-        }
-      });
+      }
+      const data = await api.post<{ invoice: Invoice }>(path + "/review", { extraIds }, token);
+      if (current) {
+        setInvoice(data.invoice);
+        setErrorCode(null);
+        setExpiredAt(null);
+      }
+    })().catch((error) => {
+      if (current) {
+        setErrorCode(error instanceof ApiError ? (error.code ?? null) : null);
+        setMessage(failure(error, fa));
+      }
+    });
     return () => {
       current = false;
     };
@@ -566,6 +675,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
           subtotal: invoice.subtotal,
           total: invoice.total,
           quoteId: invoice.quoteId,
+          ...(!invoice.quoteId && invoice.quoteIds ? { quoteIds: invoice.quoteIds } : {}),
           revision: invoice.revision,
           extraIds,
           ...(applied ? { code: applied } : {}),
@@ -593,7 +703,8 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
       setBusy(false);
     }
   }
-  const price = (value: string) => formatPrice(Number(value), invoice?.currency ?? "IRR", locale);
+  const price = (value: string) =>
+    renderLtrPrice(formatPrice(Number(value), invoice?.currency ?? "IRR", locale));
   const methods: PaymentMethod[] = invoice
     ? [
         ...(invoice.methods.online ? (["online"] as const) : []),
@@ -688,6 +799,12 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     <p>
                       <bdi>{planDisplayLabel(item.label, fa)}</bdi>
                     </p>
+                    {item.customerEmail && (
+                      <p className="mt-1 text-xs text-muted">
+                        {fa ? "ایمیل دعوت‌نامه: " : "Invite email: "}
+                        <bdi dir="ltr">{item.customerEmail}</bdi>
+                      </p>
+                    )}
                     {item.notice && (
                       <p role="status" className={styles.lineAlert}>
                         <AlertIcon size={14} />
@@ -697,6 +814,12 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   </div>
                   <div className={styles.lineEnd}>
                     <span className={styles.linePrice}>{price(item.amount)}</span>
+                    {item.discountShare && Number(item.discountShare) > 0 && (
+                      <span className="text-xs text-muted">
+                        {fa ? "سهم تخفیف: " : "Discount: "}
+                        {price(item.discountShare)}
+                      </span>
+                    )}
                   </div>
                 </li>
               ))}
@@ -798,8 +921,8 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       <strong>{fa ? "کارت‌به‌کارت" : "Card transfer"}</strong>
                       <small>
                         {fa
-                          ? "واریز به کارت و ثبت رسید؛ تحویل پس از بررسی رسید"
-                          : "Transfer and upload the receipt; delivered after review"}
+                          ? "واریز به کارت و ثبت رسید؛ بررسی در ساعات ۹ تا ۲۱ معمولاً زیر ۳۰ دقیقه"
+                          : "Transfer and upload the receipt; reviewed within 30 min during 09:00–21:00"}
                       </small>
                     </span>
                   </label>
@@ -822,7 +945,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   {applied && (
                     <>
                       {" "}
-                      (<bdi dir="ltr">{applied}</bdi>)
+                      (<bdi dir="ltr" className="break-all">{applied}</bdi>)
                     </>
                   )}
                 </dt>

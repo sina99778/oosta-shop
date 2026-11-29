@@ -74,7 +74,13 @@ const planTerms: [RegExp, string][] = [
   [/\b(?:people|users)\b/gi, "نفر"],
   [/\bdrive\b/gi, "فضای ذخیره‌سازی"],
   [/\bextended\b/gi, "تمدیدشده"],
-  [/\bfor\s+(?=\d)/gi, ""],
+  [/\bfor(?:\s+(?=\d|[۰-۹])|\s*$)/gi, ""],
+  [/\b(?:gg\s*pay|gpay)\b/gi, ""],
+  [/\bbest\s+seller\b/gi, ""],
+  [/\bslott\b/gi, "دعوت"],
+  [/\bchatgpt\s+pro\b/gi, "ChatGPT Pro"],
+  [/\bchatgpt\s+business\b/gi, "ChatGPT Business"],
+  [/\bgemini\s+pro\b/gi, "Gemini Pro"],
   [/\(awesome\)/gi, ""],
   [/\baccess\b/gi, "دسترسی"],
   [/\bgift\b/gi, "هدیه"],
@@ -88,6 +94,7 @@ export function planDisplayLabel(label: string, fa: boolean): string {
   const clean = (title: string) =>
     title
       .replace(/\(\s*\)|\[\s*\]/g, "")
+      .replace(/\s*·(?:\s*·)+\s*/g, " · ")
       .replace(/\s+/g, " ")
       .replace(/^[\s·,–-]+|[\s·,–-]+$/g, "");
   const neutral = warrantyTerms.reduce(
@@ -220,4 +227,32 @@ export function variantDescription(v: ProductVariant, fa: boolean): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+export function planDedupeKey(plan: {
+  id: string;
+  label: string;
+  durationDays?: number | null;
+  variant?: ProductVariant | null;
+}): string {
+  if (!plan.variant) return plan.id;
+  const normalizedLabel = planDisplayLabel(plan.label, true)
+    .replace(/\s*·?\s*ضمانت\s*(?:کامل\s*)?[۰-۹\d]+\s*روزه/g, "")
+    .replace(/\s*·?\s*ضمانت\s*کامل/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  return JSON.stringify([
+    normalizedLabel,
+    plan.durationDays ?? null,
+    plan.variant.plan.toLowerCase(),
+    plan.variant.access,
+    plan.variant.fulfillment,
+    plan.variant.delivery,
+    plan.variant.warranty.kind,
+    plan.variant.warranty.days,
+    plan.variant.warranty.coverage,
+    plan.variant.region,
+    plan.variant.quota,
+  ]);
 }

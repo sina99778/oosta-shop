@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "../../utils/httpError";
+import { supplierEndpoints } from "./catalog";
 
 export const QA_PRODUCT_ID = 2147483000;
 export const qaSelectionSchema = z
@@ -60,7 +61,7 @@ function requireBoundedPurchase(selection: QaSelection) {
       "Supplier stock purchase has no enforceable price lock",
     );
 }
-const origin = "https://web-production-1c7b1.up.railway.app";
+const origin = new URL(supplierEndpoints.ventebot.url).origin;
 export type PurchaseResult = {
   state: "DELIVERED" | "PENDING" | "UNCERTAIN" | "FAILED_NO_CHARGE";
   supplierOrderId?: string;

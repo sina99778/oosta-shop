@@ -1,10 +1,12 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
+import type { z } from "zod";
 import { authenticate } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { uploadTicketImage } from "../../middleware/upload";
 import {
   createTicketSchema,
+  guestTicketSchema,
   ticketAttachmentParamsSchema,
   ticketMessageSchema,
   ticketParamsSchema,
@@ -16,6 +18,31 @@ import {
   getMyTicket,
   listMyTickets,
 } from "./tickets.controller";
+import { createGuestCaptcha } from "./guest-captcha";
+import { createGuestTicket } from "./tickets.service";
+
+export function createGuestTicketsRouter(makeAnswer?: () => string) {
+  const router = Router();
+  const captcha = createGuestCaptcha(makeAnswer);
+  const limit = (max: number) =>
+    rateLimit({
+      windowMs: 15 * 60_000,
+      limit: max,
+      standardHeaders: "draft-7",
+      legacyHeaders: false,
+      message: { error: { code: "RATE_LIMITED", message: "Try again later." } },
+    });
+  router.get("/guest/captcha", limit(20), async (req, res) => {
+    res.json(await captcha.issue(req.ip ?? ""));
+  });
+  router.post("/guest", limit(8), validate({ body: guestTicketSchema }), async (req, res) => {
+    const input: z.infer<typeof guestTicketSchema> = req.body;
+    captcha.consume(input.challengeId, input.answer, req.ip ?? "");
+    const { created, ticket } = await createGuestTicket(input);
+    res.status(created ? 201 : 200).json(ticket);
+  });
+  return router;
+}
 
 export const ticketsRouter = Router();
 const ticketWrites = rateLimit({

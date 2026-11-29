@@ -97,7 +97,7 @@ export function Header({
     { href: base, label: dict.home },
     { href: `${base}/products`, label: dict.products },
     { href: `${base}/blog`, label: dict.blog },
-    { href: `${base}/support`, label: dict.support },
+    { href: `${base}/p/contact`, label: dict.support },
     ...(user?.role === "ADMIN" ? [{ href: `${base}/admin`, label: dict.admin }] : []),
   ];
   // The phone menu has no toolbar room, so it lists the account pages as links.

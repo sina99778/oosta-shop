@@ -126,7 +126,7 @@ globalThis.fetch = (async (url: string | URL | Request, options?: RequestInit) =
       ? key === "synthetic-premikey-wallet-key"
         ? "canboso2"
         : "canboso"
-      : u.hostname === "web-production-1c7b1.up.railway.app"
+      : u.hostname === "batman.sarl"
         ? "ventebot"
         : "FORBIDDEN";
   assert.notEqual(supplier, "FORBIDDEN", "No real external calls in wallet regressions");
@@ -416,7 +416,7 @@ async function verifyCapcutCheckout() {
   assert.equal(created.statusCode, 201, created.body);
   const orderId = created.json().order.id;
   assert.equal((await call("POST", path + "/pay", payment)).json().order.id, orderId);
-  const job = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { orderId } });
+  const job = await prisma.supplierFulfillment.findFirstOrThrow({ where: { orderId } });
   assert.equal(job.supplier, "canboso2");
   assert.equal(job.externalId, capcutId);
   assert.equal(job.maximumCost.toString(), "0.46");
@@ -582,13 +582,13 @@ async function resetsWelcomeAfterInitializationFailure() {
     code: "PAYMENT_INITIALIZATION_FAILED",
   });
   const order = await prisma.order.findFirstOrThrow({
-    where: { supplierCheckoutQuote: { id: q.id } },
-    include: { supplierFulfillment: true },
+    where: { supplierCheckoutQuotes: { some: { id: q.id } } },
+    include: { supplierFulfillments: true },
   });
   assert.equal(order.welcomeGift, true);
   assert.equal(order.paymentAuthority, null);
   assert.equal(order.paymentStatus, "EXPIRED");
-  assert.equal(order.supplierFulfillment?.state, "NO_CHARGE");
+  assert.equal(order.supplierFulfillments[0]?.state, "NO_CHARGE");
   assert.equal(
     (await prisma.cartLine.findUniqueOrThrow({ where: { id: cart.lineId } })).orderId,
     null,
@@ -604,7 +604,7 @@ async function preservesLateVerifiedSupplierPayment() {
   gatewayMode = "unpaid";
   const created = await checkout.create(user.id, q.id, "online", cart);
   const orderId = created.order.id;
-  const job = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { orderId } });
+  const job = await prisma.supplierFulfillment.findFirstOrThrow({ where: { orderId } });
   await prisma.supplierFulfillment.update({
     where: { id: job.id },
     data: { expiresAt: new Date(0) },
@@ -628,10 +628,10 @@ async function preservesLateVerifiedSupplierPayment() {
   await reconcileOnlineCartPayments(new Date(), checkout.verify);
   const expired = await prisma.order.findUniqueOrThrow({
     where: { id: orderId },
-    include: { supplierFulfillment: true },
+    include: { supplierFulfillments: true },
   });
   assert.equal(expired.paymentStatus, "EXPIRED");
-  assert.equal(expired.supplierFulfillment?.state, "NO_CHARGE");
+  assert.equal(expired.supplierFulfillments[0]?.state, "NO_CHARGE");
   assert.equal(
     (await prisma.cartLine.findUniqueOrThrow({ where: { id: cart.lineId } })).orderId,
     null,
@@ -646,12 +646,12 @@ async function preservesLateVerifiedSupplierPayment() {
   assert.equal((await checkout.verify(gatewayAuthority, "OK"))?.status, "pending");
   const paid = await prisma.order.findUniqueOrThrow({
     where: { id: orderId },
-    include: { supplierFulfillment: true },
+    include: { supplierFulfillments: true },
   });
   assert.equal(paid.paymentStatus, "PAID_PENDING_FULFILLMENT");
   assert.equal(paid.paymentRefId, "412345");
   assert(paid.paidAt);
-  assert.equal(paid.supplierFulfillment?.state, "REVIEW");
+  assert.equal(paid.supplierFulfillments[0]?.state, "REVIEW");
   assert.equal((await budget()).remainingAmount.toString(), "2");
   assert.equal(posts, 0);
 }
@@ -764,10 +764,10 @@ async function main() {
   assert.equal((await budget()).remainingAmount.toString(), "0");
   await assert.rejects(checkout.create(first.user.id, secondQuote.id));
   assert.equal(
-    await prisma.order.count({ where: { supplierCheckoutQuote: { id: secondQuote.id } } }),
+    await prisma.order.count({ where: { supplierCheckoutQuotes: { some: { id: secondQuote.id } } } }),
     0,
   );
-  const pending = await prisma.supplierFulfillment.findUniqueOrThrow({
+  const pending = await prisma.supplierFulfillment.findFirstOrThrow({
     where: { orderId: a.order.id },
   });
   await prisma.supplierFulfillment.update({

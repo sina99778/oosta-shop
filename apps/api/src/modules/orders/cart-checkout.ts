@@ -11,6 +11,7 @@ import { readVariant } from "../suppliers/variant";
 import { assertNoWelcomeCheckout, isWelcomeCode } from "./welcome-gift";
 import {
   CART_PAYMENT_WINDOW,
+  allocateOrderAmounts,
   cartChanged,
   cartRevision,
   cartSignature,
@@ -18,6 +19,8 @@ import {
   expireOnlineCartOrder,
   isCartPlanAvailable,
   lockCartLine,
+  resolveCartCurrency,
+  toIrr,
   type CartPayment,
 } from "./cart-state";
 
@@ -60,11 +63,16 @@ export async function createInternalCartOrder(
         throw cartChanged();
       return { order: existing, start: false };
     }
-    const currency = carts[0].currency;
     const plans = await tx.productPlan.findMany({
       where: { id: { in: carts.map((line) => line.planId) } },
       include: { product: { select: { isActive: true } } },
     });
+    const rawPlans = carts.map((line) => {
+      const plan = plans.find((candidate) => candidate.id === line.planId);
+      if (!plan) throw cartChanged();
+      return { currency: plan.currency, source: plan.source };
+    });
+    const currency = resolveCartCurrency(rawPlans);
     const items = await Promise.all(
       carts.map(async (line) => {
         const plan = plans.find((candidate) => candidate.id === line.planId);
@@ -75,11 +83,12 @@ export async function createInternalCartOrder(
           plan.source === "SUPPLIER" ||
           line.orderId ||
           line.expiresAt <= new Date() ||
-          plan.currency !== currency ||
           cartSignature(plan) !== line.signature
         )
           throw cartChanged();
-        return { line, plan, price: cartPlanPrice(plan) };
+        const rawPrice = cartPlanPrice(plan);
+        const price = currency === "IRR" ? toIrr(rawPrice, plan.currency) : rawPrice;
+        return { line, plan, price };
       }),
     );
     const subtotal = items.reduce((sum, item) => sum.add(item.price), new Prisma.Decimal(0));
@@ -109,8 +118,11 @@ export async function createInternalCartOrder(
         : {}),
       ...(blu ? { ...blu.paymentMetadata, stockHeld: true } : {}),
     };
-    let remaining = amount;
-    let remainingSubtotal = subtotal;
+    const allocations = allocateOrderAmounts(
+      items.map((item) => item.price),
+      amount,
+      currency === "IRR" ? 0 : 2,
+    );
     const order = await tx.order.create({
       data: {
         userId,
@@ -122,15 +134,8 @@ export async function createInternalCartOrder(
         paymentMetadata: metadata,
         ...(blu ? { bluInvoiceKey: blu.bluInvoiceKey } : {}),
         items: {
-          create: items.map(({ plan, price }) => {
-            const lineTotal = remainingSubtotal.eq(price)
-              ? remaining
-              : remaining
-                  .mul(price)
-                  .div(remainingSubtotal)
-                  .toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN);
-            remaining = remaining.sub(lineTotal);
-            remainingSubtotal = remainingSubtotal.sub(price);
+          create: items.map(({ plan }, index) => {
+            const lineTotal = allocations[index];
             return {
               productId: plan.productId,
               planId: plan.id,

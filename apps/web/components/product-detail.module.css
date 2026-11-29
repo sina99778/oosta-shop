@@ -254,7 +254,7 @@
 }
 
 .trustSummary {
-  margin: 1.25rem 0 0;
+  margin: 0.875rem 0 0;
   display: grid;
   border: 1px solid var(--c-border);
   border-radius: 0.875rem;
@@ -267,7 +267,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: 0.75rem;
-  padding: 0.75rem 0.875rem;
+  padding: 0.55rem 0.75rem;
 }
 
 .trustSummaryRow + .trustSummaryRow {
@@ -294,6 +294,9 @@
 }
 
 .trustSummaryRow a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--c-primary);
   font-weight: 600;
   text-decoration: underline;
@@ -345,6 +348,7 @@
 }
 
 .tablist [role="tab"] {
+  min-height: 44px;
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   padding: 0.75rem 1rem;
@@ -591,6 +595,25 @@
 }
 
 @media (max-width: 55.999rem) {
+  .lead {
+    margin-top: 0.625rem;
+    font-size: 0.9375rem;
+    line-height: 1.7;
+  }
+
+  .purchaseCard > .buy {
+    margin-top: 0.875rem;
+  }
+
+  .purchaseCard > .trustSummary {
+    order: 10;
+    margin-top: 0.875rem;
+  }
+
+  .purchaseCard > .purchaseNote {
+    order: 11;
+  }
+
   .mobileBuyBar {
     --c-fg: #f3f6f8;
     --c-muted: #bacbd8;

@@ -129,7 +129,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!isCurrent()) return;
       setTransfer({ marker: token, result: { status: "moving", unavailable: 0 } });
       void transferGuestCart(
-        (planId) => api.post("/cart/items", { planId, expectedCustomerId: user.id }, token),
+        (planId, customerEmail) =>
+          api.post(
+            "/cart/items",
+            { planId, ...(customerEmail ? { customerEmail } : {}), expectedCustomerId: user.id },
+            token,
+          ),
         isCurrent,
       ).then((result) => {
         if (!isCurrent()) return;

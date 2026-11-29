@@ -43,8 +43,9 @@ export async function queueOrderEmail(
   if (!order) return;
   await addOrderNotification(tx, order.userId, orderId, kind, eventId);
   if (!order.user.email) return;
+  const outboxKind = eventId === orderId ? kind : `${kind}:${eventId}`;
   await tx.emailOutbox.createMany({
-    data: [{ orderId, kind, to: order.user.email }],
+    data: [{ orderId, kind: outboxKind, to: order.user.email }],
     skipDuplicates: true,
   });
 }
@@ -150,14 +151,15 @@ export async function sendNextOrderEmail(send: SendMail) {
         });
         return;
       }
-      if (!Object.hasOwn(labels, job.kind)) {
+      const baseKind = job.kind.split(":")[0];
+      if (!Object.hasOwn(labels, baseKind)) {
         await prisma.emailOutbox.update({
           where: { id: job.id },
           data: { status: "REVIEW", lastError: "UNKNOWN_EMAIL_KIND" },
         });
         return;
       }
-      const copy = labels[job.kind as keyof typeof labels];
+      const copy = labels[baseKind as keyof typeof labels];
       const verified = order.user.verifiedRecoveryEmail === job.to;
       const link = new URL(
         verified ? "/fa/dashboard/orders/" + encodeURIComponent(job.orderId) : "/fa/dashboard",
@@ -167,7 +169,7 @@ export async function sendNextOrderEmail(send: SendMail) {
         to: job.to,
         ...renderEmail({
           locale: "fa",
-          kind: job.kind === "ORDER_DELIVERED" ? "delivery" : "notice",
+          kind: baseKind === "ORDER_DELIVERED" ? "delivery" : "notice",
           ...copy,
           details: verified ? ["شمارهٔ سفارش " + job.orderId.slice(-8)] : [],
           action: { label: verified ? "مشاهدهٔ سفارش" : "ورود به حساب اوستا", url: link.href },

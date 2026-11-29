@@ -16,6 +16,7 @@ const icons: Record<string, string> = {
   "/orders#supplier-orders":
     "M3 7h11v9H3z M14 10h4l3 3v3h-7 M7.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z M17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
   "/receipts": "M6 3h12v18l-3-2-3 2-3-2-3 2V3Z M9 8h6 M9 12h6",
+  "/visits": "M4 19h16 M7 15v-4 M12 15V8 M17 15V5",
   "/tickets": "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z",
   "/users":
     "M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M22 20v-2a4 4 0 0 0-3-3.9 M16 3.2a4 4 0 0 1 0 7.6",
@@ -78,6 +79,7 @@ export function AdminNav({
       label: fa ? "عملیات فروش" : "Operations",
       links: [
         { path: "", label: fa ? "نمای کلی" : "Overview" },
+        { path: "/visits", label: fa ? "بازدید سایت" : "Site traffic" },
         { path: "/orders", label: labels.orders },
         ...(supplierQueue?.enabled
           ? [

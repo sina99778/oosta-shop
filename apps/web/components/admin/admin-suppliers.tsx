@@ -41,8 +41,8 @@ export function AdminSuppliers({ locale }: { locale: string }) {
           <h1>{fa ? "تأمین‌کننده‌ها و قیمت‌گذاری" : "Suppliers and pricing"}</h1>
           <p className={`${styles.today} max-w-3xl leading-7`}>
             {fa
-              ? "این بخش فقط کاتالوگ را می‌خواند. خرید خارجی و برداشت از کیف پول فعال نیست. ضمانت نامشخص بدون ضمانت محسوب می‌شود؛ مشخصات هر منبع پیش از اتصال به پلن باید تطبیق داده شوند."
-              : "This section reads catalogs only. Supplier purchases and wallet debits are disabled. Unspecified warranty is treated as no warranty. Review each source before mapping it."}
+              ? "موجودی کاتالوگ و تطابق آن با پلن‌های فروشگاه را بررسی کنید. ضمانت نامشخص بدون ضمانت محسوب می‌شود."
+              : "Review supplier stock and its mapping to storefront plans. Unspecified warranty is treated as no warranty."}
           </p>
         </div>
       </header>
@@ -84,6 +84,26 @@ export function AdminSuppliers({ locale }: { locale: string }) {
                         {new Date(s.catalog.fetchedAt).toLocaleString(fa ? "fa-IR" : "en-US")}
                       </time>
                     )}
+                    {s.stockAudit ? (
+                      <ul className="mb-3 grid gap-1 text-xs text-muted">
+                        <li>
+                          {fa ? "موجود بدون نگاشت معتبر" : "In stock without a valid mapping"} ·{" "}
+                          {s.stockAudit.stockedUnmapped.toLocaleString(locale)}
+                        </li>
+                        <li>
+                          {fa ? "شناسهٔ حذف‌شده" : "Missing mapped SKU"} ·{" "}
+                          {s.stockAudit.missing.toLocaleString(locale)}
+                        </li>
+                        <li>
+                          {fa ? "شرایط تغییرکرده" : "Changed mapped offer"} ·{" "}
+                          {s.stockAudit.changed.toLocaleString(locale)}
+                        </li>
+                      </ul>
+                    ) : s.stockAudit === null && s.configured ? (
+                      <p className="mb-3 text-xs text-muted">
+                        {fa ? "کاتالوگ تازه در دسترس نیست" : "No fresh catalog available"}
+                      </p>
+                    ) : null}
                     <Button
                       variant="outline"
                       size="sm"

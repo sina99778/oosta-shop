@@ -24,6 +24,8 @@ export function visitorHashFor(ip: string, userAgent: string): string {
 }
 
 const BOT_UA = /bot|crawl|spider|preview|fetch|monitor|curl|wget|lighthouse|headless/i;
+const PUBLIC_VISIT_PATH =
+  /^\/(?:en|fa)(?:\/(?:products|blog)(?:\/[a-z0-9-]+)?|\/p\/[a-z0-9-]+|\/support)?\/?$/;
 
 export const storefrontSteps = [
   "product_viewed",
@@ -68,7 +70,7 @@ export async function recordVisit(input: {
   if (BOT_UA.test(input.userAgent)) return;
   // Keep only the pathname (no query/hash) and skip non-storefront paths.
   const path = input.path.split(/[?#]/)[0].slice(0, 200);
-  if (!path.startsWith("/") || /^\/(en|fa)?\/?admin/.test(path)) return;
+  if (!PUBLIC_VISIT_PATH.test(path)) return;
 
   const country = /^[A-Za-z]{2}$/.test(input.country) ? input.country.toUpperCase() : "??";
   await prisma.visit.create({
@@ -109,7 +111,7 @@ export async function getVisitStats(): Promise<VisitStats> {
     rangeStats(tehranDayStart(29)),
     prisma.visit.groupBy({
       by: ["country"],
-      where: { createdAt: { gte: tehranDayStart(29) } },
+      where: { createdAt: { gte: tehranDayStart(29) }, country: { not: "??" } },
       _count: { _all: true },
       orderBy: { _count: { country: "desc" } },
       take: 10,

@@ -839,9 +839,12 @@ export async function approveReceipt(
       },
     });
   });
-  if (readManualSupplier(initial.order.paymentMetadata)) {
+  const manualMeta = readManualSupplier(initial.order.paymentMetadata);
+  const bluMeta = readBluInvoice(initial.order.paymentMetadata);
+  if (manualMeta) {
     void notifyPaidSupplierOrder(initial.orderId);
-  } else if (!readBluInvoice(initial.order.paymentMetadata)?.supplierCheckout)
+  }
+  if ((!manualMeta && !bluMeta?.supplierCheckout) || manualMeta?.combinedCart || bluMeta?.combinedCart)
     void lowStockWarning(initial.orderId)
       .then((warning) => (warning ? notifyAdmin(warning) : undefined))
       .catch(() => {});
@@ -862,8 +865,16 @@ export async function rejectReceipt(id: string, input: ReviewReceiptInput, admin
         where: { orderId: receipt.orderId, state: "AWAITING_PAYMENT" },
         data: { state: "REJECTED" },
       });
-      if (transitioned.count !== 1)
+      if (transitioned.count < 1)
         throw new AppError(409, "ALREADY_REVIEWED", "Order already reviewed");
+      await tx.inventoryItem.updateMany({
+        where: { status: "RESERVED", orderItem: { orderId: receipt.orderId } },
+        data: { status: "AVAILABLE", orderItemId: null },
+      });
+      await tx.cartLine.updateMany({
+        where: { orderId: receipt.orderId },
+        data: { orderId: null },
+      });
       await tx.receipt.updateMany({
         where: { orderId: receipt.orderId, status: "PENDING" },
         data: {
@@ -1016,6 +1027,7 @@ export async function listTickets(query: TicketsQuery) {
       orderId: t.orderId,
       messageCount: t._count.messages,
       user: t.user,
+      guestEmail: t.guestEmail,
       updatedAt: t.updatedAt,
     })),
     openCount,
@@ -1056,13 +1068,14 @@ export async function getTicket(id: string) {
 function serializeAdminTicket(
   ticket: Prisma.TicketGetPayload<{ include: typeof ticketDetailInclude }>,
 ) {
-  const { _count, createdAt: memberSince, ...user } = ticket.user;
+  const { user } = ticket;
   return {
     id: ticket.id,
     subject: ticket.subject,
     status: ticket.status,
-    user,
-    customer: { memberSince, orderCount: _count.orders },
+    user: user ? { id: user.id, name: user.name, email: user.email, phone: user.phone } : null,
+    guestEmail: ticket.guestEmail,
+    customer: user ? { memberSince: user.createdAt, orderCount: user._count.orders } : null,
     order: serializeOrderSummary(ticket.order),
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,
@@ -1138,18 +1151,50 @@ export async function getStats() {
 
   const [revenue30Rows, salesByDay, revenueTotalRows] = await Promise.all([
     prisma.$queryRaw<{ revenue: number }[]>`
-      SELECT COALESCE(SUM(CASE WHEN currency = 'IRT' THEN "totalAmount" * 10 ELSE "totalAmount" END), 0)::float AS revenue FROM orders
-      WHERE "paymentStatus" = 'PAID' AND "paidAt" >= NOW() - INTERVAL '30 days'`,
+      SELECT COALESCE(SUM(
+        CASE WHEN o.currency = 'IRT'
+          THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
+          ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
+        END
+      ), 0)::float AS revenue
+      FROM orders o
+      LEFT JOIN (
+        SELECT "orderId", SUM("refundedAmount") AS refunded
+        FROM order_items
+        GROUP BY "orderId"
+      ) r ON r."orderId" = o.id
+      WHERE o."paymentStatus" = 'PAID' AND o."paidAt" >= NOW() - INTERVAL '30 days'`,
     prisma.$queryRaw<{ day: string; count: number; revenue: number }[]>`
-      SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD') AS day,
+      SELECT to_char((o."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD') AS day,
              COUNT(*)::int AS count,
-             COALESCE(SUM(CASE WHEN currency = 'IRT' THEN "totalAmount" * 10 ELSE "totalAmount" END), 0)::float AS revenue
-      FROM orders
-      WHERE "paymentStatus" = 'PAID' AND "paidAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '13 days'
+             COALESCE(SUM(
+               CASE WHEN o.currency = 'IRT'
+                 THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
+                 ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
+               END
+             ), 0)::float AS revenue
+      FROM orders o
+      LEFT JOIN (
+        SELECT "orderId", SUM("refundedAmount") AS refunded
+        FROM order_items
+        GROUP BY "orderId"
+      ) r ON r."orderId" = o.id
+      WHERE o."paymentStatus" = 'PAID' AND o."paidAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '13 days'
       GROUP BY 1 ORDER BY 1`,
     prisma.$queryRaw<{ revenue: number }[]>`
-      SELECT COALESCE(SUM(CASE WHEN currency = 'IRT' THEN "totalAmount" * 10 ELSE "totalAmount" END), 0)::float AS revenue
-      FROM orders WHERE "paymentStatus" = 'PAID'`,
+      SELECT COALESCE(SUM(
+        CASE WHEN o.currency = 'IRT'
+          THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
+          ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
+        END
+      ), 0)::float AS revenue
+      FROM orders o
+      LEFT JOIN (
+        SELECT "orderId", SUM("refundedAmount") AS refunded
+        FROM order_items
+        GROUP BY "orderId"
+      ) r ON r."orderId" = o.id
+      WHERE o."paymentStatus" = 'PAID'`,
   ]);
 
   // Top products by units sold

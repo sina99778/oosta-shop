@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/api-error-message";
 import { notifyCartChanged } from "@/lib/cart-events";
 import { trackStorefrontStep } from "@/lib/storefront-metrics";
 import { Button } from "@/components/ui/button";
+import { CartAddedNotice } from "./checkout-ui";
 import { formatPrice } from "@/lib/format";
 import type { Locale } from "@/lib/i18n";
 import type { PlanDetail } from "@/lib/types";
@@ -79,9 +79,9 @@ export function SupplierQuotePanel({
   loginPath: string;
 }) {
   const fa = locale === "fa";
-  const router = useRouter();
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState(false);
   const [error, setError] = useState("");
   const active = useRef(true);
   const inFlight = useRef(false);
@@ -110,6 +110,7 @@ export function SupplierQuotePanel({
     if (inFlight.current || !token) return;
     inFlight.current = true;
     setBusy(true);
+    setAdded(false);
     setError("");
     setQuote(null);
     try {
@@ -135,11 +136,12 @@ export function SupplierQuotePanel({
     if (!token || inFlight.current || !canBuyFirmQuote(quote, plan.id)) return;
     inFlight.current = true;
     setBusy(true);
+    setAdded(false);
     setError("");
     try {
       await api.post("/cart/items", { planId: plan.id }, token);
       notifyCartChanged();
-      if (active.current) router.push(`/${locale}/cart`);
+      if (active.current) setAdded(true);
     } catch (error) {
       if (active.current) {
         setError(
@@ -232,6 +234,7 @@ export function SupplierQuotePanel({
                 {fa ? "افزودن به سبد خرید" : "Add to cart"}
               </Button>
             )}
+          {added && <CartAddedNotice locale={locale} onContinue={() => setAdded(false)} />}
         </div>
       )}
       <p className="text-xs leading-6 text-muted">

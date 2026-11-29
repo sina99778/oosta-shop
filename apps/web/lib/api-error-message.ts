@@ -52,6 +52,14 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "قیمت یا موجودی تغییر کرده است. گزینه را دوباره بررسی کن.",
     "Price or availability changed. Review the option again.",
   ],
+  INVITE_EMAIL_REQUIRED: [
+    "برای این پلن باید ایمیل دریافت دعوت‌نامه را وارد کنی.",
+    "Enter your invite email address for this plan.",
+  ],
+  SUPPLIER_INQUIRY_ONLY: [
+    "این پلن فقط با هماهنگی پشتیبانی قابل ثبت است.",
+    "This plan must be arranged with support.",
+  ],
   NO_CURRENT_OFFER: [
     "این گزینه فعلاً نزد تأمین‌کننده موجود نیست.",
     "This option is currently unavailable from the supplier.",

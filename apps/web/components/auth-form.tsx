@@ -119,7 +119,7 @@ export function AuthForm({
   }
 
   return (
-    <AuthShell auth={a} locale={locale} offer={mode === "signup"}>
+    <AuthShell auth={a} locale={locale} offer>
       {!verifySignup && (
         <nav className={styles.switcher} aria-label={fa ? "ورود و ثبت‌نام" : "Sign in and sign up"}>
           {(["login", "signup"] as const).map((route) => (

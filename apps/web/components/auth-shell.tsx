@@ -49,8 +49,8 @@ export function AuthShell({
                 <strong>{fa ? "۱۵٪ هدیهٔ اولین خرید" : "15% off your first purchase"}</strong>
                 <p>
                   {fa
-                    ? "کد هدیه در صندوق پیام حسابت است."
-                    : "Find your welcome code in your account inbox."}
+                    ? "روی اولین فاکتور به‌صورت خودکار اعمال می‌شود (و در صندوق پیام هم ذخیره است)."
+                    : "Applied automatically on your first invoice (and saved in your inbox)."}
                 </p>
               </div>
             )}

@@ -34,7 +34,7 @@ export const supplierEndpoints: Record<
     label: "PremiKeyBot",
   },
   ventebot: {
-    url: "https://web-production-1c7b1.up.railway.app/api/reseller/products",
+    url: "https://batman.sarl/api/reseller/products",
     header: "X-Reseller-Key",
     env: "VENTEBOT_API_KEY",
     label: "VenteBot",
@@ -57,20 +57,33 @@ export const offerSchema = z
     stock: z.number().int().min(0).max(10000000).nullable(),
     onRequest: z.boolean(),
     delivery: z.enum(["AUTOMATIC", "MANUAL", "UNVERIFIED"]),
+    requiresCustomerEmail: z.boolean().optional(),
     warranty: z.object({
       kind: z.enum(["NONE", "WARRANTED"]),
       days: z.number().int().min(0).max(3650),
     }),
     flags: z.array(z.string()).max(10),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+    relistKey: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
   .strict();
 export type Offer = z.infer<typeof offerSchema>;
-export function isReviewedPremiKeyPlus(offer: Offer) {
+export function isReviewedPremiKeyBestSeller(offer: Offer) {
   return (
     offer.supplier === "canboso2" &&
-    offer.externalId === "6a7347f6b1446d1a93c12cdf" &&
-    offer.fingerprint === "4aa7403e67eac18477ea506ddbfd8210138c4c2b82caf7ff45ae323e4c29b3c2"
+    offer.externalId === "6a66defc3619f83cd25cc17d" &&
+    offer.fingerprint === "5ae771c066854b1015cde6a65eac8ef86e45232e948824d76829e288a0715aaf"
+  );
+}
+export function isReviewedPremiKeyPlus(offer: Offer) {
+  return (
+    isReviewedPremiKeyBestSeller(offer) ||
+    (offer.supplier === "canboso2" &&
+      offer.externalId === "6a7347f6b1446d1a93c12cdf" &&
+      offer.fingerprint === "4aa7403e67eac18477ea506ddbfd8210138c4c2b82caf7ff45ae323e4c29b3c2")
   );
 }
 
@@ -202,26 +215,35 @@ export function normalizeCatalog(supplier: SupplierId, body: unknown, now = new 
           : 0;
       // Unknown warranty is NONE by explicit store policy; raw source text remains visible to reviewers.
       const warranty = { kind: days > 0 ? ("WARRANTED" as const) : ("NONE" as const), days };
+      const identity = [
+        name,
+        description,
+        currency,
+        rawType,
+        p.delivery_type ?? null,
+        delivery,
+        p.is_unlimited ?? null,
+        flags,
+        p.requires_email ?? null,
+        p.auto_delivery ?? null,
+        days,
+        ...(digital ? [p.min_qty, p.max_qty] : []),
+      ];
       const fingerprint = createHash("sha256")
-        .update(
-          JSON.stringify([
-            supplier,
-            externalId,
-            name,
-            description,
-            currency,
-            rawType,
-            p.delivery_type ?? null,
-            delivery,
-            p.is_unlimited ?? null,
-            flags,
-            p.requires_email ?? null,
-            p.auto_delivery ?? null,
-            days,
-            ...(digital ? [p.min_qty, p.max_qty] : []),
-          ]),
-        )
+        .update(JSON.stringify([supplier, externalId, ...identity]))
         .digest("hex");
+      const relistKey = createHash("sha256")
+        .update(JSON.stringify([supplier, ...identity]))
+        .digest("hex");
+      const reqs = obj(p.purchaseRequirements);
+      const requiresCustomerEmail =
+        supplier.startsWith("canboso") &&
+        p.productType === "slot" &&
+        reqs.customerEmail === true &&
+        !reqs.allowedMonths &&
+        !flags.includes("SENSITIVE_MANUAL_FLOW")
+          ? true
+          : undefined;
       const offer = offerSchema.parse({
         supplier,
         externalId,
@@ -237,9 +259,11 @@ export function normalizeCatalog(supplier: SupplierId, body: unknown, now = new 
             rawType === "upgrade_account" ||
             rawType === "activation"),
         delivery,
+        ...(requiresCustomerEmail ? { requiresCustomerEmail } : {}),
         warranty,
         flags,
         fingerprint,
+        relistKey,
       });
       if (p.api_test === true) {
         rejected++;

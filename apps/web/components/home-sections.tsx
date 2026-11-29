@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { assetUrl } from "@/lib/api";
+import { dedupePlans, plansByAvailability } from "@/lib/product-availability";
 import { fetchJson } from "@/lib/seo";
 import { HomeCatalog } from "./home-catalog";
 import { HomeCompare, type CompareProduct } from "./home-compare";
@@ -36,11 +37,11 @@ export async function HomeSections({
   supportHref: string;
 }) {
   const [categoryData, productData, blogData, ...compared] = await Promise.all([
-    fetchJson<{ categories: Category[] }>("/categories"),
-    fetchJson<Paginated<ProductSummary>>("/products?pageSize=8&sort=recommended", 15),
-    fetchJson<{ posts: BlogPostSummary[] }>("/blog"),
+    fetchJson<{ categories: Category[] }>("/categories", 30),
+    fetchJson<Paginated<ProductSummary>>("/products?pageSize=8&sort=recommended", 0),
+    fetchJson<{ posts: BlogPostSummary[] }>("/blog", 30),
     ...COMPARE_SLUGS.map((slug) =>
-      fetchJson<{ product: ProductDetail }>(`/products/${encodeURIComponent(slug)}`, 60),
+      fetchJson<{ product: ProductDetail }>(`/products/${encodeURIComponent(slug)}`, 0),
     ),
   ]);
   // eslint-disable-next-line react-hooks/purity -- This server component validates cached prices at request time.
@@ -57,9 +58,10 @@ export async function HomeSections({
   const categories = categoryData?.categories ?? [];
   const comparison: CompareProduct[] = compared.flatMap((entry) => {
     const product = entry?.product;
-    const plans = product?.plans.filter((plan) => plan.availability !== "OUT_OF_STOCK") ?? [];
-    return product && plans.length
-      ? [{ name: product.name, slug: product.slug, plans: plans.slice(0, 4) }]
+    const plans = (product?.plans ?? []).filter((plan) => plan.availability !== "OUT_OF_STOCK");
+    const unique = dedupePlans(plansByAvailability(plans));
+    return product && unique.length
+      ? [{ name: product.name, slug: product.slug, plans: unique.slice(0, 4) }]
       : [];
   });
   const shortcuts = ["chatgpt", "gemini", "cursor", "canva", "capcut"].flatMap((slug) =>
@@ -195,9 +197,7 @@ export async function HomeSections({
                 type="search"
                 dir="auto"
                 maxLength={100}
-                placeholder={
-                  fa ? "مثلاً «ویرایش ویدیو» یا ChatGPT" : "e.g. “video editing” or ChatGPT"
-                }
+                placeholder={fa ? "نام محصول را بنویسید" : "Enter a product name"}
               />
               <Button type="submit" size="lg">
                 {fa ? "جست‌وجو" : "Search"}

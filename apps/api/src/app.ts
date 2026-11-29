@@ -16,7 +16,7 @@ import { catalogRouter } from "./modules/catalog/catalog.routes";
 import { bluEventRouter } from "./modules/orders/blu-events";
 import { ordersRouter } from "./modules/orders/orders.routes";
 import { paymentsRouter } from "./modules/payments/payments.routes";
-import { ticketsRouter } from "./modules/tickets/tickets.routes";
+import { createGuestTicketsRouter, ticketsRouter } from "./modules/tickets/tickets.routes";
 import { blogRouter, blogAdminRouter } from "./modules/blog/blog.routes";
 import { pagesRouter, pagesAdminRouter } from "./modules/pages/pages.routes";
 import { analyticsRouter } from "./modules/analytics/analytics.routes";
@@ -33,6 +33,7 @@ export function createApp(
   options: {
     supplierAdapters?: SupplierRegistry;
     sendPasswordResetEmail?: SendMail;
+    guestCaptchaAnswer?: () => string;
   } = {},
 ) {
   const app = express();
@@ -95,7 +96,7 @@ export function createApp(
   app.use("/supplier-quotes", supplierQuoteRouter);
   app.use("/supplier-checkout", supplierCheckoutRouter(supplierCheckout));
   app.use("/payments", paymentsRouter);
-  app.use("/tickets", ticketsRouter);
+  app.use("/tickets", createGuestTicketsRouter(options.guestCaptchaAnswer), ticketsRouter);
   app.use(blogRouter); // public blog
   app.use(pagesRouter); // public CMS pages
   app.use(settingsRouter); // public site settings (theme/hero overrides)

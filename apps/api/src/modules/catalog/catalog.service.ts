@@ -317,6 +317,9 @@ export async function listProducts(query: ListProductsQuery) {
         { variant: { equals: Prisma.AnyNull }, source: "INTERNAL" },
       ],
     });
+  if (query.duration === "30") planFilters.push({ durationDays: { gte: 25, lte: 35 } });
+  if (query.duration === "90") planFilters.push({ durationDays: { gte: 80, lte: 100 } });
+  if (query.duration === "365") planFilters.push({ durationDays: { gte: 350, lte: 370 } });
   const matchingPlans = { isActive: true, AND: planFilters } satisfies Prisma.ProductPlanWhereInput;
   if (planFilters.length) where.plans = { some: matchingPlans };
   if (query.inStock) where.id = { in: await purchasableProductIds(where, matchingPlans) };
@@ -363,21 +366,28 @@ export async function listProducts(query: ListProductsQuery) {
       const sales = await paidSales(ranked.map((item) => item.id));
       ranked.sort((a, b) => (sales.get(b.id) ?? 0) - (sales.get(a.id) ?? 0) || familiarFirst(a, b));
     } else {
+      const purchasable =
+        query.sort === "recommended" && !query.inStock
+          ? new Set(await purchasableProductIds(where, matchingPlans))
+          : null;
       ranked.sort(
         (a, b) =>
-          Math.max(0, b.sortOrder) - Math.max(0, a.sortOrder) ||
-          (query.sort === "recommended" ? familiarFirst(a, b) : 0) ||
+          (purchasable ? Number(purchasable.has(b.id)) - Number(purchasable.has(a.id)) : 0) ||
+          (query.sort === "recommended"
+            ? Math.max(0, b.sortOrder) - Math.max(0, a.sortOrder) || familiarFirst(a, b)
+            : 0) ||
           b.createdAt.getTime() - a.createdAt.getTime() ||
           a.id.localeCompare(b.id),
       );
     }
   }
-  const pageIds = ranked?.slice(start, start + query.pageSize).map((item) => item.id);
-  const matchingIds = pageIds ?? searchMatches?.map((item) => item.id);
+  const pageIds =
+    ranked && !query.maxPrice ? ranked.slice(start, start + query.pageSize).map((item) => item.id) : null;
+  const matchingIds = pageIds ?? (ranked ?? searchMatches)?.map((item) => item.id);
   const products = await prisma.product.findMany({
     // AND keeps filter id sets (in stock only) intact when search narrows the page.
     where: matchingIds ? { AND: [where, { id: { in: matchingIds } }] } : where,
-    include: { category: true, plans: { where: { isActive: true } } },
+    include: { category: true, plans: { where: matchingPlans } },
     omit: omitImageData,
     orderBy,
   });
@@ -391,17 +401,24 @@ export async function listProducts(query: ListProductsQuery) {
     availableCountByProduct(ids),
     ratingByProduct(ids),
   ]);
-  const summaries = products.map((product) =>
+  const displayedPrice = (product: ProductSummary) => {
+    if (product.priceFrom !== null) return comparablePrice(product.priceFrom, product.currency);
+    const estimate = product.indicativePriceFrom;
+    return estimate ? comparablePrice(estimate.amount, estimate.currency) : null;
+  };
+  let summaries = products.map((product) =>
     toSummary(product, availMap.get(product.id), ratingMap.get(product.id), sourceStatus),
   );
+  if (query.maxPrice !== undefined) {
+    const cap = comparablePrice(query.maxPrice, "IRR");
+    summaries = summaries.filter((product) => {
+      const price = displayedPrice(product);
+      return price !== null && price <= cap;
+    });
+  }
 
   if (query.sort === "price_asc" || query.sort === "price_desc") {
     const direction = query.sort === "price_asc" ? 1 : -1;
-    const displayedPrice = (product: ProductSummary) => {
-      if (product.priceFrom !== null) return comparablePrice(product.priceFrom, product.currency);
-      const estimate = product.indicativePriceFrom;
-      return estimate ? comparablePrice(estimate.amount, estimate.currency) : null;
-    };
     summaries.sort((a, b) => {
       const left = displayedPrice(a);
       const right = displayedPrice(b);
@@ -415,9 +432,12 @@ export async function listProducts(query: ListProductsQuery) {
         availabilityOrder.indexOf(b.availability) - availabilityOrder.indexOf(a.availability) ||
         familiarFirst(a, b),
     );
+  } else if (ranked && query.maxPrice !== undefined) {
+    const rankIndex = new Map(ranked.map((item, i) => [item.id, i]));
+    summaries.sort((a, b) => (rankIndex.get(a.id) ?? 0) - (rankIndex.get(b.id) ?? 0));
   }
 
-  const total = ranked?.length ?? summaries.length;
+  const total = pageIds && ranked ? ranked.length : summaries.length;
   const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
   const byId = pageIds ? new Map(summaries.map((item) => [item.id, item])) : null;
   const items =
@@ -431,32 +451,78 @@ export async function listProducts(query: ListProductsQuery) {
   };
 }
 
+const PURCHASABLE_CACHE_TTL_MS = 5_000;
+const purchasableCache = new Map<string, { expiresAt: number; ids: readonly string[] }>();
+const purchasableInFlight = new Map<string, Promise<readonly string[]>>();
+
 // Ids of active products with at least one purchasable plan (local or supplier stock,
 // or a priced-on-request supplier offer). Used by the "in stock only" filter.
-async function purchasableProductIds(
+async function computePurchasableProductIds(
   where: Prisma.ProductWhereInput,
   matchingPlans: Prisma.ProductPlanWhereInput,
 ): Promise<string[]> {
   const products = await prisma.product.findMany({
     where,
-    include: { category: true, plans: { where: matchingPlans } },
-    omit: omitImageData,
+    select: {
+      id: true,
+      plans: {
+        where: matchingPlans,
+        select: {
+          id: true,
+          source: true,
+          variant: true,
+          supplierMappings: true,
+          durationDays: true,
+          supplierInquiryOnly: true,
+        },
+      },
+    },
   });
   if (!products.length) return [];
   const [sourceStatus, availMap] = await Promise.all([
     sourceStates(
       products.flatMap((p) => p.plans),
-      true,
+      false,
     ),
     availableCountByProduct(products.map((p) => p.id)),
   ]);
   return products
-    .filter(
-      (product) =>
-        toSummary(product, availMap.get(product.id), undefined, sourceStatus).availability !==
-        "OUT_OF_STOCK",
-    )
+    .filter((product) => {
+      const local = availMap.get(product.id);
+      return product.plans.some(
+        (plan) =>
+          (plan.source !== "SUPPLIER" && (local?.get(plan.id) ?? 0) > 0) ||
+          Boolean(sourceStatus.get(plan.id)?.inStock),
+      );
+    })
     .map((product) => product.id);
+}
+
+// shortcut: 5s in-memory TTL for stock-order ranking; upgrade to invalidation on inventory/catalog mutations if multi-instance API is added.
+async function purchasableProductIds(
+  where: Prisma.ProductWhereInput,
+  matchingPlans: Prisma.ProductPlanWhereInput,
+): Promise<string[]> {
+  if (process.env.NODE_ENV !== "production") {
+    return computePurchasableProductIds(where, matchingPlans);
+  }
+  const key = JSON.stringify([where, matchingPlans]);
+  const hit = purchasableCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return [...hit.ids];
+  const inflight = purchasableInFlight.get(key);
+  if (inflight) return [...(await inflight)];
+  const promise = computePurchasableProductIds(where, matchingPlans)
+    .then((ids) => {
+      if (purchasableCache.size >= 50) purchasableCache.clear();
+      const frozen = Object.freeze([...ids]);
+      purchasableCache.set(key, { expiresAt: Date.now() + PURCHASABLE_CACHE_TTL_MS, ids: frozen });
+      return frozen;
+    })
+    .finally(() => {
+      purchasableInFlight.delete(key);
+    });
+  purchasableInFlight.set(key, promise);
+  return [...(await promise)];
 }
 
 export async function getBestselling(limit: number) {
@@ -501,7 +567,9 @@ export async function getBestselling(limit: number) {
 export async function getPublicCartPlans(planIds: string[]) {
   const plans = await prisma.productPlan.findMany({
     where: { id: { in: planIds }, isActive: true, product: { isActive: true } },
-    include: { product: { select: { name: true, slug: true } } },
+    include: {
+      product: { select: { id: true, name: true, slug: true, image: true, imageMimeType: true } },
+    },
   });
   const [stock, suppliers] = await Promise.all([
     availableCountByProduct([...new Set(plans.map((plan) => plan.productId))]),
@@ -513,8 +581,11 @@ export async function getPublicCartPlans(planIds: string[]) {
       plan.source === "SUPPLIER" ? 0 : (stock.get(plan.productId)?.get(plan.id) ?? 0);
     return {
       planId: plan.id,
+      productId: plan.product.id,
       product: plan.product.name,
       slug: plan.product.slug,
+      image: plan.product.image,
+      hasImage: Boolean(plan.product.imageMimeType),
       label: plan.label,
       availability: planAvailability(localStock, supplier),
       currency: plan.currency,
@@ -560,6 +631,10 @@ export async function getProductBySlug(slug: string) {
       source: plan.source,
       quoteRequired: plan.source === "SUPPLIER",
       supplierInquiryOnly: plan.supplierInquiryOnly,
+      supplierCheckoutEligible:
+        plan.source === "SUPPLIER" ? (source?.checkoutEligible ?? false) : true,
+      supplierEmailRequired:
+        plan.source === "SUPPLIER" ? (source?.emailRequired ?? false) : false,
       indicativePrice: source?.indicativePrice ?? null,
       supplierStockUnconfirmed: source?.stockUnconfirmed ?? false,
       price: plan.source === "SUPPLIER" ? 0 : view.price,
@@ -574,16 +649,25 @@ export async function getProductBySlug(slug: string) {
     };
   });
   if (product.slug === "chatgpt") {
-    const preferred = plans.find(
-      (plan) =>
-        plan.durationDays === 30 &&
-        plan.variant?.plan === "ChatGPT Plus" &&
-        plan.variant.access === "PERSONAL" &&
-        plan.variant.fulfillment === "ACCOUNT" &&
-        plan.variant.warranty.kind === "WARRANTED" &&
-        plan.variant.warranty.days === 30 &&
-        plan.variant.warranty.coverage === "FULL",
-    );
+    const isBuyable = (plan: (typeof plans)[number]) =>
+      plan.inStock && plan.availability !== "ON_REQUEST" && plan.supplierCheckoutEligible !== false;
+    const planPrice = (plan: (typeof plans)[number]) =>
+      plan.indicativePrice?.amount ??
+      (plan.effectivePrice > 0 ? plan.effectivePrice : Number.MAX_SAFE_INTEGER);
+    const preferred = plans
+      .filter(
+        (plan) =>
+          plan.durationDays === 30 &&
+          plan.variant?.plan === "ChatGPT Plus" &&
+          plan.variant.access === "PERSONAL" &&
+          plan.variant.fulfillment === "ACCOUNT" &&
+          plan.variant.warranty.kind === "WARRANTED" &&
+          plan.variant.warranty.days === 30 &&
+          plan.variant.warranty.coverage === "FULL",
+      )
+      .sort(
+        (a, b) => Number(isBuyable(b)) - Number(isBuyable(a)) || planPrice(a) - planPrice(b),
+      )[0];
     if (preferred)
       plans.sort((a, b) => Number(b.id === preferred.id) - Number(a.id === preferred.id));
   }
@@ -637,7 +721,7 @@ async function getRelated(productId: string, categoryId: string, limit: number) 
     omit: omitImageData,
     orderBy: [{ sortOrder: "desc" }, { createdAt: "desc" }],
   });
-  const selected = products.sort(familiarFirst).slice(0, limit);
+  const selected = products.sort(familiarFirst).slice(0, Math.max(limit * 4, 16));
   const ids = selected.map((p) => p.id);
   const [sourceStatus, availMap, ratingMap] = await Promise.all([
     sourceStates(
@@ -647,7 +731,10 @@ async function getRelated(productId: string, categoryId: string, limit: number) 
     availableCountByProduct(ids),
     ratingByProduct(ids),
   ]);
-  return selected.map((p) => toSummary(p, availMap.get(p.id), ratingMap.get(p.id), sourceStatus));
+  return selected
+    .map((p) => toSummary(p, availMap.get(p.id), ratingMap.get(p.id), sourceStatus))
+    .sort((a, b) => availabilityOrder.indexOf(b.availability) - availabilityOrder.indexOf(a.availability))
+    .slice(0, limit);
 }
 
 // Public: raw bytes of a product's primary image (the only query that selects imageData).

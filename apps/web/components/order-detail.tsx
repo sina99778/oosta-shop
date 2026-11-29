@@ -156,7 +156,32 @@ export function OrderDetail({
               <Card key={item.id} className={styles.vaultCard}>
                 <div className={styles.factRow}>
                   <div>
-                    <p className="font-semibold">{item.product.name}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-semibold">{item.product.name}</p>
+                      {item.deliveryStatus && item.deliveryStatus !== "PENDING" && (
+                        <Badge
+                          tone={
+                            item.deliveryStatus === "DELIVERED"
+                              ? "success"
+                              : item.deliveryStatus === "REFUNDED"
+                                ? "danger"
+                                : "muted"
+                          }
+                        >
+                          {item.deliveryStatus === "DELIVERED"
+                            ? fa
+                              ? "تحویل شد"
+                              : "Delivered"
+                            : item.deliveryStatus === "REFUNDED"
+                              ? fa
+                                ? "بازپرداخت شد"
+                                : "Refunded"
+                              : fa
+                                ? "در حال تأمین"
+                                : "Fulfilling"}
+                        </Badge>
+                      )}
+                    </div>
                     <p className="text-sm text-muted">
                       <bdi>{planDisplayLabel(item.plan.label, locale === "fa")}</bdi> · ×
                       {item.quantity}
@@ -165,11 +190,25 @@ export function OrderDetail({
                           {variantDescription(item.plan.variant, locale === "fa")}
                         </span>
                       )}
+                      {item.customerEmail && (
+                        <span className="mt-1 block text-xs">
+                          {fa ? "ایمیل دعوت‌نامه: " : "Invite email: "}
+                          <bdi dir="ltr">{item.customerEmail}</bdi>
+                        </span>
+                      )}
                     </p>
                   </div>
-                  <span className="font-semibold">
-                    {formatPrice(item.lineTotal, order.currency, locale)}
-                  </span>
+                  <div className="text-end">
+                    <span className="font-semibold">
+                      {formatPrice(item.lineTotal, order.currency, locale)}
+                    </span>
+                    {(item.refundedAmount ?? 0) > 0 && (
+                      <span className="mt-1 block text-xs text-danger">
+                        {fa ? "بازپرداخت: " : "Refunded: "}
+                        {formatPrice(item.refundedAmount!, order.currency, locale)}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {item.renewal && (
@@ -200,7 +239,13 @@ export function OrderDetail({
                     <span>{d.vault}</span>
                   </div>
                   {item.credentials.length === 0 ? (
-                    <p className="text-sm text-muted">{d.noCredentials}</p>
+                    <p className="text-sm text-muted">
+                      {item.deliveryStatus === "REFUNDED"
+                        ? fa
+                          ? "سهم پرداختی این قلم بازپرداخت شده است."
+                          : "The paid share for this item has been refunded."
+                        : d.noCredentials}
+                    </p>
                   ) : (
                     <div className="space-y-2">
                       {item.credentials.map((cred) => (

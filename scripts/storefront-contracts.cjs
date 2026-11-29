@@ -265,6 +265,11 @@ assert.match(header(), /<a(?=[^>]*href="\/fa\/products")(?=[^>]*aria-current="pa
 assert.match(header(), /aria-expanded="false" aria-controls="mobile-navigation"/);
 assert.match(header(), /<nav id="mobile-navigation"[^>]*hidden=""/);
 assert(!header().includes('href="/fa/admin"'));
+assert(header().includes('href="/fa/p/contact"'), "Guest header must link to public support");
+assert(
+  !header().includes('href="/fa/support"'),
+  "Guest navigation should not require a ticket session",
+);
 assert(!header().includes('aria-label="سبد خرید (۲)"'));
 headerUser = { role: "USER", name: "Fixture" };
 assert(!header().includes('href="/fa/admin"'));
@@ -297,6 +302,9 @@ assert(footer.includes('href="#oosta-page-top"'));
 assert(!footer.includes("/site-assets/enamad"));
 assert(footer.includes('href="/fa/support"'));
 assert(footer.includes('href="https://t.me/m/FixtureSupport"'));
+assert(footer.includes('href="mailto:support@oostaai.store"'));
+assert(footer.includes("support@oostaai.store"));
+assert(footer.includes("همه‌روزه ۹ تا ۲۱"));
 for (const slug of ["terms", "return-policy", "privacy-policy"]) {
   assert(footer.includes(`href="/fa/p/${slug}"`));
 }
@@ -306,15 +314,33 @@ const withBadge = renderToStaticMarkup(
     dict: dict.footer,
     nav: dict.nav,
     config: {
-      settings: { enamadLink: "javascript:blocked", contactTelegram: "https://t.me@other.invalid" },
+      settings: {
+        enamadLink: "javascript:blocked",
+        contactTelegram: "https://t.me@other.invalid",
+        contactEmail: "javascript:bad",
+      },
       enamadBadge: true,
     },
   }),
 );
 assert(withBadge.includes('href="https://t.me/oostaAiSupport"'));
+assert(withBadge.includes('href="mailto:support@oostaai.store"'));
 assert(!withBadge.includes("other.invalid"));
 assert(withBadge.includes("/site-assets/enamad"));
 assert(!withBadge.includes("javascript:"));
+const withCustomEmail = renderToStaticMarkup(
+  React.createElement(Footer, {
+    locale: "fa",
+    dict: dict.footer,
+    nav: dict.nav,
+    config: {
+      settings: { contactEmail: "help@oostaai.store" },
+      enamadBadge: false,
+    },
+  }),
+);
+assert(withCustomEmail.includes('href="mailto:help@oostaai.store"'));
+assert(withCustomEmail.includes("help@oostaai.store"));
 const officialBadge = renderToStaticMarkup(
   React.createElement(Footer, {
     locale: "fa",
