@@ -260,7 +260,7 @@ async function main() {
   assert.equal(privateReview.statusCode, 200, privateReview.body);
   const privateInvoice = privateReview.json().invoice;
   assert.equal(privateInvoice.total, "10050");
-  assert.deepEqual(privateInvoice.methods, { online: false, cardToCard: true });
+  assert.deepEqual(privateInvoice.methods, { online: false, digipay: false, cardToCard: true });
   const privatePayment = {
     total: privateInvoice.total,
     subtotal: privateInvoice.subtotal,
@@ -736,6 +736,122 @@ async function main() {
   assert.equal(await stepCount("cart_payment_started"), beforePay + 1);
   console.log(
     "PASS: cart_invoice_reviewed counts repeated successful reviews and cart_payment_started counts new order starts without double-counting retries",
+  );
+
+  // DigiPay pending-order cancel + 30-minute abandoned online expiry
+  const digipayBuyer = await prisma.user.create({
+    data: { name: "Digipay cancel test", passwordHash: "unused" },
+  });
+  const pendingDigipayOrder = await prisma.order.create({
+    data: {
+      userId: digipayBuyer.id,
+      totalAmount: 2000000,
+      currency: "IRR",
+      paymentStatus: "PENDING",
+      paymentProvider: "DIGIPAY",
+      paymentAuthority: "v2:digipay-cancel-test",
+    },
+  });
+  const digipayLine = await prisma.cartLine.create({
+    data: {
+      userId: digipayBuyer.id,
+      planId: plans[0].id,
+      amount: 2000000,
+      currency: "IRR",
+      signature: "sig-digipay-cancel",
+      expiresAt: new Date(Date.now() + CART_LIFETIME),
+      orderId: pendingDigipayOrder.id,
+    },
+  });
+  const pendingFulfillment = await prisma.supplierFulfillment.create({
+    data: {
+      orderId: pendingDigipayOrder.id,
+      reference: "ref-digipay-cancel-test",
+      supplier: "GDT",
+      externalId: "ext-1",
+      variantKey: "vk-1",
+      fingerprint: "fp-1",
+      quoteId: "q-1",
+      maximumCost: 1,
+      currency: "USD",
+      expiresAt: new Date(Date.now() + CART_LIFETIME),
+      state: "AWAITING_PAYMENT",
+    },
+  });
+  assert.equal(
+    (await call("POST", `/orders/${pendingDigipayOrder.id}/cancel`, {}, other)).statusCode,
+    404,
+  );
+  const cancelRes = await call("POST", `/orders/${pendingDigipayOrder.id}/cancel`, {}, digipayBuyer);
+  assert.equal(cancelRes.statusCode, 200, cancelRes.body);
+  assert.equal(cancelRes.json().paymentStatus, "EXPIRED");
+  assert.equal(
+    (await prisma.order.findUniqueOrThrow({ where: { id: pendingDigipayOrder.id } })).paymentStatus,
+    "EXPIRED",
+  );
+  assert.equal(
+    (await prisma.cartLine.findUniqueOrThrow({ where: { id: digipayLine.id } })).orderId,
+    null,
+  );
+  assert.equal(
+    (await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id: pendingFulfillment.id } }))
+      .state,
+    "NO_CHARGE",
+  );
+  const cancelAgain = await call(
+    "POST",
+    `/orders/${pendingDigipayOrder.id}/cancel`,
+    {},
+    digipayBuyer,
+  );
+  assert.equal(cancelAgain.statusCode, 200, cancelAgain.body);
+
+  const paidDigipayOrder = await prisma.order.create({
+    data: {
+      userId: digipayBuyer.id,
+      totalAmount: 2000000,
+      currency: "IRR",
+      paymentStatus: "PAID",
+      paymentProvider: "DIGIPAY",
+      paymentAuthority: "v2:digipay-paid-test",
+      paymentRefId: "track-paid",
+      paidAt: new Date(),
+    },
+  });
+  const cancelPaidRes = await call(
+    "POST",
+    `/orders/${paidDigipayOrder.id}/cancel`,
+    {},
+    digipayBuyer,
+  );
+  assert.equal(cancelPaidRes.statusCode, 409, cancelPaidRes.body);
+  assert.equal(cancelPaidRes.json().error.code, "ORDER_CANNOT_CANCEL");
+
+  const staleDigipayOrder = await prisma.order.create({
+    data: {
+      userId: digipayBuyer.id,
+      totalAmount: 2000000,
+      currency: "IRR",
+      paymentStatus: "PENDING",
+      paymentProvider: "DIGIPAY",
+      paymentAuthority: "v2:digipay-stale-test",
+    },
+  });
+  await prisma.cartLine.update({
+    where: { id: digipayLine.id },
+    data: { orderId: staleDigipayOrder.id },
+  });
+  await releaseExpiredCart(new Date(Date.now() + 31 * 60_000));
+  assert.equal(
+    (await prisma.order.findUniqueOrThrow({ where: { id: staleDigipayOrder.id } })).paymentStatus,
+    "EXPIRED",
+  );
+  assert.equal(
+    (await prisma.cartLine.findUniqueOrThrow({ where: { id: digipayLine.id } })).orderId,
+    null,
+  );
+  console.log(
+    "PASS: DigiPay pending-order cancel releases cart & fulfillment safely, rejects PAID orders, and auto-expires after 30m",
   );
 }
 

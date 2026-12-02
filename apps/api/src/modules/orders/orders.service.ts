@@ -12,6 +12,12 @@ import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { AppError } from "../../utils/httpError";
 import { getPaymentProvider, getPaymentProviderForOrder } from "../payments/provider";
+import {
+  deliverDigipayPurchase,
+  isDigipayEnabled,
+  verifyDigipayPurchase,
+} from "../payments/digipay";
+import type { SupplierCheckout } from "../suppliers/checkout";
 import { getGatewayConfig, isOnlinePaymentBlocked } from "../../lib/gatewayConfig";
 import { lockOrder } from "../../lib/orderLock";
 import { notifyAdmin, notifySupplierReceipt } from "../../bot";
@@ -518,14 +524,28 @@ export async function verifyAndDeliver(authority: string, status: string) {
     return recordVerificationFailure(order.id);
   }
 
+  return deliverVerifiedOrder(order, verification.refId);
+}
+
+async function deliverVerifiedOrder(
+  order: {
+    id: string;
+    paymentProvider: string | null;
+    totalAmount: Prisma.Decimal;
+    currency: string;
+    paymentMetadata: Prisma.JsonValue;
+  },
+  refId: string | null,
+) {
+  const metadata = order.paymentMetadata as Prisma.JsonObject | null;
   let delivered: boolean;
   try {
-    delivered = await deliverOrder(order.id, verification.refId);
+    delivered = await deliverOrder(order.id, refId);
   } catch (error) {
     if (
       error instanceof AppError &&
       error.code === "ORDER_CLOSED" &&
-      order.paymentProvider === "ZARINPAL" &&
+      (order.paymentProvider === "ZARINPAL" || order.paymentProvider === "DIGIPAY") &&
       metadata?.cartStockHeld === true
     ) {
       // A positively verified late charge must remain visible for reconciliation.
@@ -533,7 +553,7 @@ export async function verifyAndDeliver(authority: string, status: string) {
         where: { id: order.id, paymentStatus: "EXPIRED" },
         data: {
           paymentStatus: "PAID_PENDING_FULFILLMENT",
-          paymentRefId: verification.refId,
+          paymentRefId: refId,
           paidAt: new Date(),
           paymentMetadata: { ...metadata, lateCartPayment: true },
         },
@@ -557,7 +577,7 @@ export async function verifyAndDeliver(authority: string, status: string) {
         },
         data: {
           paymentStatus: "PAID_PENDING_FULFILLMENT",
-          paymentRefId: verification.refId,
+          paymentRefId: refId,
           paidAt: new Date(),
         },
       });
@@ -583,6 +603,76 @@ export async function verifyAndDeliver(authority: string, status: string) {
   if (delivered) void notifySale(order.id).catch(() => {});
 
   return { status: "paid" as const, orderId: order.id };
+}
+
+export async function handleDigipayCallback(input: {
+  providerId: string;
+  trackingCode: string;
+  type: number;
+  result: string;
+  supplierCheckout: SupplierCheckout;
+}): Promise<{ status: "paid" | "pending" | "failed"; orderId: string }> {
+  const order = await prisma.order.findUnique({
+    where: { id: input.providerId },
+    include: {
+      items: { include: { product: { select: { name: true } } } },
+      supplierCheckoutQuotes: { select: { id: true } },
+    },
+  });
+  if (!order || order.paymentProvider !== "DIGIPAY") {
+    throw new AppError(404, "NOT_FOUND", "No DigiPay order found for this callback");
+  }
+  if (order.paymentStatus === "PAID") {
+    return { status: "paid", orderId: order.id };
+  }
+  if (order.paymentStatus === "PAID_PENDING_FULFILLMENT" && order.paidAt) {
+    return { status: "pending", orderId: order.id };
+  }
+  if (order.paymentStatus === "REFUNDED") {
+    throw new AppError(409, "ORDER_CLOSED", "Order is closed");
+  }
+  if (
+    !input.trackingCode ||
+    !Number.isInteger(input.type) ||
+    input.result.toUpperCase() === "FAILURE"
+  ) {
+    return recordVerificationFailure(order.id);
+  }
+  const metadata = order.paymentMetadata as Prisma.JsonObject | null;
+  const storedIrr = Number(metadata?.amountIrr ?? 0);
+  const expectedAmountIrr =
+    Number.isSafeInteger(storedIrr) && storedIrr > 0
+      ? storedIrr
+      : order.currency === "IRT"
+        ? Math.round(Number(order.totalAmount) * 10)
+        : Math.round(Number(order.totalAmount));
+
+  const verification = await verifyDigipayPurchase({
+    trackingCode: input.trackingCode,
+    providerId: order.id,
+    type: input.type,
+    expectedAmountIrr,
+  });
+  if (!verification.verified) {
+    return recordVerificationFailure(order.id);
+  }
+
+  const outcome =
+    order.supplierCheckoutQuotes.length > 0
+      ? await input.supplierCheckout.confirmDigipayPayment(order.id, verification.trackingCode)
+      : await deliverVerifiedOrder(order, verification.trackingCode);
+
+  if (outcome.status === "paid" || outcome.status === "pending") {
+    await deliverDigipayPurchase({
+      trackingCode: verification.trackingCode,
+      invoiceNumber: order.id,
+      type: verification.type,
+      products: order.items.map((item) => item.product.name),
+    }).catch((err) => {
+      console.error("[digipay] deliver notification failed", order.id, err?.message ?? err);
+    });
+  }
+  return outcome;
 }
 
 const LOW_STOCK_ALERT = 5;
@@ -783,6 +873,7 @@ export async function getPaymentConfig() {
   const gw = await getGatewayConfig();
   return {
     online: !(env.isProduction && gw.provider === "mock") && !isOnlinePaymentBlocked(gw),
+    digipay: isDigipayEnabled(),
     cardToCard: gw.cardEnabled,
     card: gw.cardEnabled ? await cardToCardInfo() : null,
   };

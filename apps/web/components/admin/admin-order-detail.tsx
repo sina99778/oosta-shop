@@ -215,6 +215,7 @@ function OrderFacts({
   const providers: Record<string, string> = {
     CARD_TO_CARD: fa ? "کارت‌به‌کارت" : "Bank transfer",
     ZARINPAL: fa ? "زرین‌پال" : "Zarinpal",
+    DIGIPAY: fa ? "دیجی‌پی" : "DigiPay",
     MANUAL: fa ? "ثبت دستی" : "Manual",
   };
 

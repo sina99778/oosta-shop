@@ -345,6 +345,7 @@ cartRouter.post(
       : firmList.length > 0
         ? {
             online: false,
+            digipay: false,
             cardToCard: firmList.every((firm) => firm.methods.cardToCard),
           }
         : await getPaymentConfig();
@@ -397,7 +398,11 @@ cartRouter.post(
             ...firmList.map((firm) => Date.parse(firm.expiresAt)),
           ),
         ),
-        methods: { online: !privateStock && methods.online, cardToCard: methods.cardToCard },
+        methods: {
+          online: !privateStock && methods.online,
+          digipay: !privateStock && Boolean(methods.digipay),
+          cardToCard: methods.cardToCard,
+        },
       },
     });
   },
@@ -418,7 +423,8 @@ cartRouter.post(
           .string()
           .regex(/^[a-f0-9]{64}$/)
           .optional(),
-        method: z.enum(["online", "card_to_card"]),
+        method: z.enum(["online", "digipay", "card_to_card"]),
+        cellNumber: z.string().trim().max(32).optional(),
       })
       .strict(),
   }),
@@ -451,13 +457,19 @@ cartRouter.post(
     const { started, body } = !hasSupplier
       ? await (() => {
           if (req.body.quoteId || req.body.quoteIds || !payment.revision) throw cartChanged();
-          return createInternalCartOrder(userId, payment, req.body.method);
+          return createInternalCartOrder(userId, payment, req.body.method, req.body.cellNumber);
         })()
       : lines.length === 1
         ? await (() => {
             if (!req.body.quoteId || req.body.quoteIds || extras.length || payment.revision)
               throw cartChanged();
-            return checkout.createWithStatus(userId, req.body.quoteId, req.body.method, payment);
+            return checkout.createWithStatus(
+              userId,
+              req.body.quoteId,
+              req.body.method,
+              payment,
+              req.body.cellNumber,
+            );
           })()
         : await (() => {
             if (req.body.quoteId || !req.body.quoteIds || !payment.revision) throw cartChanged();

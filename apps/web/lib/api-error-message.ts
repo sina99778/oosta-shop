@@ -48,6 +48,10 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "برای این گزینه یک سفارش باز داری. وضعیت آن را در داشبورد بررسی کن.",
     "This option already has an open order. Check its status in your dashboard.",
   ],
+  ORDER_CANNOT_CANCEL: [
+    "این سفارش دیگر قابل لغو نیست.",
+    "This order can no longer be canceled.",
+  ],
   CART_CHANGED: [
     "قیمت یا موجودی تغییر کرده است. گزینه را دوباره بررسی کن.",
     "Price or availability changed. Review the option again.",
@@ -61,8 +65,8 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "This plan must be arranged with support.",
   ],
   NO_CURRENT_OFFER: [
-    "این گزینه فعلاً نزد تأمین‌کننده موجود نیست.",
-    "This option is currently unavailable from the supplier.",
+    "این گزینه فعلاً موجود نیست.",
+    "This option is currently unavailable.",
   ],
   PRICING_UNAVAILABLE: [
     "قیمت‌گذاری موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.",

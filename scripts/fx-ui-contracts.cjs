@@ -62,7 +62,7 @@ assert.equal(
 );
 assert.equal(
   quoteErrorMessage(new ApiError("private upstream text", 409, "NO_CURRENT_OFFER"), true),
-  "این ترکیب فعلاً نزد تأمین‌کننده موجود نیست؛ گزینهٔ دیگری انتخاب کن.",
+  "این ترکیب فعلاً موجود نیست؛ گزینهٔ دیگری انتخاب کن.",
 );
 assert(!quoteErrorMessage(new ApiError("private upstream text", 500), false).includes("private"));
 const firm = {

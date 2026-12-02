@@ -628,17 +628,21 @@ export function ProductDetailView({
                     ? localeFa
                       ? "تحویل دستی: حداکثر ۲ ساعت در ساعات کاری (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
                       : "Manual delivery: up to 2h (09:00–21:00) · Refund if undelivered: within 72 business hours"
-                    : localeFa
-                      ? "بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
-                      : "Refund if undelivered: within 72 business hours"}
+                    : payment && !payment.online
+                      ? localeFa
+                        ? "تحویل خودکار پس از تأیید پرداخت (درگاه اقساطی دیجی‌پی آنی · کارت‌به‌کارت در ساعات ۹ تا ۲۱ حدود ۳۰ دقیقه) · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                        : "Automatic delivery after payment approval (instant via DigiPay · ~30 min for card transfer during 09:00–21:00) · Refund if undelivered: within 72 business hours"
+                      : localeFa
+                        ? "بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                        : "Refund if undelivered: within 72 business hours"}
                 </p>
               </div>
             )}
             {supplierCart && (
               <p className={layout.purchaseNote}>
                 {localeFa
-                  ? "قیمت و موجودی تأمین‌کننده پیش از پرداخت در فاکتور دوباره بررسی می‌شود."
-                  : "We’ll recheck supplier price and stock on the invoice before payment."}
+                  ? "قیمت تا پایان مهلت فاکتور برایت ثابت است."
+                  : "Your price stays locked until the invoice expires."}
               </p>
             )}
             {supplierInquiry && (

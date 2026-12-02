@@ -53,6 +53,19 @@ async function request(supplier: LiveSupplier, path: string, body?: unknown, ref
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
+export function parseCanbosoBalance(raw: unknown) {
+  return z
+    .object({
+      success: z.literal(true),
+      walletCurrency: z.literal("USD").optional(),
+      currency: z.literal("USD").optional(),
+      balance: money,
+    })
+    .refine((v) => v.walletCurrency === "USD" || v.currency === "USD", {
+      message: 'Expected walletCurrency or currency to be "USD"',
+    })
+    .parse(raw).balance;
+}
 async function balance(supplier: LiveSupplier) {
   const raw = await request(
     supplier,
@@ -60,9 +73,7 @@ async function balance(supplier: LiveSupplier) {
   );
   return supplier === "ventebot"
     ? z.object({ success: z.literal(true), wallet_balance: money }).parse(raw).wallet_balance
-    : z
-        .object({ success: z.literal(true), walletCurrency: z.literal("USD"), balance: money })
-        .parse(raw).balance;
+    : parseCanbosoBalance(raw);
 }
 async function currentOffer(supplier: LiveSupplier, externalId: string) {
   const offer = (await fetchCatalog(supplier)).offers.find((o) => o.externalId === externalId);
@@ -237,6 +248,14 @@ export function canbosoResult(raw: unknown, input: { reference: string; external
     },
   };
 }
+function canbosoSlotCredential(orderCode: string, customerEmail: string) {
+  return {
+    type: "ACCOUNT" as const,
+    accountEmail: customerEmail,
+    accountPassword: "",
+    deliveryInstructions: `سفارش دعوت‌نامهٔ شما برای ایمیل ${customerEmail} در تأمین‌کننده ثبت و تکمیل شد (کد پیگیری تأمین‌کننده: ${orderCode}). در صورت ندیدن دعوت‌نامه، پوشهٔ Spam را هم بررسی کنید.`,
+  };
+}
 export function canbosoSlotResult(
   raw: unknown,
   input: { reference: string; externalId: string },
@@ -249,7 +268,7 @@ export function canbosoSlotResult(
         orderCode: text,
         productId: z.literal(input.externalId),
         productType: z.literal("slot"),
-        status: z.enum(["completed", "pending", "processing"]),
+        status: z.enum(["completed", "paid", "pending", "processing"]),
         quantity: z.literal(1),
       }),
       payment: z.object({ currency: z.literal("USD"), amount: money.refine((v) => v.gt(0)) }),
@@ -266,12 +285,7 @@ export function canbosoSlotResult(
   return {
     state: "COMPLETE" as const,
     ...paid,
-    credential: {
-      type: "ACCOUNT" as const,
-      accountEmail: customerEmail,
-      accountPassword: "",
-      deliveryInstructions: `سفارش دعوت‌نامهٔ شما برای ایمیل ${customerEmail} در تأمین‌کننده ثبت و تکمیل شد (کد پیگیری تأمین‌کننده: ${data.order.orderCode}). در صورت ندیدن دعوت‌نامه، پوشهٔ Spam را هم بررسی کنید.`,
-    },
+    credential: canbosoSlotCredential(data.order.orderCode, customerEmail),
   };
 }
 export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
@@ -382,41 +396,57 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
           const inviteEmail = job.customerEmail?.trim() || null;
           // Recover a retained response without replaying the purchase; lost responses require manual review.
           const saved = z.object({ upstreamResponse: z.unknown() }).safeParse(job.result);
-          if (inviteEmail && saved.success) {
-            const parsed = canbosoSlotResult(
-              saved.data.upstreamResponse,
-              { reference: input.reference, externalId: input.externalId },
-              inviteEmail,
-            );
-            if (parsed.state === "COMPLETE" || !job.supplierOrderId) return parsed;
+          if (inviteEmail) {
+            const parsed = saved.success
+              ? canbosoSlotResult(
+                  saved.data.upstreamResponse,
+                  { reference: input.reference, externalId: input.externalId },
+                  inviteEmail,
+                )
+              : null;
+            if (parsed?.state === "COMPLETE") return parsed;
+            const orderCode = job.supplierOrderId || parsed?.supplierOrderId || null;
+            if (!orderCode) return parsed ?? missing();
             const history = z
               .object({
                 orders: z.array(
                   z.object({
                     orderCode: text,
-                    status: z.enum(["completed", "pending", "processing"]),
+                    status: z.enum(["completed", "paid", "pending", "processing"]),
+                    payment: z
+                      .object({
+                        currency: z.literal("USD"),
+                        amount: money.refine((v) => v.gt(0)),
+                      })
+                      .optional(),
                   }),
                 ),
               })
               .parse(
                 await request(
                   supplier,
-                  "/api/v2/telegram-buyer/orders?orderCode=" + encodeURIComponent(job.supplierOrderId),
+                  "/api/v2/telegram-buyer/orders?orderCode=" + encodeURIComponent(orderCode),
                 ),
               );
-            const row = history.orders.find((o) => o.orderCode === job.supplierOrderId);
-            if (!row) return parsed;
-            return canbosoSlotResult(
-              {
-                ...(saved.data.upstreamResponse as Record<string, unknown>),
-                order: {
-                  ...((saved.data.upstreamResponse as { order: Record<string, unknown> }).order ?? {}),
-                  status: row.status,
-                },
-              },
-              { reference: input.reference, externalId: input.externalId },
-              inviteEmail,
-            );
+            const row = history.orders.find((o) => o.orderCode === orderCode);
+            if (!row) return parsed ?? missing();
+            const amount =
+              row.payment?.amount.toString() ?? parsed?.amount ?? job.chargedCost?.toString();
+            if (!amount) return parsed ?? missing();
+            const base = {
+              reference: input.reference,
+              externalId: input.externalId,
+              quantity: 1 as const,
+              currency: "USD" as const,
+              amount,
+              supplierOrderId: row.orderCode,
+            };
+            if (row.status !== "completed") return { state: "PENDING" as const, ...base };
+            return {
+              state: "COMPLETE" as const,
+              ...base,
+              credential: canbosoSlotCredential(row.orderCode, inviteEmail),
+            };
           }
           return saved.success
             ? canbosoResult(saved.data.upstreamResponse, {

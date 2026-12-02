@@ -495,6 +495,25 @@ const slotCred = canbosoSlotResult(
 assert.equal(slotCred.state, "COMPLETE");
 assert.equal(slotCred.credential.accountEmail, "buyer-invite@example.com");
 assert.equal(slotCred.credential.accountPassword, "");
+const paidSlot = canbosoSlotResult(
+  {
+    success: true,
+    order: {
+      orderCode: "ORDERYV36TEM0B6",
+      productId: "slot-1",
+      productType: "slot",
+      status: "paid",
+      fulfillmentStatus: "waiting_seller",
+      quantity: 1,
+    },
+    payment: { currency: "USD", amount: 0.73 },
+  },
+  { reference: "ref-slot-paid", externalId: "slot-1" },
+  "buyer-invite@example.com",
+);
+assert.equal(paidSlot.state, "PENDING");
+assert.equal(paidSlot.supplierOrderId, "ORDERYV36TEM0B6");
+assert.equal(paidSlot.amount, "0.73");
 console.log("PASS: Canboso slot email-invite catalog & result normalization");
 const { canbosoResult } = require("../apps/api/src/modules/suppliers/live-adapters.ts");
 const canboso2fa = canbosoResult(
@@ -556,3 +575,36 @@ assert(
   canbosoEmailNote.credential.deliveryInstructions.includes("ایمیل بازیابی: recovery@example.com"),
 );
 console.log("PASS: Canboso delivery instructions distinguish 2FA secret from recovery email");
+
+const { parseCanbosoBalance } = require("../apps/api/src/modules/suppliers/live-adapters.ts");
+assert.equal(
+  parseCanbosoBalance({ success: true, currency: "USD", balance: 7.429999 }).toString(),
+  "7.429999",
+);
+assert.equal(
+  parseCanbosoBalance({ success: true, walletCurrency: "USD", balance: "2.409999" }).toString(),
+  "2.409999",
+);
+assert.throws(() => parseCanbosoBalance({ success: true, currency: "EUR", balance: 5 }));
+assert.throws(() => parseCanbosoBalance({ success: true, balance: 5 }));
+console.log("PASS: Canboso balance accepts currency or walletCurrency USD and rejects others");
+
+const canbosoV2Catalog = normalizeCatalog("canboso2", {
+  success: true,
+  products: [
+    {
+      productId: "v2-empty-arrays",
+      name: "Canboso V2 Streamlined Account",
+      description: "Account 1 Month",
+      productType: "account",
+      promotions: [],
+      purchaseRequirements: [],
+      price: { amount: 1.25, currency: "USD" },
+      availability: { available: 5 },
+    },
+  ],
+});
+assert.equal(canbosoV2Catalog.offers.length, 1);
+assert.equal(canbosoV2Catalog.offers[0].requiresCustomerEmail, undefined);
+assert.equal(canbosoV2Catalog.offers[0].cost, "1.25");
+console.log("PASS: Canboso Buyer API v2 streamlined products payload parses cleanly");

@@ -244,7 +244,15 @@ export default async function ProductDetailPage({
         requestedPlanId={requestedPlanId}
         locale={locale}
         product={p}
-        payment={payment ? { online: payment.online, cardToCard: payment.cardToCard } : null}
+        payment={
+          payment
+            ? {
+                online: payment.online,
+                digipay: Boolean(payment.digipay),
+                cardToCard: payment.cardToCard,
+              }
+            : null
+        }
         supportHref={telegramSupportHref(settings)}
         dict={dict}
       />

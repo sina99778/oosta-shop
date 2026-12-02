@@ -43,6 +43,7 @@ services:
       CORS_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env.production}
       TRUST_PROXY: ${TRUST_PROXY:-loopback,172.30.0.0/24}
       WEB_BASE_URL: ${PUBLIC_ORIGIN}
+      INTERNAL_RENDER_SECRET: ${INTERNAL_RENDER_SECRET:-}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
       ALLOW_MOCK_PAYMENTS_IN_PRODUCTION: ${ALLOW_MOCK_PAYMENTS_IN_PRODUCTION:-false}
       ZARINPAL_MERCHANT_ID: ${ZARINPAL_MERCHANT_ID:-}
@@ -91,6 +92,7 @@ services:
       # never through the public domain/CDN (that hairpin can hang every render).
       API_INTERNAL_URL: http://api:4000
       WEB_BASE_URL: ${PUBLIC_ORIGIN}
+      INTERNAL_RENDER_SECRET: ${INTERNAL_RENDER_SECRET:-}
     depends_on:
       - api
 

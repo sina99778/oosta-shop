@@ -123,8 +123,41 @@ export async function expireOnlineCartOrder(id: string, authority: string | null
   });
 }
 
+export async function cancelPendingOnlineOrder(userId: string, orderId: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockOrder(tx, orderId);
+    const order = await tx.order.findFirst({
+      where: { id: orderId, userId },
+      select: {
+        id: true,
+        paymentStatus: true,
+        paymentProvider: true,
+        paidAt: true,
+        paymentRefId: true,
+        receipts: { select: { id: true }, take: 1 },
+      },
+    });
+    if (!order) throw new AppError(404, "NOT_FOUND", "Order not found");
+    if (order.paymentStatus === "EXPIRED") {
+      return { orderId: order.id, paymentStatus: "EXPIRED" as const };
+    }
+    if (
+      order.paidAt ||
+      order.paymentRefId ||
+      !["PENDING", "FAILED"].includes(order.paymentStatus) ||
+      !["DIGIPAY", "ZARINPAL", "MANUAL"].includes(order.paymentProvider ?? "") ||
+      order.receipts.length > 0
+    ) {
+      throw new AppError(409, "ORDER_CANNOT_CANCEL", "This order can no longer be canceled");
+    }
+    await expireCartOrders(tx, [order.id]);
+    return { orderId: order.id, paymentStatus: "EXPIRED" as const };
+  });
+}
+
 export async function releaseExpiredCart(now = new Date()) {
   const lateReceiptCutoff = new Date(now.getTime() - CART_LIFETIME).toISOString();
+  const digipayCutoff = new Date(now.getTime() - CART_PAYMENT_WINDOW);
   await prisma.$transaction(async (tx) => {
     const lines = await tx.$queryRaw<{ id: string }[]>`SELECT c.id FROM cart_lines c
       WHERE c."expiresAt" <= ${now}
@@ -141,7 +174,7 @@ export async function releaseExpiredCart(now = new Date()) {
           AND o."bluInvoiceKey" IS NULL
           AND ((o."paymentAuthority" IS NULL AND (
             o."paymentStatus" = 'FAILED'
-            OR (o."paymentProvider" IN ('ZARINPAL', 'MANUAL')
+            OR (o."paymentProvider" IN ('ZARINPAL', 'DIGIPAY', 'MANUAL')
               AND o."paymentMetadata"->>'cartExpiresAt' <= ${now.toISOString()})))
             OR (o."paymentProvider" = 'CARD_TO_CARD'
               AND COALESCE(o."paymentMetadata"->>'cartExpiresAt', o."paymentMetadata"->>'expiresAt') <= ${now.toISOString()}))
@@ -157,6 +190,12 @@ export async function releaseExpiredCart(now = new Date()) {
           AND NOT EXISTS (SELECT 1 FROM receipts WHERE "orderId"=o.id AND status <> 'REJECTED')
           AND (o."bluInvoiceKey" IS NULL OR NOT EXISTS (SELECT 1 FROM blu_bank_observations
             WHERE "invoiceKey"=o."bluInvoiceKey" AND "occurredAt">=o."createdAt")))
+        OR
+        (o."paymentStatus" IN ('PENDING','FAILED')
+          AND o."paymentProvider" = 'DIGIPAY'
+          AND o."paymentRefId" IS NULL
+          AND o."createdAt" <= ${digipayCutoff}
+          AND NOT EXISTS (SELECT 1 FROM receipts WHERE "orderId"=o.id))
       )
       AND NOT EXISTS (SELECT 1 FROM blu_bank_observations WHERE "matchedOrderId"=o.id)
       ORDER BY o."createdAt" LIMIT 100 FOR UPDATE OF o SKIP LOCKED`;

@@ -4,6 +4,12 @@ import { env } from "../../config/env";
 import { getGatewayConfig } from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
 import { getPaymentProvider } from "../payments/provider";
+import {
+  createDigipayTicket,
+  digipayCallbackUrl,
+  isDigipayEnabled,
+  normalizeIranCellNumber,
+} from "../payments/digipay";
 import { reserveBluInvoice } from "./blu-invoice";
 import { claimAvailableStock } from "./blu-stock";
 import { bluStockVerifierReady, getPaymentConfig } from "./orders.service";
@@ -31,11 +37,14 @@ export function cartPlanPrice(plan: { price: Prisma.Decimal; salePrice: Prisma.D
 export async function createInternalCartOrder(
   userId: string,
   payment: CartPayment,
-  method: "online" | "card_to_card",
+  method: "online" | "digipay" | "card_to_card",
+  cellNumber?: string,
 ) {
   const gateway = method === "card_to_card" ? await getGatewayConfig() : null;
   if (method === "online" && !(await getPaymentConfig()).online)
     throw new AppError(409, "METHOD_UNAVAILABLE", "Online payment is unavailable");
+  if (method === "digipay" && !isDigipayEnabled())
+    throw new AppError(409, "METHOD_UNAVAILABLE", "DigiPay payment is unavailable");
   const provider = method === "online" ? await getPaymentProvider() : null;
   if (
     gateway &&
@@ -44,10 +53,20 @@ export async function createInternalCartOrder(
     throw new AppError(409, "METHOD_UNAVAILABLE", "Card payment is unavailable");
   const created = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
-    if (
-      (await tx.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role !== "USER"
-    )
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { role: true, phone: true },
+    });
+    if (user?.role !== "USER")
       throw new AppError(403, "FORBIDDEN", "Customer account required");
+    const resolvedCell =
+      method === "digipay" ? normalizeIranCellNumber(cellNumber ?? user.phone) : null;
+    if (method === "digipay" && !resolvedCell)
+      throw new AppError(
+        400,
+        "INVALID_CELL_NUMBER",
+        "A valid Iranian mobile number (09xxxxxxxxx) is required",
+      );
     const ids = [payment.lineId, ...(payment.extraIds ?? [])].sort();
     const carts = [];
     for (const id of ids) carts.push(await lockCartLine(tx, userId, id));
@@ -57,15 +76,23 @@ export async function createInternalCartOrder(
       const existing = await tx.order.findFirstOrThrow({ where: { id: orderId, userId } });
       const existingIds = (existing.paymentMetadata as Prisma.JsonObject).cartLineIds;
       if (JSON.stringify(existingIds) !== JSON.stringify(ids)) throw cartChanged();
-      if ((existing.paymentProvider === "CARD_TO_CARD") !== (method === "card_to_card"))
+      if (
+        (existing.paymentProvider === "CARD_TO_CARD") !== (method === "card_to_card") ||
+        (existing.paymentProvider === "DIGIPAY") !== (method === "digipay")
+      )
         throw cartChanged();
       if (!["PENDING", "PENDING_REVIEW", "PAID"].includes(existing.paymentStatus))
         throw cartChanged();
-      return { order: existing, start: false };
+      return {
+        order: existing,
+        start: false,
+        cellNumber: resolvedCell,
+        basketItems: [] as { productCode: string; brand: string; count: number }[],
+      };
     }
     const plans = await tx.productPlan.findMany({
       where: { id: { in: carts.map((line) => line.planId) } },
-      include: { product: { select: { isActive: true } } },
+      include: { product: { select: { isActive: true, name: true } } },
     });
     const rawPlans = carts.map((line) => {
       const plan = plans.find((candidate) => candidate.id === line.planId);
@@ -118,6 +145,13 @@ export async function createInternalCartOrder(
         : {}),
       ...(blu ? { ...blu.paymentMetadata, stockHeld: true } : {}),
     };
+    if (method === "digipay" && currency !== "IRR" && currency !== "IRT") {
+      throw new AppError(400, "UNSUPPORTED_CURRENCY", "Unsupported payment currency");
+    }
+    const amountIrr =
+      method === "digipay"
+        ? Math.round(Number(currency === "IRT" ? amount.mul(10) : amount))
+        : null;
     const allocations = allocateOrderAmounts(
       items.map((item) => item.price),
       amount,
@@ -130,8 +164,11 @@ export async function createInternalCartOrder(
         totalAmount: amount,
         currency,
         paymentStatus: "PENDING",
-        paymentProvider: gateway ? "CARD_TO_CARD" : provider!.name,
-        paymentMetadata: metadata,
+        paymentProvider: gateway ? "CARD_TO_CARD" : method === "digipay" ? "DIGIPAY" : provider!.name,
+        paymentMetadata: {
+          ...metadata,
+          ...(method === "digipay" && amountIrr ? { digipay: true, amountIrr } : {}),
+        },
         ...(blu ? { bluInvoiceKey: blu.bluInvoiceKey } : {}),
         items: {
           create: items.map(({ plan }, index) => {
@@ -175,7 +212,16 @@ export async function createInternalCartOrder(
         );
     }
     await tx.cartLine.updateMany({ where: { id: { in: ids } }, data: { orderId: order.id } });
-    return { order, start: true };
+    return {
+      order,
+      start: true,
+      cellNumber: resolvedCell,
+      basketItems: items.map(({ plan }) => ({
+        productCode: plan.id,
+        brand: plan.product.name,
+        count: 1,
+      })),
+    };
   });
   const row = created.order;
   const order = {
@@ -184,7 +230,7 @@ export async function createInternalCartOrder(
     currency: row.currency,
     paymentStatus: row.paymentStatus,
   };
-  if (!provider) return { started: created.start, body: { order } };
+  if (!provider && method !== "digipay") return { started: created.start, body: { order } };
   const metadata = row.paymentMetadata as Prisma.JsonObject;
   if (!created.start) {
     if (row.paymentStatus === "PAID") return { started: false, body: { order } };
@@ -203,15 +249,30 @@ export async function createInternalCartOrder(
       );
     throw new AppError(409, "PAYMENT_INITIALIZING", "Check the order before retrying payment");
   }
-  let paymentSession;
+  let paymentSession: {
+    authority: string;
+    redirectUrl: string;
+    verificationContext?: Prisma.JsonObject;
+  };
   try {
-    paymentSession = await provider.createPayment({
-      orderId: order.id,
-      amount: order.totalAmount,
-      currency: order.currency,
-      description: "Oosta order " + order.id,
-      callbackUrl: env.WEB_BASE_URL + "/checkout/callback",
-    });
+    if (method === "digipay") {
+      const ticket = await createDigipayTicket({
+        orderId: order.id,
+        amountIrr: Number(metadata.amountIrr ?? 0),
+        cellNumber: created.cellNumber!,
+        callbackUrl: digipayCallbackUrl(),
+        items: created.basketItems,
+      });
+      paymentSession = { authority: ticket.ticket, redirectUrl: ticket.redirectUrl };
+    } else {
+      paymentSession = await provider!.createPayment({
+        orderId: order.id,
+        amount: order.totalAmount,
+        currency: order.currency,
+        description: "Oosta order " + order.id,
+        callbackUrl: env.WEB_BASE_URL + "/checkout/callback",
+      });
+    }
   } catch (error) {
     // No authority or redirect has been handed to the buyer.
     await expireOnlineCartOrder(order.id, null);

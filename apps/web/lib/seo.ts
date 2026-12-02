@@ -31,15 +31,27 @@ export async function fetchJson<T>(
   revalidateSeconds = 60,
   required = false,
 ): Promise<T | null> {
-  try {
-    // Hard 5s cap: a slow/unreachable API degrades the page (defaults render)
-    // instead of hanging the request until the gateway times out.
-    const res = await fetch(`${INTERNAL_API}${path}`, {
+  const secret = process.env.INTERNAL_RENDER_SECRET?.trim();
+  const runFetch = () =>
+    fetch(`${INTERNAL_API}${path}`, {
+      ...(secret ? { headers: { "X-Internal-Render": secret } } : {}),
       ...(revalidateSeconds > 0
         ? { next: { revalidate: revalidateSeconds } }
         : { cache: "no-store" as const }),
       signal: AbortSignal.timeout(10000),
     });
+
+  try {
+    // Hard cap: a slow/unreachable API degrades the page (defaults render)
+    // instead of hanging the request until the gateway times out.
+    let res = await runFetch();
+    if (res.status === 429) {
+      const retryAfter = Number(res.headers.get("retry-after"));
+      const delayMs =
+        Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 1500) : 400;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      res = await runFetch();
+    }
     if (res.status === 404) return null;
     if (!res.ok) {
       if (required) throw new Error("The store is temporarily unavailable");

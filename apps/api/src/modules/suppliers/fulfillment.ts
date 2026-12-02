@@ -499,15 +499,65 @@ async function applyResult(id: string, reference: string, raw: unknown) {
   });
   if (
     found.state !== updated.state &&
-    ["DELIVERED", "AWAITING_FUNDS", "REVIEW", "UNCERTAIN"].includes(updated.state)
+    ["DELIVERED", "PENDING", "AWAITING_FUNDS", "REVIEW", "UNCERTAIN"].includes(updated.state)
   ) {
-    const order = await prisma.order
-      .findUnique({ where: { id: found.orderId }, select: { paymentMetadata: true } })
-      .catch(() => null);
-    if (readManualSupplier(order?.paymentMetadata))
-      void notifyAdmin(`وضعیت سفارش ${found.orderId.slice(-8)}: ${updated.state}`);
+    void notifySupplierFulfillmentState(
+      found.orderId,
+      id,
+      found.supplier,
+      updated.state,
+      found.supplierOrderId,
+    ).catch(() => {});
   }
   return updated;
+}
+
+const SUPPLIER_STATE_FA: Record<string, string> = {
+  PENDING: "⏳ ثبت شد در تأمین‌کننده (در انتظار ارسال دعوت‌نامه/تحویل توسط فروشنده)",
+  DELIVERED: "✅ تحویل به مشتری تکمیل شد",
+  AWAITING_FUNDS: "⚠️ نیاز به شارژ یا تأیید کیف پول تأمین‌کننده",
+  REVIEW: "⚠️ نیاز به بررسی دستی ادمین",
+  UNCERTAIN: "⚠️ وضعیت نامشخص نزد تأمین‌کننده (در حال استعلام مجدد)",
+};
+
+async function notifySupplierFulfillmentState(
+  orderId: string,
+  fulfillmentId: string,
+  supplier: string,
+  state: string,
+  fallbackCode: string | null,
+) {
+  const [order, latest] = await Promise.all([
+    prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        user: { select: { name: true, email: true, phone: true } },
+        items: {
+          include: {
+            product: { select: { name: true } },
+            plan: { select: { label: true } },
+          },
+        },
+      },
+    }),
+    prisma.supplierFulfillment.findUnique({
+      where: { id: fulfillmentId },
+      select: { supplierOrderId: true },
+    }),
+  ]);
+  const code = latest?.supplierOrderId ?? fallbackCode;
+  const stateLabel = SUPPLIER_STATE_FA[state] ?? state;
+  const firstItem = order?.items[0];
+  const who = order ? (order.user.email ?? order.user.phone ?? order.user.name) : null;
+  const lines = [
+    `📦 به‌روزرسانی سفارش #${orderId.slice(-8)}`,
+    `وضعیت: ${stateLabel}`,
+    ...(firstItem ? [`محصول: ${firstItem.product.name} — ${firstItem.plan.label}`] : []),
+    ...(order && who ? [`خریدار: ${order.user.name} (${who})`] : []),
+    ...(firstItem?.customerEmail ? [`ایمیل دعوت‌نامه: ${firstItem.customerEmail}`] : []),
+    `تأمین‌کننده: ${supplier}${code ? ` · کد: ${code}` : ""}`,
+  ];
+  await notifyAdmin(lines.join("\n"));
 }
 
 async function quoteManualSupplier(job: SupplierFulfillment, registry: Registry) {

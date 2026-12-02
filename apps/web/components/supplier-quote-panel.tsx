@@ -21,7 +21,7 @@ type Quote = {
   kind: "INDICATIVE" | "FIRM";
   checkoutEnabled: boolean;
   manualSupplier?: boolean;
-  methods?: { online: boolean; cardToCard: boolean };
+  methods?: { online: boolean; digipay?: boolean; cardToCard: boolean };
   fx?: null | {
     source: "NAVASAN_FREE";
     sampled: true;
@@ -62,7 +62,7 @@ export function quoteErrorMessage(error: unknown, fa: boolean) {
         : "Pricing is temporarily unavailable. Please request a quote again shortly.";
     if (error.code === "NO_CURRENT_OFFER")
       return fa
-        ? "این ترکیب فعلاً نزد تأمین‌کننده موجود نیست؛ گزینهٔ دیگری انتخاب کن."
+        ? "این ترکیب فعلاً موجود نیست؛ گزینهٔ دیگری انتخاب کن."
         : "This configuration is currently unavailable. Choose another option.";
   }
   return fa ? "استعلام انجام نشد؛ دوباره تلاش کن." : "Unable to request a quote. Please retry.";

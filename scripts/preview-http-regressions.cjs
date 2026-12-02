@@ -158,6 +158,59 @@ const run = promisify(execFile);
     console.log(
       "PASS: preview accepts immutable assets, indexes only home/catalog/blog when opened, accepts the visit beacon only when enabled, and rejects public caching of private routes or uncached fingerprinted assets",
     );
+
+    // Internal SSR rate-limiter exemption test (GET/HEAD with matching X-Internal-Render only).
+    process.env.DATABASE_URL =
+      process.env.DATABASE_URL || "postgresql://oosta:oosta@127.0.0.1:5432/oosta";
+    process.env.INTERNAL_RENDER_SECRET = "test-internal-render-secret-12345";
+    require("tsx/cjs");
+    const express = require("express");
+    const { globalRateLimiter } = require("../apps/api/src/middleware/rateLimit.ts");
+    const rlApp = express();
+    rlApp.use(globalRateLimiter);
+    rlApp.get("/ping", (_req, res) => res.json({ ok: true }));
+    rlApp.post("/ping", (_req, res) => res.json({ ok: true }));
+    const rlServer = await new Promise((resolve) => {
+      const s = rlApp.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const rlBase = `http://127.0.0.1:${rlServer.address().port}`;
+    try {
+      for (let i = 0; i < 150; i++) {
+        const res = await fetch(`${rlBase}/ping`, {
+          headers: { "X-Internal-Render": "test-internal-render-secret-12345" },
+        });
+        assert.equal(res.status, 200, `Authenticated internal GET #${i + 1} must bypass rate limit`);
+      }
+      let sawGet429 = false;
+      for (let i = 0; i < 125; i++) {
+        const res = await fetch(`${rlBase}/ping`, {
+          headers: { "X-Internal-Render": "wrong-secret" },
+        });
+        if (res.status === 429) {
+          sawGet429 = true;
+          break;
+        }
+      }
+      assert(sawGet429, "Unauthenticated GET requests from one IP must hit 429 after 120");
+      let sawPost429 = false;
+      for (let i = 0; i < 125; i++) {
+        const res = await fetch(`${rlBase}/ping`, {
+          method: "POST",
+          headers: { "X-Internal-Render": "test-internal-render-secret-12345" },
+        });
+        if (res.status === 429) {
+          sawPost429 = true;
+          break;
+        }
+      }
+      assert(sawPost429, "Mutating POST requests must never bypass rate limit");
+      console.log(
+        "PASS: globalRateLimiter exempts authenticated internal SSR GETs and still rate-limits public GETs and POSTs",
+      );
+    } finally {
+      rlServer.closeAllConnections();
+      await new Promise((resolve) => rlServer.close(resolve));
+    }
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

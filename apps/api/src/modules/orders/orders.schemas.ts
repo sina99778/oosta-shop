@@ -12,8 +12,8 @@ export const createOrderSchema = z.object({
     )
     .min(1, "At least one item is required")
     .max(20),
-  // "online" → payment gateway (Zarinpal/mock); "card_to_card" → manual transfer + receipt.
-  method: z.enum(["online", "card_to_card"]).default("online"),
+  // "online" → payment gateway (Zarinpal/mock); "digipay" → DigiPay UPG; "card_to_card" → manual transfer.
+  method: z.enum(["online", "digipay", "card_to_card"]).default("online"),
 });
 
 // Optional note the buyer can attach to a card-to-card receipt (tracking no, last 4, etc.).

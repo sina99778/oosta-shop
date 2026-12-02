@@ -22,6 +22,12 @@ services:
       SUPPLIER_MANUAL_APPROVAL: ${SUPPLIER_MANUAL_APPROVAL:-false}
       SUPPLIER_MANUAL_DELIVERY_HOURS: ${SUPPLIER_MANUAL_DELIVERY_HOURS:-0}
       SUPPLIER_TELEGRAM_ADMIN_USER_ID: ${SUPPLIER_TELEGRAM_ADMIN_USER_ID:-}
+      DIGIPAY_ENABLED: ${DIGIPAY_ENABLED:-false}
+      DIGIPAY_BASE_URL: ${DIGIPAY_BASE_URL:-https://api.mydigipay.com/digipay/api}
+      DIGIPAY_USERNAME: ${DIGIPAY_USERNAME:-}
+      DIGIPAY_PASSWORD: ${DIGIPAY_PASSWORD:-}
+      DIGIPAY_CLIENT_ID: ${DIGIPAY_CLIENT_ID:-}
+      DIGIPAY_CLIENT_SECRET: ${DIGIPAY_CLIENT_SECRET:-}
     volumes:
       # Allow the container's node user (UID/GID 1000) to read the host file via a narrow ACL.
       - /opt/oostaAI/shared/suppliers.env:/run/secrets/oosta-suppliers.env:ro

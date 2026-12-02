@@ -2,6 +2,7 @@
 
 import type { Request, Response } from "express";
 import * as orders from "./orders.service";
+import { cancelPendingOnlineOrder } from "./cart-state";
 import type { CreateOrderInput, VerifyPaymentInput } from "./orders.schemas";
 import type { SupplierCheckout } from "../suppliers/checkout";
 
@@ -16,6 +17,10 @@ export async function listMyOrders(req: Request, res: Response): Promise<void> {
 
 export async function getOrder(req: Request, res: Response): Promise<void> {
   res.json({ order: await orders.getOrderDetail(req.user!.id, String(req.params.id)) });
+}
+
+export async function cancelOrder(req: Request, res: Response): Promise<void> {
+  res.json(await cancelPendingOnlineOrder(req.user!.id, String(req.params.id)));
 }
 
 export async function verifyPayment(req: Request, res: Response): Promise<void> {

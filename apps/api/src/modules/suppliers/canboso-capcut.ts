@@ -56,8 +56,12 @@ async function checkWallet() {
   const wallet = z
     .object({
       success: z.literal(true),
-      walletCurrency: z.literal("USD"),
+      walletCurrency: z.literal("USD").optional(),
+      currency: z.literal("USD").optional(),
       balance: z.union([z.string(), z.number()]),
+    })
+    .refine((v) => v.walletCurrency === "USD" || v.currency === "USD", {
+      message: 'Expected walletCurrency or currency to be "USD"',
     })
     .parse(await request("balance"));
   const amount = new Prisma.Decimal(wallet.balance);

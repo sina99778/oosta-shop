@@ -88,10 +88,10 @@ export function dedupePlans(sorted: PlanDetail[], selectedId?: string | null): P
   return unique;
 }
 
-export type CheckoutMethods = Pick<PaymentConfig, "online" | "cardToCard">;
+export type CheckoutMethods = Pick<PaymentConfig, "online" | "digipay" | "cardToCard">;
 
 export function canBuyPlan(plan: PlanDetail, payment: CheckoutMethods | null | undefined) {
   if (plan.quoteRequired || plan.source === "SUPPLIER" || availabilityOf(plan) !== "LOCAL_STOCK")
     return false;
-  return Boolean(payment?.online || payment?.cardToCard);
+  return Boolean(payment?.online || payment?.digipay || payment?.cardToCard);
 }

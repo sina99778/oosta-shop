@@ -69,6 +69,9 @@ export function OrderDetail({
   const cardPending =
     order.paymentProvider === "CARD_TO_CARD" &&
     ["PENDING", "PENDING_REVIEW", "REJECTED"].includes(order.paymentStatus);
+  const onlinePending =
+    (order.paymentProvider === "DIGIPAY" || order.paymentProvider === "ZARINPAL") &&
+    ["PENDING", "FAILED"].includes(order.paymentStatus);
   const expired =
     order.bluInvoice?.expired ||
     order.bluInvoice?.remainingMs === 0 ||
@@ -80,15 +83,19 @@ export function OrderDetail({
       ? fa
         ? "پرداخت آنلاین (زرین‌پال)"
         : "Online payment (Zarinpal)"
-      : order.paymentProvider === "CARD_TO_CARD"
+      : order.paymentProvider === "DIGIPAY"
         ? fa
-          ? "کارت‌به‌کارت"
-          : "Card transfer"
-        : order.paymentProvider === "MANUAL"
+          ? "پرداخت اقساطی دیجی‌پی"
+          : "DigiPay installment"
+        : order.paymentProvider === "CARD_TO_CARD"
           ? fa
-            ? "ثبت دستی"
-            : "Recorded manually"
-          : null;
+            ? "کارت‌به‌کارت"
+            : "Card transfer"
+          : order.paymentProvider === "MANUAL"
+            ? fa
+              ? "ثبت دستی"
+              : "Recorded manually"
+            : null;
 
   return (
     <AccountFrame
@@ -342,6 +349,14 @@ export function OrderDetail({
                     : d.completePayment}
                 </Link>
               ))}
+            {onlinePending && (
+              <PendingOnlineCancel
+                orderId={order.id}
+                locale={locale}
+                loadingLabel={dict.common.loading}
+                fallbackError={dict.common.somethingWrong}
+              />
+            )}
           </section>
           {order.receipts.length > 0 && (
             <section className={`${styles.panel} ${styles.stack}`}>
@@ -503,6 +518,61 @@ function CredentialBlock({
           value={cred.deliveryInstructions}
           {...labels}
         />
+      )}
+    </div>
+  );
+}
+
+function PendingOnlineCancel({
+  orderId,
+  locale,
+  loadingLabel,
+  fallbackError,
+}: {
+  orderId: string;
+  locale: Locale;
+  loadingLabel: string;
+  fallbackError: string;
+}) {
+  const { token } = useAuth();
+  const router = useRouter();
+  const [canceling, setCanceling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const fa = locale === "fa";
+
+  async function handleCancelPending() {
+    if (!token || canceling) return;
+    setCanceling(true);
+    setCancelError(null);
+    try {
+      await api.post(`/orders/${orderId}/cancel`, {}, token);
+      notifyCartChanged();
+      router.push(`/${locale}/cart`);
+    } catch (err) {
+      setCancelError(apiErrorMessage(err, locale, fallbackError));
+    } finally {
+      setCanceling(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 border-t border-border pt-3">
+      <p className="text-sm leading-6 text-muted">
+        {fa
+          ? "اگر پرداخت از درگاه کامل نشده است، این سفارش معلق را لغو کن تا سبد خرید و تخفیفت آزاد شود و دوباره اقدام کنی."
+          : "If gateway payment did not complete, cancel this pending order to unlock your cart and discount and try again."}
+      </p>
+      <Button variant="outline" onClick={handleCancelPending} disabled={canceling}>
+        {canceling
+          ? loadingLabel
+          : fa
+            ? "لغو سفارش و بازگشت به سبد خرید"
+            : "Cancel order & return to cart"}
+      </Button>
+      {cancelError && (
+        <p role="alert" className="text-sm text-danger">
+          {cancelError}
+        </p>
       )}
     </div>
   );

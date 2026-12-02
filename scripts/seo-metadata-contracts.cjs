@@ -347,8 +347,8 @@ async function main() {
   assert(!/subject=|ext=|unrelated\.example/.test(safeContact));
   const expectedPolicyTerms = {
     terms: {
-      fa: ["قیمت تقریبی", "فاکتور نهایی", "سبد مهمان", "کارت‌به‌کارت"],
-      en: ["Estimated price", "final invoice", "Guest cart", "24 hours"],
+      fa: ["مهلت اعتبار", "فاکتور نهایی", "سبد مهمان", "کارت‌به‌کارت"],
+      en: ["locked until the invoice expires", "final invoice", "Guest cart", "24 hours"],
     },
     "return-policy": {
       fa: ["ضمانت کامل", "ضمانت فقط مشکل ورود", "بدون ضمانت", "بازگشت وجه"],

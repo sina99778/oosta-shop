@@ -317,10 +317,11 @@ export type OrderDetail = {
   } | null;
 };
 
-export type PaymentMethod = "online" | "card_to_card";
+export type PaymentMethod = "online" | "digipay" | "card_to_card";
 
 export type PaymentConfig = {
   online: boolean;
+  digipay?: boolean;
   cardToCard: boolean;
   card: CardInfo | null;
 };

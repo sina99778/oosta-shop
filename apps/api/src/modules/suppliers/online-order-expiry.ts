@@ -11,7 +11,7 @@ export async function expireOnlineSupplierOrder(id: string, authority: string | 
         id,
         paymentAuthority: authority,
         paymentStatus: { in: ["PENDING", "FAILED"] },
-        paymentProvider: { in: ["ZARINPAL", "MANUAL"] },
+        paymentProvider: { in: ["ZARINPAL", "DIGIPAY", "MANUAL"] },
         paidAt: null,
         paymentRefId: null,
         bluInvoiceKey: null,

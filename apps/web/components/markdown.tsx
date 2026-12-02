@@ -150,6 +150,22 @@ export function markdownOutline(text: string): { id: string; title: string }[] {
     .filter((item) => item.title);
 }
 
+function splitTableRow(line: string): string[] {
+  return line
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim());
+}
+
+function isTableRow(line: string): boolean {
+  return line.startsWith("|") && line.endsWith("|") && line.length > 2;
+}
+
+function isTableSeparator(line: string): boolean {
+  return isTableRow(line) && splitTableRow(line).every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
 export function Markdown({
   text,
   className,
@@ -165,6 +181,7 @@ export function Markdown({
   const blocks: ReactNode[] = [];
   let list: string[] = [];
   let listType: "ul" | "ol" = "ul";
+  let tableRows: string[] = [];
   let sections = 0;
 
   const flushList = () => {
@@ -184,8 +201,71 @@ export function Markdown({
     list = [];
   };
 
+  const flushTable = () => {
+    if (tableRows.length === 0) return;
+    const rows = [...tableRows];
+    tableRows = [];
+    if (rows.length >= 2 && isTableSeparator(rows[1])) {
+      const head = splitTableRow(rows[0]);
+      const body = rows.slice(2).map(splitTableRow);
+      const tableIndex = blocks.length;
+      blocks.push(
+        <div
+          key={`tbl-${tableIndex}`}
+          className="my-5 overflow-x-auto rounded-xl border border-border"
+        >
+          <table className="w-full min-w-[40rem] border-collapse text-sm">
+            <thead className="bg-surface/80 text-foreground">
+              <tr>
+                {head.map((cell, ci) => (
+                  <th
+                    key={ci}
+                    className="border-b border-border px-3.5 py-2.5 text-start font-semibold whitespace-nowrap [overflow-wrap:normal]"
+                  >
+                    {inline(cell, `th-${tableIndex}-${ci}`, preview)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {body.map((row, ri) => (
+                <tr key={ri}>
+                  {head.map((_, ci) => (
+                    <td
+                      key={ci}
+                      className={`px-3.5 py-2.5 text-start align-top leading-6 [overflow-wrap:normal] ${
+                        ci === 0 ? "whitespace-nowrap" : "min-w-[8rem]"
+                      }`}
+                    >
+                      {inline(row[ci] ?? "", `td-${tableIndex}-${ri}-${ci}`, preview)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      return;
+    }
+    for (const [ri, rowLine] of rows.entries()) {
+      blocks.push(
+        <p key={`tp-${blocks.length}-${ri}`} className="my-2 leading-relaxed">
+          {inline(rowLine, `tp-${blocks.length}-${ri}`, preview)}
+        </p>,
+      );
+    }
+  };
+
   lines.forEach((raw, idx) => {
     const line = raw.trim();
+
+    if (isTableRow(line)) {
+      flushList();
+      tableRows.push(line);
+      return;
+    }
+    flushTable();
 
     const video = line.match(/^!video\s+(\S+)$/i);
     if (video) {
@@ -257,6 +337,7 @@ export function Markdown({
     );
   });
   flushList();
+  flushTable();
 
   return <div className={className}>{blocks}</div>;
 }

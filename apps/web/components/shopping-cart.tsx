@@ -71,7 +71,7 @@ type Invoice = {
   quoteIds?: Record<string, string>;
   revision?: string;
   expiresAt: string;
-  methods: { online: boolean; cardToCard: boolean };
+  methods: { online: boolean; digipay?: boolean; cardToCard: boolean };
 };
 function alertText(notice: Notice, fa: boolean) {
   if (notice === "UNAVAILABLE")
@@ -114,6 +114,10 @@ function failure(error: unknown, fa: boolean) {
     return fa
       ? "این کالا دیگر در سبد نیست یا مهلتش تمام شده است."
       : "This item is no longer in your cart or has expired.";
+  if (error instanceof ApiError && error.code === "INVALID_CELL_NUMBER")
+    return fa
+      ? "برای پرداخت با دیجی‌پی یک شماره موبایل معتبر با 09 وارد کن."
+      : "Enter a valid Iranian mobile number (09xxxxxxxxx) for DigiPay.";
   if (error instanceof ApiError && error.code === "OUT_OF_STOCK")
     return fa
       ? "موجودی یکی از کالاها تغییر کرده است. به سبد برگرد و گزینه‌های موجود را بررسی کن."
@@ -475,7 +479,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
               ))}
               {supplierLines.length > 0 && (
                 <div>
-                  <dt>{fa ? "اقلام تأمین‌کننده" : "Supplier items"}</dt>
+                  <dt>{fa ? "سفارش‌های آنلاین" : "Online items"}</dt>
                   <dd>
                     {digits.format(supplierLines.length)}{" "}
                     {fa ? "قلم در همین فاکتور" : "items in this invoice"}
@@ -540,6 +544,7 @@ export function CartReview(props: CartReviewProps) {
 function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { token: string }) {
   const fa = locale === "fa";
   const router = useRouter();
+  const { user } = useAuth();
   const [invoice, setInvoice] = useState<Invoice>();
   const [entered, setEntered] = useState("");
   const [applied, setApplied] = useState("");
@@ -547,11 +552,13 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
   const [message, setMessage] = useState("");
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [chosen, setChosen] = useState<PaymentMethod | null>(null);
+  const [cellNumber, setCellNumber] = useState("");
   const [expiredAt, setExpiredAt] = useState<string | null>(null);
   const running = useRef(false);
   const path = "/cart/items/" + encodeURIComponent(id);
   const expired = Boolean(invoice && expiredAt === invoice.expiresAt);
   const recovery = message ? cartReviewRecovery(errorCode, Boolean(invoice)) : null;
+  const resolvedCell = (cellNumber || user?.phone || "").trim();
 
   useEffect(() => {
     let current = true;
@@ -679,6 +686,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
           revision: invoice.revision,
           extraIds,
           ...(applied ? { code: applied } : {}),
+          ...(method === "digipay" ? { cellNumber: resolvedCell } : {}),
         },
         token,
       );
@@ -708,6 +716,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
   const methods: PaymentMethod[] = invoice
     ? [
         ...(invoice.methods.online ? (["online"] as const) : []),
+        ...(invoice.methods.digipay ? (["digipay"] as const) : []),
         ...(invoice.methods.cardToCard ? (["card_to_card"] as const) : []),
       ]
     : [];
@@ -831,8 +840,8 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   {fa ? "قیمت یا موجودی عوض شده است؟" : "Did the price or stock change?"}
                 </strong>{" "}
                 {fa
-                  ? "اگر مهلت فاکتور تمام شود یا قیمت تأمین‌کننده تغییر کند، «دریافت فاکتور تازه» را بزن؛ مبلغی از تو کسر نمی‌شود."
-                  : "If the invoice expires or a supplier price changes, choose “Get fresh invoice”. Nothing is charged."}
+                  ? "قیمت تا پایان مهلت فاکتور برایت ثابت است؛ اگر مهلت تمام شود، «دریافت فاکتور تازه» را بزن و مبلغی از تو کسر نمی‌شود."
+                  : "Your price stays locked until the invoice expires; if it expires, choose “Get fresh invoice”. Nothing is charged."}
               </p>
             </div>
           </section>
@@ -905,6 +914,31 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     </span>
                   </label>
                 )}
+                {invoice.methods.digipay && (
+                  <label className={styles.method}>
+                    <input
+                      type="radio"
+                      name="payment-method"
+                      value="digipay"
+                      checked={method === "digipay"}
+                      onChange={() => setChosen("digipay")}
+                    />
+                    <span className={styles.methodIcon} aria-hidden="true">
+                      <CardIcon />
+                    </span>
+                    <span>
+                      <strong>
+                        {fa ? "پرداخت اقساطی دیجی‌پی" : "DigiPay installment"}
+                        <span className={styles.fast}>{fa ? "اقساطی / اعتباری" : "Credit / BNPL"}</span>
+                      </strong>
+                      <small>
+                        {fa
+                          ? "پرداخت از اعتبار یا کیف پول دیجی‌پی؛ نیازمند شماره موبایل ثبت‌شده در دیجی‌پی"
+                          : "Pay with DigiPay credit or wallet using your registered mobile number"}
+                      </small>
+                    </span>
+                  </label>
+                )}
                 {invoice.methods.cardToCard && (
                   <label className={styles.method}>
                     <input
@@ -926,6 +960,29 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       </small>
                     </span>
                   </label>
+                )}
+                {method === "digipay" && invoice.methods.digipay && (
+                  <div className="mt-2 grid gap-1.5 rounded-xl border border-border bg-surface/60 p-3">
+                    <label htmlFor="digipay-cell" className="text-sm font-medium text-foreground">
+                      {fa ? "شماره موبایل حساب دیجی‌پی" : "DigiPay mobile number"}
+                    </label>
+                    <Input
+                      id="digipay-cell"
+                      type="tel"
+                      dir="ltr"
+                      autoComplete="tel"
+                      placeholder="09123456789"
+                      value={resolvedCell}
+                      onChange={(e) => setCellNumber(e.target.value)}
+                      disabled={busy}
+                      maxLength={20}
+                    />
+                    <p className="text-xs leading-5 text-muted">
+                      {fa
+                        ? "شماره باید به فرمت 09xxxxxxxxx و متصل به کیف پول یا اعتبار دیجی‌پی شما باشد."
+                        : "Enter an Iranian mobile number (09xxxxxxxxx) registered on DigiPay."}
+                    </p>
+                  </div>
                 )}
               </fieldset>
             ) : (

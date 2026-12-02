@@ -48,6 +48,7 @@ enum PaymentStatus {
 
 enum PaymentProvider {
   ZARINPAL
+  DIGIPAY
   STRIPE
   MANUAL
   CARD_TO_CARD

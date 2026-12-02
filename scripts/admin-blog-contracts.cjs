@@ -137,6 +137,15 @@ assert.match(
   /<img[^>]+alt=""[^>]*class="articleCover"/,
 );
 assert(!/<h[456][^>]*>شروع</.test(article));
+const withTable = screen(JournalArticle, {
+  post: {
+    ...live,
+    content: "## مقایسه\n\n| مدل | قیمت |\n| --- | --- |\n| **Neon** | ۳ دلار |",
+  },
+  back: fa.blog.back,
+});
+assert.match(withTable, /<table[\s\S]*<thead[^>]*>[\s\S]*<th[^>]*>مدل<\/th>[\s\S]*<tbody[^>]*>[\s\S]*<td[^>]*><strong>Neon<\/strong><\/td>/);
+assert(!withTable.includes("| --- |"));
 // A Persian title that starts with a Latin product name must stay RTL;
 // dir="auto" would pick LTR from the first letter and scramble the line.
 const latinFirst = { ...live, title: "ChatGPT، Claude یا Gemini؟", excerpt: "Claude و Gemini" };

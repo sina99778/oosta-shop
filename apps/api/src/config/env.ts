@@ -30,6 +30,21 @@ const EnvSchema = z.object({
     .transform((v) => v.toLowerCase() === "true"),
   ZARINPAL_CURRENCY: z.enum(["IRR", "IRT"]).default("IRR"),
   WEB_BASE_URL: z.string().default("http://localhost:3000"),
+  INTERNAL_RENDER_SECRET: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().min(16).optional(),
+  ),
+
+  // DigiPay Unified Payment Gateway (installment/credit/wallet)
+  DIGIPAY_ENABLED: z
+    .string()
+    .default("false")
+    .transform((v) => v.toLowerCase() === "true"),
+  DIGIPAY_BASE_URL: z.string().url().default("https://api.mydigipay.com/digipay/api"),
+  DIGIPAY_USERNAME: z.string().trim().optional(),
+  DIGIPAY_PASSWORD: z.string().trim().optional(),
+  DIGIPAY_CLIENT_ID: z.string().trim().optional(),
+  DIGIPAY_CLIENT_SECRET: z.string().trim().optional(),
 
   // Manual card-to-card payment (buyer transfers, uploads a receipt, admin approves).
   // When enabled, the storefront offers it as a payment option and shows the card below.
