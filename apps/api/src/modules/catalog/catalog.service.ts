@@ -159,6 +159,7 @@ type ProductSummary = {
   availableStock: number;
   availability: Availability;
   inStock: boolean;
+  onlineCheckoutAvailable: boolean;
   quoteRequired: boolean;
   lowStock: boolean;
   isFeatured: boolean;
@@ -198,6 +199,18 @@ function toSummary(
     planAvailability(availableStock),
     ...product.plans.map((p) => planAvailability(0, supplierStates.get(p.id))),
   ]);
+  const onlineCheckoutAvailable =
+    availableStock > 0 ||
+    product.plans.some(
+      (plan) =>
+        plan.source === "SUPPLIER" &&
+        !plan.supplierInquiryOnly &&
+        Boolean(
+          supplierStates.get(plan.id)?.checkoutEligible &&
+            supplierStates.get(plan.id)?.inStock &&
+            (supplierStates.get(plan.id)?.availableStock ?? 0) > 0,
+        ),
+    );
   let indicativePriceFrom: IndicativePrice | null = null;
   if (availability === "SUPPLIER_STOCK") {
     for (const plan of product.plans) {
@@ -238,6 +251,7 @@ function toSummary(
     availableStock,
     availability,
     inStock: availability !== "OUT_OF_STOCK",
+    onlineCheckoutAvailable,
     lowStock: availableStock > 0 && availableStock <= LOW_STOCK_THRESHOLD,
     quoteRequired: availability === "SUPPLIER_STOCK" || availability === "ON_REQUEST",
     isFeatured: product.isFeatured,
@@ -322,7 +336,11 @@ export async function listProducts(query: ListProductsQuery) {
   if (query.duration === "365") planFilters.push({ durationDays: { gte: 350, lte: 370 } });
   const matchingPlans = { isActive: true, AND: planFilters } satisfies Prisma.ProductPlanWhereInput;
   if (planFilters.length) where.plans = { some: matchingPlans };
-  if (query.inStock) where.id = { in: await purchasableProductIds(where, matchingPlans) };
+  const rankSets =
+    query.inStock || query.sort === "recommended"
+      ? await purchasableRankSets(where, matchingPlans)
+      : null;
+  if (query.inStock && rankSets) where.id = { in: [...rankSets.inStockIds] };
   const filtered = Boolean(planFilters.length || query.inStock);
 
   // For these orders, stock and ratings are display data rather than sort inputs.
@@ -366,13 +384,15 @@ export async function listProducts(query: ListProductsQuery) {
       const sales = await paidSales(ranked.map((item) => item.id));
       ranked.sort((a, b) => (sales.get(b.id) ?? 0) - (sales.get(a.id) ?? 0) || familiarFirst(a, b));
     } else {
-      const purchasable =
-        query.sort === "recommended" && !query.inStock
-          ? new Set(await purchasableProductIds(where, matchingPlans))
-          : null;
+      const onlineSet =
+        query.sort === "recommended" && rankSets ? new Set(rankSets.onlineIds) : null;
+      const inStockSet =
+        query.sort === "recommended" && rankSets ? new Set(rankSets.inStockIds) : null;
+      const rankOf = (id: string) =>
+        onlineSet?.has(id) ? 2 : inStockSet?.has(id) ? 1 : 0;
       ranked.sort(
         (a, b) =>
-          (purchasable ? Number(purchasable.has(b.id)) - Number(purchasable.has(a.id)) : 0) ||
+          (onlineSet ? rankOf(b.id) - rankOf(a.id) : 0) ||
           (query.sort === "recommended"
             ? Math.max(0, b.sortOrder) - Math.max(0, a.sortOrder) || familiarFirst(a, b)
             : 0) ||
@@ -451,16 +471,20 @@ export async function listProducts(query: ListProductsQuery) {
   };
 }
 
+type PurchasableRankSets = {
+  inStockIds: readonly string[];
+  onlineIds: readonly string[];
+};
 const PURCHASABLE_CACHE_TTL_MS = 5_000;
-const purchasableCache = new Map<string, { expiresAt: number; ids: readonly string[] }>();
-const purchasableInFlight = new Map<string, Promise<readonly string[]>>();
+const purchasableCache = new Map<string, { expiresAt: number; sets: PurchasableRankSets }>();
+const purchasableInFlight = new Map<string, Promise<PurchasableRankSets>>();
 
-// Ids of active products with at least one purchasable plan (local or supplier stock,
-// or a priced-on-request supplier offer). Used by the "in stock only" filter.
-async function computePurchasableProductIds(
+// Ids of active products with at least one purchasable plan, plus the subset
+// supporting online checkout directly on the storefront.
+async function computePurchasableRankSets(
   where: Prisma.ProductWhereInput,
   matchingPlans: Prisma.ProductPlanWhereInput,
-): Promise<string[]> {
+): Promise<PurchasableRankSets> {
   const products = await prisma.product.findMany({
     where,
     select: {
@@ -478,7 +502,7 @@ async function computePurchasableProductIds(
       },
     },
   });
-  if (!products.length) return [];
+  if (!products.length) return { inStockIds: [], onlineIds: [] };
   const [sourceStatus, availMap] = await Promise.all([
     sourceStates(
       products.flatMap((p) => p.plans),
@@ -486,43 +510,62 @@ async function computePurchasableProductIds(
     ),
     availableCountByProduct(products.map((p) => p.id)),
   ]);
-  return products
-    .filter((product) => {
-      const local = availMap.get(product.id);
-      return product.plans.some(
-        (plan) =>
-          (plan.source !== "SUPPLIER" && (local?.get(plan.id) ?? 0) > 0) ||
-          Boolean(sourceStatus.get(plan.id)?.inStock),
-      );
-    })
-    .map((product) => product.id);
+  const inStockIds: string[] = [];
+  const onlineIds: string[] = [];
+  for (const product of products) {
+    const local = availMap.get(product.id);
+    let hasStock = false;
+    let hasOnline = false;
+    for (const plan of product.plans) {
+      if (plan.source !== "SUPPLIER") {
+        if ((local?.get(plan.id) ?? 0) > 0) {
+          hasStock = true;
+          hasOnline = true;
+        }
+        continue;
+      }
+      const s = sourceStatus.get(plan.id);
+      if (s?.inStock) {
+        hasStock = true;
+        if (!plan.supplierInquiryOnly && s.checkoutEligible && s.availableStock > 0) {
+          hasOnline = true;
+        }
+      }
+    }
+    if (hasStock) inStockIds.push(product.id);
+    if (hasOnline) onlineIds.push(product.id);
+  }
+  return { inStockIds, onlineIds };
 }
 
 // shortcut: 5s in-memory TTL for stock-order ranking; upgrade to invalidation on inventory/catalog mutations if multi-instance API is added.
-async function purchasableProductIds(
+async function purchasableRankSets(
   where: Prisma.ProductWhereInput,
   matchingPlans: Prisma.ProductPlanWhereInput,
-): Promise<string[]> {
+): Promise<PurchasableRankSets> {
   if (process.env.NODE_ENV !== "production") {
-    return computePurchasableProductIds(where, matchingPlans);
+    return computePurchasableRankSets(where, matchingPlans);
   }
   const key = JSON.stringify([where, matchingPlans]);
   const hit = purchasableCache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return [...hit.ids];
+  if (hit && hit.expiresAt > Date.now()) return hit.sets;
   const inflight = purchasableInFlight.get(key);
-  if (inflight) return [...(await inflight)];
-  const promise = computePurchasableProductIds(where, matchingPlans)
-    .then((ids) => {
+  if (inflight) return inflight;
+  const promise = computePurchasableRankSets(where, matchingPlans)
+    .then((sets) => {
       if (purchasableCache.size >= 50) purchasableCache.clear();
-      const frozen = Object.freeze([...ids]);
-      purchasableCache.set(key, { expiresAt: Date.now() + PURCHASABLE_CACHE_TTL_MS, ids: frozen });
+      const frozen: PurchasableRankSets = {
+        inStockIds: Object.freeze([...sets.inStockIds]),
+        onlineIds: Object.freeze([...sets.onlineIds]),
+      };
+      purchasableCache.set(key, { expiresAt: Date.now() + PURCHASABLE_CACHE_TTL_MS, sets: frozen });
       return frozen;
     })
     .finally(() => {
       purchasableInFlight.delete(key);
     });
   purchasableInFlight.set(key, promise);
-  return [...(await promise)];
+  return promise;
 }
 
 export async function getBestselling(limit: number) {
@@ -673,6 +716,19 @@ export async function getProductBySlug(slug: string) {
   }
 
   // Approved reviews + rating, and related products from the same category.
+  const buyableIrr = plans
+    .filter((p) => p.availability !== "OUT_OF_STOCK")
+    .map(
+      (p) =>
+        p.indicativePrice?.amount ??
+        (p.effectivePrice > 0
+          ? p.currency === "IRT"
+            ? p.effectivePrice * 10
+            : p.effectivePrice
+          : null),
+    )
+    .filter((v): v is number => v !== null && v > 0);
+  const currentPriceIrr = buyableIrr.length ? Math.min(...buyableIrr) : null;
   const [reviews, ratingAgg, related] = await Promise.all([
     prisma.review.findMany({
       where: { productId: product.id, status: "APPROVED" },
@@ -685,7 +741,7 @@ export async function getProductBySlug(slug: string) {
       _avg: { rating: true },
       _count: { _all: true },
     }),
-    getRelated(product.id, product.categoryId, 4),
+    getRelated(product.id, product.categoryId, 4, currentPriceIrr),
   ]);
 
   const rating = { average: ratingAgg._avg.rating ?? 0, count: ratingAgg._count._all };
@@ -714,14 +770,78 @@ export async function getProductBySlug(slug: string) {
   };
 }
 
-async function getRelated(productId: string, categoryId: string, limit: number) {
-  const products = await prisma.product.findMany({
+type RelatedCandidate = Pick<
+  ProductSummary,
+  "id" | "category" | "availability" | "priceFrom" | "currency" | "indicativePriceFrom" | "onlineCheckoutAvailable"
+>;
+
+function summaryPriceIrr(p: RelatedCandidate): number | null {
+  if (p.indicativePriceFrom?.amount && p.indicativePriceFrom.amount > 0) {
+    return p.indicativePriceFrom.amount;
+  }
+  if (p.priceFrom !== null && p.priceFrom > 0) {
+    return p.currency === "IRT" ? p.priceFrom * 10 : p.priceFrom;
+  }
+  return null;
+}
+
+export function selectRelatedByPrice<T extends RelatedCandidate>(
+  candidates: T[],
+  currentPriceIrr: number | null,
+  categoryId: string,
+  limit: number,
+): T[] {
+  const hasRef = currentPriceIrr != null && currentPriceIrr > 0;
+  const inBand = (p: T) => {
+    if (!hasRef) return false;
+    const price = summaryPriceIrr(p);
+    return price !== null && price >= currentPriceIrr * 0.3 && price <= currentPriceIrr * 3;
+  };
+  const ratioDistance = (a: T, b: T) => {
+    if (!hasRef) return 0;
+    const pa = summaryPriceIrr(a);
+    const pb = summaryPriceIrr(b);
+    if (pa === null || pb === null) return Number(pa === null) - Number(pb === null);
+    return Math.abs(Math.log(pa / currentPriceIrr)) - Math.abs(Math.log(pb / currentPriceIrr));
+  };
+  return [...candidates]
+    .sort(
+      (a, b) =>
+        Number(inBand(b)) - Number(inBand(a)) ||
+        Number(Boolean(b.onlineCheckoutAvailable)) - Number(Boolean(a.onlineCheckoutAvailable)) ||
+        availabilityOrder.indexOf(b.availability) - availabilityOrder.indexOf(a.availability) ||
+        Number(b.category.id === categoryId) - Number(a.category.id === categoryId) ||
+        ratioDistance(a, b),
+    )
+    .slice(0, limit);
+}
+
+async function getRelated(
+  productId: string,
+  categoryId: string,
+  limit: number,
+  currentPriceIrr: number | null = null,
+) {
+  const sameCategory = await prisma.product.findMany({
     where: { isActive: true, categoryId, id: { not: productId } },
     include: { category: true, plans: { where: { isActive: true } } },
     omit: omitImageData,
     orderBy: [{ sortOrder: "desc" }, { createdAt: "desc" }],
   });
-  const selected = products.sort(familiarFirst).slice(0, Math.max(limit * 4, 16));
+  const crossCategory =
+    currentPriceIrr != null && currentPriceIrr > 0
+      ? await prisma.product.findMany({
+          where: { isActive: true, categoryId: { not: categoryId }, id: { not: productId } },
+          include: { category: true, plans: { where: { isActive: true } } },
+          omit: omitImageData,
+          orderBy: [{ sortOrder: "desc" }, { createdAt: "desc" }],
+          take: 24,
+        })
+      : [];
+  const selected = [
+    ...sameCategory.sort(familiarFirst).slice(0, 16),
+    ...crossCategory.sort(familiarFirst),
+  ];
   const ids = selected.map((p) => p.id);
   const [sourceStatus, availMap, ratingMap] = await Promise.all([
     sourceStates(
@@ -731,10 +851,10 @@ async function getRelated(productId: string, categoryId: string, limit: number) 
     availableCountByProduct(ids),
     ratingByProduct(ids),
   ]);
-  return selected
-    .map((p) => toSummary(p, availMap.get(p.id), ratingMap.get(p.id), sourceStatus))
-    .sort((a, b) => availabilityOrder.indexOf(b.availability) - availabilityOrder.indexOf(a.availability))
-    .slice(0, limit);
+  const summaries = selected.map((p) =>
+    toSummary(p, availMap.get(p.id), ratingMap.get(p.id), sourceStatus),
+  );
+  return selectRelatedByPrice(summaries, currentPriceIrr, categoryId, limit);
 }
 
 // Public: raw bytes of a product's primary image (the only query that selects imageData).

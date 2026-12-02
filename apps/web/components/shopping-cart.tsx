@@ -231,8 +231,8 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
     <p className={styles.secure}>
       <LockIcon size={14} />
       {fa
-        ? "قیمت نهایی در فاکتور دوباره بررسی می‌شود"
-        : "The final price is rechecked on the invoice"}
+        ? "قیمت تا پایان مهلت فاکتور برایت ثابت است"
+        : "Your price stays locked until the invoice expires"}
     </p>
   );
   return (

@@ -1020,6 +1020,37 @@ async function checkStockAndInbox() {
     Object.assign(api, original);
   }
 }
+function checkOnlineAvailabilityLabel() {
+  const { availabilityLabel } = require("../apps/web/lib/product-availability.ts");
+  assert.equal(
+    availabilityLabel(
+      {
+        availability: "SUPPLIER_STOCK",
+        availableStock: 5,
+        inStock: true,
+        quoteRequired: true,
+        onlineCheckoutAvailable: false,
+      },
+      "fa",
+    ),
+    "سفارش با هماهنگی",
+  );
+  assert.equal(
+    availabilityLabel(
+      {
+        availability: "SUPPLIER_STOCK",
+        availableStock: 5,
+        inStock: true,
+        quoteRequired: true,
+        onlineCheckoutAvailable: true,
+      },
+      "fa",
+    ),
+    "موجود",
+  );
+  console.log("PASS: inquiry-only supplier products show سفارش با هماهنگی instead of موجود");
+}
+checkOnlineAvailabilityLabel();
 checkCartActions()
   .then(checkHomepage)
   .then(checkStockAndInbox)

@@ -501,7 +501,13 @@ export function ProductDetailView({
                 <div className={layout.trustSummaryRow}>
                   <BoltIcon />
                   <dt>{localeFa ? "روش تحویل" : "Delivery"}</dt>
-                  <dd>{trustSummary.delivery}</dd>
+                  <dd>
+                    {supplierInquiry
+                      ? localeFa
+                        ? "هماهنگی از طریق پشتیبانی تلگرام"
+                        : "Arranged via Telegram support"
+                      : trustSummary.delivery}
+                  </dd>
                 </div>
                 <div className={layout.trustSummaryRow}>
                   <ShieldIcon />

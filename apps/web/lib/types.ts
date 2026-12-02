@@ -36,6 +36,7 @@ export type ProductSummary = {
   availableStock: number;
   availability?: Availability;
   inStock: boolean;
+  onlineCheckoutAvailable?: boolean;
   lowStock: boolean;
   isFeatured: boolean;
   ratingAverage: number;

@@ -608,3 +608,56 @@ assert.equal(canbosoV2Catalog.offers.length, 1);
 assert.equal(canbosoV2Catalog.offers[0].requiresCustomerEmail, undefined);
 assert.equal(canbosoV2Catalog.offers[0].cost, "1.25");
 console.log("PASS: Canboso Buyer API v2 streamlined products payload parses cleanly");
+
+process.env.DATABASE_URL =
+  process.env.DATABASE_URL || "postgresql://oosta:oosta@127.0.0.1:5432/oosta";
+const { selectRelatedByPrice } = require("../apps/api/src/modules/catalog/catalog.service.ts");
+const relatedSelected = selectRelatedByPrice(
+  [
+    {
+      id: "grok-50m",
+      category: { id: "ai", name: "AI", slug: "ai" },
+      availability: "SUPPLIER_STOCK",
+      priceFrom: null,
+      currency: "IRR",
+      indicativePriceFrom: { amount: 500_000_000, currency: "IRR", expiresAt: "2099-01-01T00:00:00Z" },
+      onlineCheckoutAvailable: true,
+    },
+    {
+      id: "perplexity-43m",
+      category: { id: "ai", name: "AI", slug: "ai" },
+      availability: "SUPPLIER_STOCK",
+      priceFrom: null,
+      currency: "IRR",
+      indicativePriceFrom: { amount: 430_000_000, currency: "IRR", expiresAt: "2099-01-01T00:00:00Z" },
+      onlineCheckoutAvailable: false,
+    },
+    {
+      id: "canva-3m",
+      category: { id: "design", name: "Design", slug: "design" },
+      availability: "SUPPLIER_STOCK",
+      priceFrom: null,
+      currency: "IRR",
+      indicativePriceFrom: { amount: 9_000_000, currency: "IRR", expiresAt: "2099-01-01T00:00:00Z" },
+      onlineCheckoutAvailable: true,
+    },
+    {
+      id: "claude-12m",
+      category: { id: "ai", name: "AI", slug: "ai" },
+      availability: "LOCAL_STOCK",
+      priceFrom: 12_000_000,
+      currency: "IRR",
+      indicativePriceFrom: null,
+      onlineCheckoutAvailable: true,
+    },
+  ],
+  19_500_000,
+  "ai",
+  2,
+);
+assert.deepEqual(
+  relatedSelected.map((item) => item.id),
+  ["claude-12m", "canva-3m"],
+  "Related items must stay in 0.3x-3x price band ahead of 43M/50M outliers",
+);
+console.log("PASS: selectRelatedByPrice prioritizes in-band online-buyable related products");

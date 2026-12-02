@@ -20,12 +20,17 @@ const labels: Record<Availability, Record<Locale, string>> = {
 };
 
 export function availabilityLabel(
-  item: Parameters<typeof availabilityOf>[0] & { supplierStockUnconfirmed?: boolean },
+  item: Parameters<typeof availabilityOf>[0] & {
+    supplierStockUnconfirmed?: boolean;
+    onlineCheckoutAvailable?: boolean;
+  },
   locale: Locale,
 ) {
   const availability = availabilityOf(item);
   if (availability === "OUT_OF_STOCK" && item.supplierStockUnconfirmed)
     return locale === "fa" ? "موجودی تأیید نشده" : "Stock unconfirmed";
+  if (availability === "SUPPLIER_STOCK" && item.onlineCheckoutAvailable === false)
+    return locale === "fa" ? "سفارش با هماهنگی" : "Order via support";
   return labels[availability][locale];
 }
 
