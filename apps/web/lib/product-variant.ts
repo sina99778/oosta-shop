@@ -164,6 +164,7 @@ function warrantyLabel(
 /** Build scannable warranty, delivery, and access rows for the buy box. */
 export function planTrustSummary(
   plan: {
+    label?: string;
     durationDays?: number | null;
     quoteRequired?: boolean;
     variant?: ProductVariant | null;
@@ -176,7 +177,8 @@ export function planTrustSummary(
   const variant = plan.variant ?? null;
 
   const warranty = variant
-    ? warrantyLabel(variant.warranty, fa, { fa: "فقط مشکل ورود", en: "Login issues only" })
+    ? (variant.warranty.kind === "NONE" ? statedWarrantyLabel(plan.label, fa) : null) ??
+      warrantyLabel(variant.warranty, fa, { fa: "فقط مشکل ورود", en: "Login issues only" })
     : fa
       ? "ضمانت مشخص نشده"
       : "Warranty unspecified";
@@ -215,18 +217,77 @@ export function planTrustSummary(
   return { warranty, delivery, access };
 }
 
-export function variantDescription(v: ProductVariant, fa: boolean): string {
+export function variantDescription(v: ProductVariant, fa: boolean, label?: string): string {
   const lang = fa ? "fa" : "en";
+  const warranty =
+    (v.warranty.kind === "NONE" ? statedWarrantyLabel(label, fa) : null) ??
+    warrantyLabel(v.warranty, fa, { fa: "مشکل ورود", en: "Login only" });
   return [
     accessLabels[v.access][lang],
     fulfillmentLabels[v.fulfillment][lang],
-    warrantyLabel(v.warranty, fa, { fa: "مشکل ورود", en: "Login only" }),
+    warranty,
     deliveryLabel(v.delivery, fa),
     v.region === "UNSPECIFIED" ? null : planOptionValue(v.region, fa),
     v.quota === "UNSPECIFIED" ? null : planOptionValue(v.quota, fa),
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+const persianWarrantyDurationPattern =
+  /ضمانت\s*(?:کامل\s*)?([۰-۹\d]+)\s*(روزه|روز|ساعته|ساعت|ماهه|ماه)/;
+const englishWarrantyPatterns: RegExp[] = [
+  /\b(?:with\s+)?(\d+)\s*[- ]?\s*(days?|d|hours?|hrs?|h|months?|mos?|m)\s+(?:full\s+)?warr(?:anty|naty)\b/i,
+  /\bwarr(?:anty|naty)\s+(\d+)\s*(days?|d|hours?|hrs?|h|months?|mos?|m)\b/i,
+  /\bw(\d+)(d)\b/i,
+  /\bbh(\d+)(h)\b/i,
+];
+
+function toPersianDigits(digits: string): string {
+  return digits.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+}
+
+function toLatinDigits(digits: string): string {
+  return digits.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+}
+
+export function statedWarrantyLabel(label: string | undefined, fa: boolean): string | null {
+  if (!label) return null;
+  if (/\b(?:no\s+warranty|without\s+warranty|nw)\b/i.test(label) || /بدون\s*ضمانت/.test(label)) {
+    return null;
+  }
+  for (const pattern of englishWarrantyPatterns) {
+    const match = label.match(pattern);
+    if (match) {
+      const count = String(Number(match[1]));
+      const unit = match[2].toLowerCase();
+      const faDigits = toPersianDigits(count);
+      if (unit.startsWith("h")) {
+        return fa ? `ضمانت ${faDigits} ساعته (اعلامی)` : `${count}-hour stated warranty`;
+      }
+      if (unit.startsWith("m")) {
+        return fa ? `ضمانت ${faDigits} ماهه (اعلامی)` : `${count}-month stated warranty`;
+      }
+      return fa ? `ضمانت ${faDigits} روزه (اعلامی)` : `${count}-day stated warranty`;
+    }
+  }
+  const persianMatch = label.match(persianWarrantyDurationPattern);
+  if (persianMatch) {
+    const count = String(Number(toLatinDigits(persianMatch[1])));
+    const unit = persianMatch[2];
+    const faDigits = toPersianDigits(count);
+    if (unit.startsWith("ساعت")) {
+      return fa ? `ضمانت ${faDigits} ساعته (اعلامی)` : `${count}-hour stated warranty`;
+    }
+    if (unit.startsWith("ماه")) {
+      return fa ? `ضمانت ${faDigits} ماهه (اعلامی)` : `${count}-month stated warranty`;
+    }
+    return fa ? `ضمانت ${faDigits} روزه (اعلامی)` : `${count}-day stated warranty`;
+  }
+  if (/\b(?:full\s+warr(?:anty|naty)|fw)\b/i.test(label) || /ضمانت\s*کامل/.test(label)) {
+    return fa ? "ضمانت کامل (اعلامی)" : "Full stated warranty";
+  }
+  return null;
 }
 
 export function planDedupeKey(plan: {
@@ -244,6 +305,7 @@ export function planDedupeKey(plan: {
     .toLowerCase();
   return JSON.stringify([
     normalizedLabel,
+    statedWarrantyLabel(plan.label, false) ?? "",
     plan.durationDays ?? null,
     plan.variant.plan.toLowerCase(),
     plan.variant.access,

@@ -89,6 +89,19 @@ async function main() {
   assert.equal(caseDuplicate.statusCode, 409, caseDuplicate.body);
   assert.equal(caseDuplicate.headers["set-cookie"], undefined);
   assert.equal(await prisma.welcomeGift.count({ where: { user: { email } } }), 1);
+
+  const namelessEmail = "optional-name@example.invalid";
+  const namelessSignup = await inject(app, {
+    method: "POST",
+    url: "/auth/signup",
+    remoteAddress: nextIp(),
+    headers: { ...json, origin: ORIGIN },
+    payload: JSON.stringify({ name: "   ", email: namelessEmail, password }),
+  });
+  assert.equal(namelessSignup.statusCode, 201, namelessSignup.body);
+  assert.equal(namelessSignup.json().user.name, "optional-name");
+  await prisma.welcomeGift.deleteMany({ where: { user: { email: namelessEmail } } });
+  await prisma.user.delete({ where: { email: namelessEmail } });
   const signupCookie = sessionCookie(signup.headers["set-cookie"]);
   assert.match(signupCookie, /;\s*HttpOnly/i);
   assert.match(signupCookie, /;\s*SameSite=Lax/i);

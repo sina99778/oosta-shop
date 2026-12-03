@@ -12,6 +12,7 @@ import {
   planDisplayLabel,
   planOptionValue,
   planTrustSummary,
+  statedWarrantyLabel,
   variantDescription,
 } from "@/lib/product-variant";
 import { formatPrice } from "@/lib/format";
@@ -47,7 +48,11 @@ function quickChoices(plans: PlanDetail[]) {
   for (const plan of plans) {
     if (!isStockedPlan(plan)) continue;
     const key = plan.variant
-      ? JSON.stringify([planDisplayLabel(plan.label, true).toLowerCase(), values(plan)])
+      ? JSON.stringify([
+          planDisplayLabel(plan.label, true).toLowerCase(),
+          statedWarrantyLabel(plan.label, false) ?? "",
+          values(plan),
+        ])
       : plan.id;
     const existing = choices.get(key);
     if (
@@ -306,7 +311,7 @@ export function VariantSelector({
                   </span>
                   {p.variant && (
                     <span className="mt-2 block text-xs leading-6 text-muted">
-                      {variantDescription(p.variant, fa)}
+                      {variantDescription(p.variant, fa, p.label)}
                     </span>
                   )}
                   <span className="mt-2 flex flex-wrap items-center gap-2 text-xs">

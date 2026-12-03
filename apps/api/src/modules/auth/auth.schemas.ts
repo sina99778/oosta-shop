@@ -16,7 +16,10 @@ const recoveryLocaleField = z.enum(["fa", "en"]).default("fa");
 
 export const signupSchema = z
   .object({
-    name: z.string().trim().min(1, "Name is required").max(100),
+    name: z.preprocess(
+      (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+      z.string().trim().max(100).optional(),
+    ),
     email: emailField.optional(),
     phone: z
       .string()

@@ -359,6 +359,25 @@ export async function ProductsBrowser({
                   ? "نام کوتاه‌تری امتحان کن یا دسته‌بندی را تغییر بده."
                   : "Try a shorter name or a different category."}
               </p>
+              {term && (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {[
+                    { slug: "chatgpt", label: "ChatGPT" },
+                    { slug: "grok", label: "Grok" },
+                    { slug: "canva", label: "Canva" },
+                    { slug: "microsoft-365", label: "Microsoft 365" },
+                  ].map((item) => (
+                    <Link
+                      key={item.slug}
+                      prefetch={false}
+                      href={`/${locale}/products/${item.slug}`}
+                      className="rounded-full border border-border px-3 py-1.5 text-sm text-ink hover:border-primary"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
               <Link prefetch={false} href={`/${locale}/products`}>
                 {fa ? "نمایش همهٔ محصولات ←" : "Browse all products →"}
               </Link>

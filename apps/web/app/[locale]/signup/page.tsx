@@ -6,7 +6,17 @@ import { isLocale } from "@/lib/i18n";
 import { AuthForm } from "@/components/auth-form";
 import { AUTH_PAGE_METADATA } from "@/lib/page-metadata";
 
-export const metadata: Metadata = AUTH_PAGE_METADATA;
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return {
+    ...AUTH_PAGE_METADATA,
+    title: locale === "fa" ? "ثبت‌نام" : "Sign up",
+  };
+}
 
 export default async function SignupPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;

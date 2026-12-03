@@ -359,7 +359,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
             <div className={styles.cta}>
               <Link
                 className="oosta-button inline-flex min-h-12 items-center px-5"
-                href={{ pathname: `/${locale}/login`, query: { next: `/${locale}/cart` } }}
+                href={{ pathname: `/${locale}/signup`, query: { next: `/${locale}/cart` } }}
               >
                 {fa ? "ادامهٔ خرید" : "Continue to checkout"}
               </Link>

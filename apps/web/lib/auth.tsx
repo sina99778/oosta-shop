@@ -31,7 +31,7 @@ export type AuthUser = {
 };
 
 type AuthResult = { user: AuthUser };
-type SignupInput = { name: string; email?: string; phone?: string; password: string };
+type SignupInput = { name?: string; email?: string; phone?: string; password: string };
 type TransferState = GuestCartTransfer | { status: "moving"; unavailable: 0 };
 
 type AuthContextValue = {

@@ -537,7 +537,7 @@
   line-height: 2;
   margin-top: 12px;
 }
-.empty a {
+.empty > a {
   display: inline-block;
   padding: 12px;
   margin-top: 12px;

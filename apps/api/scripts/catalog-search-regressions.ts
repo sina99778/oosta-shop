@@ -29,6 +29,15 @@ async function main() {
   const netflix = await create("netflix", "Netflix");
   const spotify = await create("spotify", "Spotify");
   const gemini = await create("gemini", "Gemini");
+  const grok = await create("grok", "Grok");
+  const perplexity = await create("perplexity", "Perplexity");
+  const cursor = await create("cursor", "Cursor");
+  const midjourney = await create("midjourney", "Midjourney");
+  const icloud = await create("icloud", "iCloud");
+  await prisma.product.update({
+    where: { id: icloud.id },
+    data: { metaTitle: "آیکلود", sortOrder: 100 },
+  });
   const adobe = await create("adobe-creative-cloud", "Adobe Creative Cloud");
   const searchPeer = await create(randomUUID(), "Persian normalization fixture");
   const privateProduct = await create(randomUUID(), "Hidden Match", false);
@@ -60,11 +69,18 @@ async function main() {
     ["چت", chatgpt],
     ["چت‌جی پی تي", chatgpt],
     ["chatgtp", chatgpt],
+    ["chatgbt", chatgpt],
     ["كلود", claude],
     ["كانوا", canva],
     ["نتفليكس", netflix],
     ["اسپاتيفای", spotify],
     ["جمینای", gemini],
+    ["جیمنای", gemini],
+    ["گراک", grok],
+    ["گروک", grok],
+    ["پرپلکسیتی", perplexity],
+    ["کرسر", cursor],
+    ["میدجرنی", midjourney],
     ["photoshop", adobe],
     ["فتو شاپ", adobe],
     ["adobe-creative-cloud", adobe],
@@ -76,6 +92,7 @@ async function main() {
       `Search for ${term}`,
     );
   }
+  assert.equal((await search("کلود")).items[0]?.id, claude.id);
 
   for (const sort of [
     "recommended",

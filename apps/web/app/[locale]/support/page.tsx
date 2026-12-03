@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getDictionary } from "../dictionaries";
 import { isLocale } from "@/lib/i18n";
@@ -5,8 +6,21 @@ import { RequireAuth } from "@/components/require-auth";
 import { TicketList } from "@/components/tickets/ticket-list";
 import { GuestTicketForm } from "@/components/tickets/guest-ticket-form";
 import { Container } from "@/components/ui/container";
+import { PRIVATE_PAGE_METADATA } from "@/lib/page-metadata";
 import { getSiteSettings, mailtoHref, supportEmail, telegramSupportHref } from "@/lib/settings";
 import Link from "next/link";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return {
+    ...PRIVATE_PAGE_METADATA,
+    title: locale === "fa" ? "پشتیبانی" : "Support",
+  };
+}
 
 export default async function SupportPage({
   params,

@@ -52,11 +52,18 @@ export async function registerUser(
   }
 
   const passwordHash = await hashPassword(input.password);
+  const displayName =
+    input.name?.trim() ||
+    (input.email
+      ? input.email.split("@")[0].slice(0, 60)
+      : input.phone
+        ? `کاربر ${input.phone.slice(-4)}`
+        : "کاربر اوستا");
   let user: User;
   try {
     user = await prisma.user.create({
       data: {
-        name: input.name,
+        name: displayName,
         email: input.email ?? null,
         phone: input.phone ?? null,
         passwordHash,

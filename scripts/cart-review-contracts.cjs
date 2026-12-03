@@ -57,7 +57,7 @@ const proVariant = {
   region: "UNSPECIFIED",
   quota: "UNSPECIFIED",
 };
-assert.equal(
+assert.notEqual(
   planDedupeKey({
     id: "pro1",
     label: "CHATGPT PRO 100 1 MONTH (7-day warranty)",
@@ -67,6 +67,20 @@ assert.equal(
   planDedupeKey({
     id: "pro2",
     label: "Chatgpt Pro 100 1 month - 14 days warranty",
+    durationDays: 30,
+    variant: proVariant,
+  }),
+);
+assert.equal(
+  planDedupeKey({
+    id: "pro3",
+    label: "CHATGPT PRO 100 1 MONTH",
+    durationDays: 30,
+    variant: proVariant,
+  }),
+  planDedupeKey({
+    id: "pro4",
+    label: "Chatgpt Pro 100 1 month - no warranty",
     durationDays: 30,
     variant: proVariant,
   }),

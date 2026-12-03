@@ -131,6 +131,7 @@ const cms = app("p/[slug]/page.tsx");
 const home = app("page.tsx");
 const login = app("login/page.tsx");
 const signup = app("signup/page.tsx");
+const support = app("support/page.tsx");
 const privatePages = [
   "dashboard/layout.tsx",
   "support/layout.tsx",
@@ -234,6 +235,14 @@ async function main() {
   }
   assert.equal((await login.generateMetadata(params("fa"))).title, "ورود به حساب");
   assert.equal((await login.generateMetadata(params("en"))).title, "Sign in");
+  assert.equal((await signup.generateMetadata(params("fa"))).title, "ثبت‌نام");
+  assert.equal((await signup.generateMetadata(params("en"))).title, "Sign up");
+  assert.equal((await support.generateMetadata(params("fa"))).title, "پشتیبانی");
+  assert.equal((await support.generateMetadata(params("en"))).title, "Support");
+  assert.deepEqual((await support.generateMetadata(params("fa"))).robots, {
+    index: false,
+    follow: false,
+  });
   for (const [segment, mod] of privatePages) {
     const meta = mod.metadata ?? (await mod.generateMetadata(params("fa")));
     assert.deepEqual(meta.robots, { index: false, follow: false }, segment);

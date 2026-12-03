@@ -187,7 +187,7 @@ assert.doesNotMatch(adminCart, /\/cart\/review\//);
 authState = { token: null, user: null };
 guestEntries = [{ planId: "plan-a", addedAt: Date.parse("2026-11-23T08:00:00Z") }];
 const guestCart = renderToStaticMarkup(React.createElement(ShoppingCart, { locale: "fa" }));
-assert.match(guestCart, /href="\/fa\/login\?next=%2Ffa%2Fcart"[^>]*>ادامهٔ خرید/);
+assert.match(guestCart, /href="\/fa\/signup\?next=%2Ffa%2Fcart"[^>]*>ادامهٔ خرید/);
 assert.doesNotMatch(guestCart, /\/cart\/review\//);
 authState = { token: "synthetic", user: { role: "USER", name: "Synthetic" } };
 guestEntries = [];

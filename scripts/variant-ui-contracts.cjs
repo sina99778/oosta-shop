@@ -540,7 +540,7 @@ const identicalPlans = [
   {
     ...selectorPlans[0],
     id: "expensive",
-    label: "CHATGPT PRO 200 1 MONTH (3D warranty)",
+    label: "CHATGPT PRO 200 1 MONTH",
     indicativePrice: { ...indicativePrice, amount: 5000000 },
   },
   { ...selectorPlans[0], id: "cheap", label: "ChatGPT Pro 200 1 month (no warranty)" },
@@ -1050,7 +1050,48 @@ function checkOnlineAvailabilityLabel() {
   );
   console.log("PASS: inquiry-only supplier products show سفارش با هماهنگی instead of موجود");
 }
+function checkWarrantyDedupePreservation() {
+  const { planDedupeKey, statedWarrantyLabel } = require("../apps/web/lib/product-variant.ts");
+  const { dedupePlans } = require("../apps/web/lib/product-availability.ts");
+  const basePlan = {
+    durationDays: 30,
+    variant: { ...v, plan: "Pro", warranty: { kind: "NONE", days: 0, coverage: "NONE" } },
+    source: "SUPPLIER",
+    quoteRequired: true,
+    currency: "IRR",
+    availableStock: 10,
+    inStock: true,
+    effectivePrice: 10000000,
+    price: 10000000,
+    salePrice: null,
+    onSale: false,
+    discountPercent: 0,
+  };
+  const plain = { ...basePlan, id: "pro-plain", label: "CHATGPT PRO 200 1 MONTH" };
+  const duplicatePlain = {
+    ...basePlan,
+    id: "pro-plain-dup",
+    label: "CHATGPT PRO 200 1 MONTH",
+    price: 11000000,
+    effectivePrice: 11000000,
+  };
+  const warranted = {
+    ...basePlan,
+    id: "pro-3d-warranty",
+    label: "CHATGPT PRO 200 1 MONTH (3D warranty)",
+    price: 15000000,
+    effectivePrice: 15000000,
+  };
+  assert.equal(statedWarrantyLabel(warranted.label, true), "ضمانت ۳ روزه (اعلامی)");
+  assert.equal(statedWarrantyLabel("ChatGPT Pro 200 1 month (no warranty)", true), null);
+  assert.notEqual(planDedupeKey(plain), planDedupeKey(warranted));
+  const kept = dedupePlans([plain, duplicatePlain, warranted]).map((entry) => entry.id);
+  assert.deepEqual(kept, ["pro-plain", "pro-3d-warranty"]);
+  assert.match(renderSelector([plain, warranted]), /3-day stated warranty/);
+  console.log("PASS: dedupePlans and VariantSelector preserve plans with stated warranty labels");
+}
 checkOnlineAvailabilityLabel();
+checkWarrantyDedupePreservation();
 checkCartActions()
   .then(checkHomepage)
   .then(checkStockAndInbox)

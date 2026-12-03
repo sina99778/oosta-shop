@@ -81,7 +81,7 @@ export function AuthForm({
         );
       } else {
         await signup({
-          name,
+          name: name.trim() || undefined,
           email: email.trim(),
           phone: latinDigits(phone.trim()) || undefined,
           password,
@@ -161,12 +161,11 @@ export function AuthForm({
       ) : (
         <form method="post" onSubmit={onSubmit} className="mt-6 space-y-3">
           {mode === "signup" && (
-            <Field label={a.name}>
+            <Field label={fa ? "نام (اختیاری)" : "Name (optional)"}>
               <Input
                 autoComplete="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                required
               />
             </Field>
           )}

@@ -390,8 +390,10 @@ export async function listProducts(query: ListProductsQuery) {
         query.sort === "recommended" && rankSets ? new Set(rankSets.inStockIds) : null;
       const rankOf = (id: string) =>
         onlineSet?.has(id) ? 2 : inStockSet?.has(id) ? 1 : 0;
+      const exactOf = (item: { id: string; exactMatch?: number }) => item.exactMatch ?? 0;
       ranked.sort(
         (a, b) =>
+          (query.q ? exactOf(b) - exactOf(a) : 0) ||
           (onlineSet ? rankOf(b.id) - rankOf(a.id) : 0) ||
           (query.sort === "recommended"
             ? Math.max(0, b.sortOrder) - Math.max(0, a.sortOrder) || familiarFirst(a, b)
