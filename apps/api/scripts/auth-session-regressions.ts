@@ -177,6 +177,24 @@ async function main() {
   assert.equal(me.statusCode, 200, me.body);
   assert.equal((JSON.parse(me.body) as { user: { email: string } }).user.email, email);
   assert.doesNotMatch(me.body, /passwordHash|sessionVersion/);
+  const guestSession = await inject(app, { method: "GET", url: "/auth/session" });
+  assert.equal(guestSession.statusCode, 200);
+  assert.equal(guestSession.headers["cache-control"], "private, no-store");
+  assert.deepEqual(guestSession.json(), { user: null });
+  const authSession = await inject(app, {
+    method: "GET",
+    url: "/auth/session",
+    headers: { cookie: oldCookie },
+  });
+  assert.equal(authSession.statusCode, 200);
+  assert.equal((authSession.json() as { user: { email: string } }).user.email, email);
+  const forgedSession = await inject(app, {
+    method: "GET",
+    url: "/auth/session",
+    headers: { cookie: "oosta_session=not-a-jwt" },
+  });
+  assert.equal(forgedSession.statusCode, 200);
+  assert.deepEqual(forgedSession.json(), { user: null });
   console.log("PASS: signup/login set an httpOnly SameSite session cookie (Secure in production)");
 
   // A malformed or forged cookie is rejected, not treated as a session.

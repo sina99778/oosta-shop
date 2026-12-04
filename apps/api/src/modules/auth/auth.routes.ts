@@ -6,6 +6,7 @@ import type { SendMail } from "../../lib/mailer";
 import { authRateLimiter, createAuthRateLimiter } from "../../middleware/rateLimit";
 import { validate } from "../../middleware/validate";
 import { authenticate, requireRole } from "../../middleware/auth";
+import { AppError } from "../../utils/httpError";
 import {
   changePasswordSchema,
   forgotPasswordSchema,
@@ -40,6 +41,20 @@ export const authRouter = Router();
 authRouter.post("/signup", authRateLimiter, validate({ body: signupSchema }), signup);
 authRouter.post("/login", authRateLimiter, validate({ body: loginSchema }), login);
 authRouter.get("/me", authenticate, me);
+authRouter.get(
+  "/session",
+  (req, res, next) => {
+    void authenticate(req, res, (err) => {
+      if (err instanceof AppError && err.statusCode === 401) {
+        res.setHeader("Cache-Control", "private, no-store");
+        res.json({ user: null });
+        return;
+      }
+      next(err);
+    });
+  },
+  me,
+);
 authRouter.get("/inbox", authenticate, inbox);
 authRouter.post(
   "/change-password",

@@ -137,10 +137,12 @@ async function main() {
       const route = new URL(request.url).pathname.replace(/^\/api/, "");
       let action;
       if (request.method === "OPTIONS") action = respond(requestId, 204);
-      else if (route === "/auth/me" && scenario === "hydration") {
+      else if ((route === "/auth/me" || route === "/auth/session") && scenario === "hydration") {
         heldMe = requestId;
         return;
-      } else if (route === "/auth/me")
+      } else if (route === "/auth/session")
+        action = respond(requestId, 200, { user: currentUser ?? null });
+      else if (route === "/auth/me")
         action = respond(
           requestId,
           currentUser ? 200 : 401,

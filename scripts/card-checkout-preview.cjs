@@ -23,7 +23,7 @@ const server = http.createServer((req, res) => {
     req.resume();
     return send({ user, token: "local-design-fixture" });
   }
-  if (url.pathname === "/auth/me") return send({ user });
+  if (url.pathname === "/auth/me" || url.pathname === "/auth/session") return send({ user });
   if (url.pathname === "/site-settings")
     return send({
       settings: {

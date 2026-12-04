@@ -95,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const startedAt = generation.current;
     const isCurrent = () => active && generation.current === startedAt;
     api
-      .get<{ user: AuthUser }>("/auth/me")
+      .get<{ user: AuthUser | null }>("/auth/session")
       .then((data) => {
         if (isCurrent()) acceptUser(data.user);
       })

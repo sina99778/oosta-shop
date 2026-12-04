@@ -25,6 +25,14 @@ assert.equal(
   planDisplayLabel("Slot Chatgpt Business Renewal for 1 month full warranty", true),
   "دعوت ChatGPT Business تمدید",
 );
+assert.equal(
+  planDisplayLabel("ChatGPT Business extended 1 month", true),
+  "ChatGPT Business تمدید ۱ ماهه",
+);
+assert.equal(
+  planDisplayLabel("ChatGPT Business renewal 1 month", true),
+  "ChatGPT Business تمدید ۱ ماهه",
+);
 const baseVariant = {
   plan: "ChatGPT Plus",
   access: "PERSONAL",

@@ -522,7 +522,8 @@ const server = http.createServer((req, res) => {
   }
   let body;
   // The preview has no accounts: answer as signed out so guest flows render.
-  if (url.pathname === "/auth/me" && previewUser) body = { user: previewUser };
+  if (url.pathname === "/auth/session") body = { user: previewUser ?? null };
+  else if (url.pathname === "/auth/me" && previewUser) body = { user: previewUser };
   else if (url.pathname === "/auth/me")
     return res
       .writeHead(401)
