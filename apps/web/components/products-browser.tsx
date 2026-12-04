@@ -322,27 +322,51 @@ export async function ProductsBrowser({
                   />
                 ))}
               </div>
-              {products.pagination.totalPages > 1 && (
-                <nav
-                  className={styles.pagination}
-                  aria-label={fa ? "صفحه‌بندی محصولات" : "Product pages"}
-                >
-                  {page > 1 && (
-                    <Link prefetch={false} href={catalogHref(category, page - 1)} rel="prev">
-                      {dict.common.previous}
-                    </Link>
-                  )}
-                  <span>
-                    {dict.common.page} {page.toLocaleString(locale)} /{" "}
-                    {products.pagination.totalPages.toLocaleString(locale)}
-                  </span>
-                  {page < products.pagination.totalPages && (
-                    <Link prefetch={false} href={catalogHref(category, page + 1)} rel="next">
-                      {dict.common.next}
-                    </Link>
-                  )}
-                </nav>
-              )}
+              {products.pagination.totalPages > 1 && (() => {
+                const totalPages = products.pagination.totalPages;
+                const pageNums = [
+                  ...new Set(
+                    [1, page - 1, page, page + 1, totalPages].filter(
+                      (n) => n >= 1 && n <= totalPages,
+                    ),
+                  ),
+                ].sort((a, b) => a - b);
+                return (
+                  <nav
+                    className={styles.pagination}
+                    aria-label={fa ? "صفحه‌بندی محصولات" : "Product pages"}
+                  >
+                    {page > 1 && (
+                      <Link prefetch={false} href={catalogHref(category, page - 1)} rel="prev">
+                        {dict.common.previous}
+                      </Link>
+                    )}
+                    <div className={styles.pageNumbers}>
+                      {pageNums.map((num, idx) => (
+                        <span key={num} className={styles.pageNumberGroup}>
+                          {idx > 0 && num - pageNums[idx - 1] > 1 && (
+                            <span className={styles.pageEllipsis} aria-hidden="true">
+                              …
+                            </span>
+                          )}
+                          <Link
+                            prefetch={false}
+                            href={catalogHref(category, num)}
+                            aria-current={num === page ? "page" : undefined}
+                          >
+                            {num.toLocaleString(locale)}
+                          </Link>
+                        </span>
+                      ))}
+                    </div>
+                    {page < totalPages && (
+                      <Link prefetch={false} href={catalogHref(category, page + 1)} rel="next">
+                        {dict.common.next}
+                      </Link>
+                    )}
+                  </nav>
+                );
+              })()}
             </>
           ) : page > 1 && products.pagination.total > 0 ? (
             <div className={styles.empty}>

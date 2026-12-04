@@ -11,6 +11,7 @@ import type { SendMail } from "../../lib/mailer";
 import { renderWelcomeEmail } from "../../lib/email-design";
 import { trackMaintenanceWork } from "../../lib/maintenance";
 import { notifyNewSignup } from "../../bot";
+import { recordStorefrontStep } from "../analytics/analytics.service";
 import { getWelcomeGift } from "../orders/welcome-gift";
 import {
   clearSessionCookie,
@@ -63,6 +64,9 @@ export async function signup(req: Request, res: Response): Promise<void> {
   const result = await registerUser(req.body, sessionMeta(req));
   setSessionCookie(res, result.token);
   res.status(201).json(result);
+  void recordStorefrontStep("signup_completed", String(req.headers["user-agent"] ?? "")).catch(
+    () => {},
+  );
   void notifyNewSignup(result.user);
 }
 

@@ -15,6 +15,7 @@ import { queueOrderEmail } from "../../lib/mailer";
 import { addOrderNotification } from "../orders/order-notifications";
 import { requireManualAdmin } from "../suppliers/manual-admin";
 import { notifyAdmin, notifyPaidSupplierOrder } from "../../bot";
+import { recordStorefrontStep } from "../analytics/analytics.service";
 import {
   messageOmit,
   serializeMessage,
@@ -841,6 +842,7 @@ export async function approveReceipt(
   });
   const manualMeta = readManualSupplier(initial.order.paymentMetadata);
   const bluMeta = readBluInvoice(initial.order.paymentMetadata);
+  void recordStorefrontStep("payment_succeeded", "").catch(() => {});
   if (manualMeta) {
     void notifyPaidSupplierOrder(initial.orderId);
   }

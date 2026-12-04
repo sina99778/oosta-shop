@@ -9,6 +9,7 @@ import { useApi } from "@/lib/use-api";
 import { cartChangedEvent, isGuestCartChange, notifyCartChanged } from "@/lib/cart-events";
 import { cartReviewRecovery, isInvoiceExpired } from "@/lib/cart-review";
 import { useGuestCart } from "@/lib/guest-cart";
+import { trackStorefrontStep } from "@/lib/storefront-metrics";
 import { formatDate, formatPrice } from "@/lib/format";
 import { planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
@@ -163,6 +164,12 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
   }, 0);
   const [removing, setRemoving] = useState<string>();
   const [message, setMessage] = useState("");
+  const cartViewed = useRef(false);
+  useEffect(() => {
+    if (cartViewed.current || (data?.lines.length ?? 0) + guestCart.length === 0) return;
+    cartViewed.current = true;
+    trackStorefrontStep("cart_viewed");
+  }, [data?.lines.length, guestCart.length]);
   useEffect(() => {
     if (!token) return;
     const refresh = () => {
@@ -552,6 +559,10 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
   const [message, setMessage] = useState("");
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [chosen, setChosen] = useState<PaymentMethod | null>(null);
+  function selectMethod(next: PaymentMethod) {
+    setChosen(next);
+    trackStorefrontStep("payment_method_selected");
+  }
   const [cellNumber, setCellNumber] = useState("");
   const [expiredAt, setExpiredAt] = useState<string | null>(null);
   const running = useRef(false);
@@ -879,11 +890,13 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   </button>
                 </p>
               )}
-              <Link href={`/${locale}/dashboard/inbox`} className={styles.textLink}>
-                {fa
-                  ? "مشاهدهٔ کد هدیهٔ خرید اول در صندوق پیام"
-                  : "Find your first-purchase gift code in your inbox"}
-              </Link>
+              {!applied && (
+                <Link href={`/${locale}/dashboard/inbox`} className={styles.textLink}>
+                  {fa
+                    ? "مشاهدهٔ کد هدیهٔ خرید اول در صندوق پیام"
+                    : "Find your first-purchase gift code in your inbox"}
+                </Link>
+              )}
             </form>
 
             {methods.length > 0 ? (
@@ -896,7 +909,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       name="payment-method"
                       value="online"
                       checked={method === "online"}
-                      onChange={() => setChosen("online")}
+                      onChange={() => selectMethod("online")}
                     />
                     <span className={styles.methodIcon} aria-hidden="true">
                       <CardIcon />
@@ -921,7 +934,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       name="payment-method"
                       value="digipay"
                       checked={method === "digipay"}
-                      onChange={() => setChosen("digipay")}
+                      onChange={() => selectMethod("digipay")}
                     />
                     <span className={styles.methodIcon} aria-hidden="true">
                       <CardIcon />
@@ -946,7 +959,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       name="payment-method"
                       value="card_to_card"
                       checked={method === "card_to_card"}
-                      onChange={() => setChosen("card_to_card")}
+                      onChange={() => selectMethod("card_to_card")}
                     />
                     <span className={styles.methodIcon} aria-hidden="true">
                       <ReceiptIcon />

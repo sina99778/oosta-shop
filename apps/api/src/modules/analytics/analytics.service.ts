@@ -33,9 +33,17 @@ export const storefrontSteps = [
   "quote_received",
   "plan_login_started",
   "plan_restored",
+  "add_to_cart",
+  "cart_viewed",
+  "payment_method_selected",
 ] as const;
 
-export const checkoutSteps = ["cart_invoice_reviewed", "cart_payment_started"] as const;
+export const checkoutSteps = [
+  "signup_completed",
+  "cart_invoice_reviewed",
+  "cart_payment_started",
+  "payment_succeeded",
+] as const;
 
 export type FunnelStep = (typeof storefrontSteps)[number] | (typeof checkoutSteps)[number];
 
@@ -45,8 +53,13 @@ export const funnelStepLabels: Record<FunnelStep, string> = {
   quote_received: "دریافت استعلام",
   plan_login_started: "رفتن به ورود از پلن",
   plan_restored: "بازگشت به همان پلن پس از ورود",
+  add_to_cart: "افزودن به سبد",
+  cart_viewed: "مشاهدهٔ سبد خرید",
+  signup_completed: "تکمیل ثبت‌نام",
   cart_invoice_reviewed: "بازبینی موفق فاکتور",
+  payment_method_selected: "انتخاب روش پرداخت",
   cart_payment_started: "شروع موفق پرداخت",
+  payment_succeeded: "پرداخت موفق",
 };
 
 export async function recordStorefrontStep(step: FunnelStep, userAgent: string) {

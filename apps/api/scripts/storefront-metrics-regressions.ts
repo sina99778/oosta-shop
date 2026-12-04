@@ -23,10 +23,25 @@ async function main() {
   await submit({ step: "quote_received" }, "synthetic crawler");
   await submit({ step: "unknown" });
   await submit({ step: "plan_restored", email: "sample@example.invalid" });
+  await submit({ step: "signup_completed" });
   await submit({ step: "cart_invoice_reviewed" });
   await submit({ step: "cart_payment_started" });
+  await submit({ step: "payment_succeeded" });
   const report = await getVisitStats();
   assert.deepEqual(report.stepsWeek, [{ step: "plan_selected", count: 2 }]);
+  for (const step of ["add_to_cart", "cart_viewed", "payment_method_selected"] as const) {
+    assert.equal((await submit({ step })).statusCode, 204);
+  }
+  const afterFunnel = await getVisitStats();
+  assert.deepEqual(
+    Object.fromEntries(afterFunnel.stepsWeek.map((entry) => [entry.step, entry.count])),
+    {
+      plan_selected: 2,
+      add_to_cart: 1,
+      cart_viewed: 1,
+      payment_method_selected: 1,
+    },
+  );
   assert.equal(report.week.views, 0);
   const remoteAddress = "198.18.0.10";
   for (const path of [

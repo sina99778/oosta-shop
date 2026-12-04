@@ -23,7 +23,7 @@ import { SupplierQuotePanel } from "./supplier-quote-panel";
 import { StockAlertButton } from "./stock-alert-button";
 import { CartAddedNotice } from "./checkout-ui";
 import layout from "./product-detail.module.css";
-import { consumePlanReturn, trackStorefrontStep } from "@/lib/storefront-metrics";
+import { consumePlanReturn, trackGaAddToCart, trackStorefrontStep } from "@/lib/storefront-metrics";
 import styles from "./shop.module.css";
 import { cn } from "@/lib/cn";
 import { formatPrice, formatDate } from "@/lib/format";
@@ -281,6 +281,11 @@ export function ProductDetailView({
         notifyCartChanged();
       }
       setAddedToCart(true);
+      trackStorefrontStep("add_to_cart");
+      const valueIrr = plan.quoteRequired
+        ? plan.indicativePrice?.amount
+        : plan.effectivePrice * (plan.currency === "IRT" ? 10 : 1);
+      trackGaAddToCart(product.slug, valueIrr);
     } catch (error) {
       setBuyError(apiErrorMessage(error, locale, dict.common.somethingWrong));
     } finally {

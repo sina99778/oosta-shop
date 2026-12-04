@@ -20,8 +20,13 @@ type Stats = {
 const steps = [
   ["product_viewed", "مشاهدهٔ محصول", "Product viewed"],
   ["plan_selected", "انتخاب پلن", "Plan selected"],
+  ["add_to_cart", "افزودن به سبد", "Added to cart"],
+  ["cart_viewed", "مشاهدهٔ سبد خرید", "Cart viewed"],
+  ["signup_completed", "تکمیل ثبت‌نام", "Signup completed"],
   ["cart_invoice_reviewed", "بازبینی فاکتور", "Invoice reviewed"],
+  ["payment_method_selected", "انتخاب روش پرداخت", "Payment method selected"],
   ["cart_payment_started", "شروع پرداخت", "Payment started"],
+  ["payment_succeeded", "پرداخت موفق", "Payment succeeded"],
 ] as const;
 
 export function AdminVisits({ locale }: { locale: Locale }) {

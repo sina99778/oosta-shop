@@ -546,21 +546,45 @@
 }
 .pagination {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 20px;
+  gap: 10px;
   margin-top: 32px;
   font-size: 0.875rem;
   color: var(--c-muted);
 }
+.pageNumbers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+.pageNumberGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pageEllipsis {
+  padding-inline: 0.25rem;
+}
 .pagination a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
   padding-inline: 0.7rem;
   border: 1px solid var(--c-border);
   border-radius: 0.4rem;
   color: var(--c-primary);
+}
+.pagination a[aria-current="page"] {
+  background: var(--c-primary);
+  border-color: var(--c-primary);
+  color: var(--c-on-primary);
+  font-weight: 700;
 }
 .pagination a:hover {
   border-color: var(--c-primary);

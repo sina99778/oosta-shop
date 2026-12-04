@@ -30,6 +30,7 @@ import { claimAvailableStock, releaseExpiredBluStock } from "./blu-stock";
 import { canDeliverPrivateBluStock } from "./blu-private-stock";
 import { renewalEstimate } from "./renewals";
 import { addOrderNotification } from "./order-notifications";
+import { recordStorefrontStep } from "../analytics/analytics.service";
 
 export function bluStockVerifierReady() {
   try {
@@ -425,7 +426,9 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
 }
 
 export async function deliverOrder(orderId: string, refId: string | null): Promise<boolean> {
-  return prisma.$transaction((tx) => deliverOrderInTransaction(tx, orderId, refId));
+  const delivered = await prisma.$transaction((tx) => deliverOrderInTransaction(tx, orderId, refId));
+  if (delivered) void recordStorefrontStep("payment_succeeded", "").catch(() => {});
+  return delivered;
 }
 
 export async function deliverOrderInTransaction(
@@ -663,6 +666,9 @@ export async function handleDigipayCallback(input: {
       : await deliverVerifiedOrder(order, verification.trackingCode);
 
   if (outcome.status === "paid" || outcome.status === "pending") {
+    if (order.supplierCheckoutQuotes.length > 0) {
+      void recordStorefrontStep("payment_succeeded", "").catch(() => {});
+    }
     await deliverDigipayPurchase({
       trackingCode: verification.trackingCode,
       invoiceNumber: order.id,

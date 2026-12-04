@@ -5,7 +5,10 @@ type Step =
   | "plan_selected"
   | "quote_received"
   | "plan_login_started"
-  | "plan_restored";
+  | "plan_restored"
+  | "add_to_cart"
+  | "cart_viewed"
+  | "payment_method_selected";
 
 export function trackStorefrontStep(step: Step) {
   void fetch(assetUrl("/track"), {
@@ -16,6 +19,23 @@ export function trackStorefrontStep(step: Step) {
     body: JSON.stringify({ step }),
     keepalive: true,
   }).catch(() => {});
+}
+
+export function trackGaAddToCart(slug: string, valueIrr?: number) {
+  try {
+    if (typeof window === "undefined") return;
+    const gtag = (window as { gtag?: (...args: unknown[]) => void }).gtag;
+    if (typeof gtag !== "function") return;
+    gtag("event", "add_to_cart", {
+      currency: "IRR",
+      ...(valueIrr && Number.isFinite(valueIrr) && valueIrr > 0
+        ? { value: Math.round(valueIrr) }
+        : {}),
+      items: [{ item_id: slug }],
+    });
+  } catch {
+    /* Optional analytics must not interrupt checkout. */
+  }
 }
 
 const returnKey = "oosta-plan-return";
