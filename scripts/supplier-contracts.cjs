@@ -756,3 +756,58 @@ assert.deepEqual(
   "Related items stay in 0.3x-3x band and rank same-category online-buyable products ahead of cross-category",
 );
 console.log("PASS: selectRelatedByPrice prioritizes in-band online-buyable related products");
+
+// Fingerprint split: description-only drift is classified separately from identity changes.
+{
+  const { classifyOfferChange } = require("../apps/api/src/modules/suppliers/suppliers.service.ts");
+  const driftBase = {
+    productId: "drift-1",
+    name: "Drift fixture Plus 1 Month",
+    description: "Private account.",
+    price: { amount: 2, currency: "USD" },
+    availability: { available: 3 },
+    productType: "account",
+  };
+  const offerOf = (p) => normalizeCatalog("canboso2", { success: true, products: [p] }).offers[0];
+  const before = offerOf(driftBase);
+  const textOnly = offerOf({ ...driftBase, description: "Private account. New steps." });
+  assert.match(before.coreFingerprint, /^[a-f0-9]{64}$/);
+  assert.notEqual(before.fingerprint, textOnly.fingerprint, "Full fingerprint still covers text");
+  assert.equal(before.coreFingerprint, textOnly.coreFingerprint);
+  assert.equal(
+    offerOf({ ...driftBase, price: { amount: 9, currency: "USD" } }).fingerprint,
+    before.fingerprint,
+  );
+  for (const changed of [
+    { ...driftBase, name: "Drift fixture Plus 1 Week" },
+    { ...driftBase, price: { amount: 2, currency: "USDT" } },
+    { ...driftBase, productType: "slot" },
+    { ...driftBase, description: "Send your email and password to the seller." },
+  ])
+    assert.notEqual(
+      offerOf(changed).coreFingerprint,
+      before.coreFingerprint,
+      JSON.stringify(changed),
+    );
+  assert.deepEqual(classifyOfferChange(before, textOnly), {
+    kind: "TEXT_ONLY",
+    fields: ["description"],
+  });
+  const renamed = classifyOfferChange(before, offerOf({ ...driftBase, name: "Drift 1 Week" }));
+  assert.equal(renamed.kind, "CRITICAL");
+  assert(renamed.fields.includes("name"));
+  const hiddenIdentity = classifyOfferChange(
+    before,
+    offerOf({ ...driftBase, productType: "slot" }),
+  );
+  assert.equal(hiddenIdentity.kind, "CRITICAL", "Unseen identity fields are never text-only");
+  assert.deepEqual(classifyOfferChange(null, textOnly), { kind: "UNKNOWN", fields: [] });
+  const legacy = { ...before };
+  delete legacy.coreFingerprint;
+  assert.equal(
+    classifyOfferChange(legacy, textOnly).kind,
+    "UNKNOWN",
+    "Legacy snapshots are not guessed",
+  );
+  console.log("PASS: supplier fingerprint split classifies text-only drift without approving it");
+}

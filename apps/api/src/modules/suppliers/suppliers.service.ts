@@ -9,6 +9,7 @@ import {
   catalogSchema,
   fetchCatalog,
   isReviewedPremiKeyPlus,
+  offerSchema,
   supplierEndpoints,
   type Catalog,
   type Offer,
@@ -50,6 +51,99 @@ function summarizeOfferDiff(prev: Offer, curr: Offer): string {
     : `${changedFields} | "${curr.name.slice(0, 60)}"`;
 }
 
+export type OfferChange = { kind: "TEXT_ONLY" | "CRITICAL" | "UNKNOWN"; fields: string[] };
+// Classifies drift for the review queue only. It never makes a changed offer sellable.
+export function classifyOfferChange(prev: Offer | null | undefined, curr: Offer): OfferChange {
+  if (!prev || !prev.coreFingerprint || !curr.coreFingerprint)
+    return { kind: "UNKNOWN", fields: [] };
+  const fields: string[] = [];
+  if (prev.name !== curr.name) fields.push("name");
+  if (prev.description !== curr.description) fields.push("description");
+  if (prev.currency !== curr.currency) fields.push("currency");
+  if (prev.warranty.kind !== curr.warranty.kind || prev.warranty.days !== curr.warranty.days)
+    fields.push("warranty");
+  if (prev.delivery !== curr.delivery) fields.push("delivery");
+  if (JSON.stringify(prev.flags) !== JSON.stringify(curr.flags)) fields.push("flags");
+  if (!!prev.requiresCustomerEmail !== !!curr.requiresCustomerEmail) fields.push("customerEmail");
+  if (
+    prev.coreFingerprint === curr.coreFingerprint &&
+    fields.length === 1 &&
+    fields[0] === "description"
+  )
+    return { kind: "TEXT_ONLY", fields };
+  if (prev.coreFingerprint !== curr.coreFingerprint && !fields.some((f) => f !== "description"))
+    fields.push("metadata");
+  return { kind: "CRITICAL", fields };
+}
+
+const DRIFT_KEY = "suppliers.mappingDrift";
+const DRIFT_LIMIT = 300;
+const driftEntrySchema = z.object({ previous: offerSchema, detectedAt: z.string().datetime() });
+type DriftEntry = z.infer<typeof driftEntrySchema>;
+const driftId = (supplier: string, externalId: string, fingerprint: string) =>
+  `${supplier}:${externalId}:${fingerprint}`;
+
+async function readDrift(client: Pick<Prisma.TransactionClient, "siteSetting">) {
+  const row = await client.siteSetting.findUnique({ where: { key: DRIFT_KEY } });
+  const drift = new Map<string, DriftEntry>();
+  if (!row) return drift;
+  try {
+    const raw = z.record(z.string(), z.unknown()).parse(JSON.parse(row.value));
+    for (const [id, value] of Object.entries(raw)) {
+      const entry = driftEntrySchema.safeParse(value);
+      if (entry.success) drift.set(id, entry.data);
+    }
+  } catch {
+    /* A damaged snapshot only removes the "previous" column from the review queue. */
+  }
+  return drift;
+}
+
+async function writeDrift(tx: Prisma.TransactionClient, drift: Map<string, DriftEntry>) {
+  const entries = [...drift.entries()].slice(-DRIFT_LIMIT);
+  const value = JSON.stringify(Object.fromEntries(entries));
+  await tx.siteSetting.upsert({
+    where: { key: DRIFT_KEY },
+    create: { key: DRIFT_KEY, value },
+    update: { value },
+  });
+}
+
+// Keeps the last approved version of a mapped offer when it first drifts, so the
+// administrator can compare it with the current offer before re-approving.
+async function recordMappingDrift(
+  tx: Prisma.TransactionClient,
+  id: SupplierId,
+  previous: Catalog,
+  current: Catalog,
+) {
+  const prevOffers = offerMapFor(previous);
+  const currOffers = offerMapFor(current);
+  const plans = await tx.productPlan.findMany({
+    where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+    select: { supplierMappings: true },
+  });
+  let drift: Map<string, DriftEntry> | null = null;
+  const detectedAt = new Date().toISOString();
+  for (const plan of plans) {
+    for (const mapping of readMappings(plan.supplierMappings)) {
+      if (mapping.supplier !== id) continue;
+      const prevOffer = prevOffers.get(mapping.externalId);
+      const currOffer = currOffers.get(mapping.externalId);
+      if (
+        prevOffer?.fingerprint !== mapping.fingerprint ||
+        !currOffer ||
+        currOffer.fingerprint === mapping.fingerprint
+      )
+        continue;
+      drift ??= await readDrift(tx);
+      const key = driftId(id, mapping.externalId, mapping.fingerprint);
+      if (!drift.has(key)) drift.set(key, { previous: prevOffer, detectedAt });
+    }
+  }
+  if (drift) await writeDrift(tx, drift);
+}
+
 async function detectNewlyChangedMappings(
   tx: Prisma.TransactionClient,
   id: SupplierId,
@@ -87,7 +181,7 @@ async function detectNewlyChangedMappings(
         if (changedMappingAlerts.size > 500) changedMappingAlerts.clear();
         seen.add(alertKey);
         alerts.push(
-          `• ${plan.product.name} — ${plan.label} (${mapping.externalId}): ${summarizeOfferDiff(prevOffer, currOffer)}`,
+          `• ${plan.product.name} — ${plan.label} (${mapping.externalId}) [${classifyOfferChange(prevOffer, currOffer).kind}]: ${summarizeOfferDiff(prevOffer, currOffer)}`,
         );
       }
     }
@@ -222,6 +316,7 @@ async function refreshCatalog(id: SupplierId): Promise<Catalog> {
     const previous = storedCatalog(id, stored?.value);
     if (previous) {
       await attachRelistedOffers(tx, previous, catalog);
+      await recordMappingDrift(tx, id, previous, catalog);
       if (process.env.TELEGRAM_BOT_TOKEN?.trim()) {
         pendingAlerts.push(...(await detectNewlyChangedMappings(tx, id, previous, catalog)));
       }
@@ -489,25 +584,169 @@ export async function verifyMappings(
     const offer = catalog?.offers.find((o) => o.externalId === mapping.externalId);
     if (!offer || offer.fingerprint !== mapping.fingerprint)
       throw new AppError(409, "OFFER_CHANGED", "Refresh and review the supplier offer again");
-    if (offer.flags.some((f) => ["SENSITIVE_MANUAL_FLOW", "DIFFERENT_PRODUCT_REVIEW"].includes(f)))
-      throw new AppError(
-        409,
-        "OFFER_REQUIRES_REVIEW",
-        "This offer requires a separate supported product flow",
-      );
-    if (!warrantyMatches(offer, variant))
-      throw new AppError(
-        409,
-        "WARRANTY_MISMATCH",
-        "Warranty duration must match the supplier offer",
-      );
-    if (!deliveryMatches(offer, variant, mapping.automaticVerified))
-      throw new AppError(
-        409,
-        "DELIVERY_NOT_VERIFIED",
-        "Supplier delivery must match the selected variant",
-      );
+    assertMappable(offer, variant, mapping.automaticVerified);
     return { ...mapping, variantKey: signature };
+  });
+}
+
+const blockerMessages = {
+  OFFER_REQUIRES_REVIEW: "This offer requires a separate supported product flow",
+  WARRANTY_MISMATCH: "Warranty duration must match the supplier offer",
+  DELIVERY_NOT_VERIFIED: "Supplier delivery must match the selected variant",
+} as const;
+type MappingBlocker = keyof typeof blockerMessages;
+function mappingBlocker(
+  offer: Offer,
+  variant: Variant,
+  automaticVerified?: boolean,
+): MappingBlocker | null {
+  if (offer.flags.some((f) => ["SENSITIVE_MANUAL_FLOW", "DIFFERENT_PRODUCT_REVIEW"].includes(f)))
+    return "OFFER_REQUIRES_REVIEW";
+  if (!warrantyMatches(offer, variant)) return "WARRANTY_MISMATCH";
+  if (!deliveryMatches(offer, variant, automaticVerified)) return "DELIVERY_NOT_VERIFIED";
+  return null;
+}
+function assertMappable(offer: Offer, variant: Variant, automaticVerified?: boolean) {
+  const blocker = mappingBlocker(offer, variant, automaticVerified);
+  if (blocker) throw new AppError(409, blocker, blockerMessages[blocker]);
+}
+
+function reviewOffer(offer: Offer) {
+  return {
+    name: offer.name,
+    description: offer.description,
+    cost: offer.cost,
+    currency: offer.currency,
+    stock: offer.stock,
+    onRequest: offer.onRequest,
+    delivery: offer.delivery,
+    warranty: offer.warranty,
+    flags: offer.flags,
+    fingerprint: offer.fingerprint,
+  };
+}
+
+// Admin queue of mapped offers whose full fingerprint no longer matches. Each item
+// stays off sale until reapproveMapping accepts the exact fingerprint shown here.
+export async function mappingReview() {
+  const [all, drift, plans] = await Promise.all([
+    catalogs(),
+    readDrift(prisma),
+    prisma.productPlan.findMany({
+      where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+      orderBy: [{ productId: "asc" }, { sortOrder: "asc" }],
+      select: {
+        id: true,
+        label: true,
+        variant: true,
+        durationDays: true,
+        supplierMappings: true,
+        product: { select: { name: true, slug: true } },
+      },
+    }),
+  ]);
+  const items = [];
+  for (const plan of plans) {
+    const variant = readVariant(plan.variant);
+    const signature = variant ? variantKey(variant, plan.durationDays) : null;
+    for (const mapping of readMappings(plan.supplierMappings)) {
+      const catalog = all.get(mapping.supplier);
+      const offer = catalog && offerMapFor(catalog).get(mapping.externalId);
+      if (!offer || offer.fingerprint === mapping.fingerprint) continue;
+      const previous =
+        drift.get(driftId(mapping.supplier, mapping.externalId, mapping.fingerprint))?.previous ??
+        null;
+      const change = classifyOfferChange(previous, offer);
+      items.push({
+        planId: plan.id,
+        planLabel: plan.label,
+        productName: plan.product.name,
+        productSlug: plan.product.slug,
+        durationDays: plan.durationDays,
+        variant,
+        supplier: mapping.supplier,
+        supplierLabel: supplierEndpoints[mapping.supplier].label,
+        externalId: mapping.externalId,
+        automaticVerified: !!mapping.automaticVerified,
+        kind: change.kind,
+        changedFields: change.fields,
+        blocker:
+          !variant || mapping.variantKey !== signature
+            ? ("MAPPING_STALE" as const)
+            : mappingBlocker(offer, variant, mapping.automaticVerified),
+        previous: previous && reviewOffer(previous),
+        current: reviewOffer(offer),
+        catalogFetchedAt: catalog!.fetchedAt,
+      });
+    }
+  }
+  return { items };
+}
+
+export const reapproveInput = z
+  .object({
+    planId: z.string().min(1).max(100),
+    supplier: z.enum(supplierIds),
+    externalId: z.string().min(1).max(100),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+
+export async function reapproveMapping(input: z.infer<typeof reapproveInput>) {
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM product_plans WHERE id=${input.planId} FOR UPDATE`;
+    const plan = rows.length
+      ? await tx.productPlan.findUnique({
+          where: { id: input.planId },
+          select: {
+            source: true,
+            isActive: true,
+            variant: true,
+            durationDays: true,
+            supplierMappings: true,
+          },
+        })
+      : null;
+    if (!plan || plan.source !== "SUPPLIER" || !plan.isActive)
+      throw new AppError(404, "NOT_FOUND", "Supplier plan not found");
+    const mappings = readMappings(plan.supplierMappings);
+    const index = mappings.findIndex(
+      (m) => m.supplier === input.supplier && m.externalId === input.externalId,
+    );
+    if (index < 0) throw new AppError(404, "NOT_FOUND", "Supplier mapping not found");
+    const mapping = mappings[index];
+    const variant = readVariant(plan.variant);
+    if (!variant || mapping.variantKey !== variantKey(variant, plan.durationDays))
+      throw new AppError(
+        409,
+        "MAPPING_STALE",
+        "The plan changed after this mapping; remap it in the plan editor",
+      );
+    const offer = (await catalogs(tx))
+      .get(input.supplier)
+      ?.offers.find((o) => o.externalId === input.externalId);
+    if (!offer || offer.fingerprint !== input.fingerprint)
+      throw new AppError(409, "OFFER_CHANGED", "Refresh and review the supplier offer again");
+    if (mapping.fingerprint === offer.fingerprint)
+      throw new AppError(409, "MAPPING_CURRENT", "This mapping already matches the offer");
+    assertMappable(offer, variant, mapping.automaticVerified);
+    const next: Mapping = {
+      supplier: mapping.supplier,
+      externalId: mapping.externalId,
+      fingerprint: offer.fingerprint,
+      variantKey: mapping.variantKey,
+      ...(mapping.automaticVerified ? { automaticVerified: true } : {}),
+    };
+    await tx.productPlan.update({
+      where: { id: input.planId },
+      data: { supplierMappings: mappings.map((m, i) => (i === index ? next : m)) },
+    });
+    const drift = await readDrift(tx);
+    if (drift.delete(driftId(mapping.supplier, mapping.externalId, mapping.fingerprint)))
+      await writeDrift(tx, drift);
+    return { planId: input.planId, mapping: next };
   });
 }
 export type SourcePlan = {

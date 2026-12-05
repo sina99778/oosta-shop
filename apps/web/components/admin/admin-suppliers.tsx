@@ -1,5 +1,6 @@
 "use client";
 import { SupplierQaPanel } from "./supplier-qa-panel";
+import { SupplierMappingReview } from "./supplier-mapping-review";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
@@ -47,6 +48,9 @@ export function AdminSuppliers({ locale }: { locale: string }) {
         </div>
       </header>
       {token && <SupplierQaPanel token={token} fa={fa} locale={locale} />}
+      {token && (
+        <SupplierMappingReview token={token} fa={fa} locale={locale} onApproved={refetch} />
+      )}
       {loading && <p>{fa ? "در حال دریافت…" : "Loading…"}</p>}
       {error && <Button onClick={refetch}>{fa ? "تلاش دوباره" : "Try again"}</Button>}
       {message && (

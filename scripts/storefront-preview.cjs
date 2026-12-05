@@ -482,6 +482,66 @@ function previewAdmin(url) {
         ttlSeconds: 900,
       },
     };
+  if (path === "/admin/suppliers/mapping-review") {
+    const offer = (name, description, extra = {}) => ({
+      name,
+      description,
+      cost: "2.4",
+      currency: "USD",
+      stock: 12,
+      onRequest: false,
+      delivery: "AUTOMATIC",
+      warranty: { kind: "NONE", days: 0 },
+      flags: [],
+      fingerprint: "a".repeat(64),
+      ...extra,
+    });
+    const item = (n, kind, changedFields, previous, current, blocker = null) => ({
+      planId: `preview-plan-${n}`,
+      planLabel: "یک ماهه (نمونه)",
+      productName: `محصول نمونه ${n}`,
+      productSlug: "fixture-product",
+      durationDays: 30,
+      supplier: "canboso2",
+      supplierLabel: "تأمین‌کنندهٔ نمونه",
+      externalId: `preview-offer-${n}`,
+      automaticVerified: false,
+      kind,
+      changedFields,
+      blocker,
+      previous,
+      current,
+      catalogFetchedAt: new Date().toISOString(),
+    });
+    return {
+      items: [
+        item(
+          1,
+          "TEXT_ONLY",
+          ["description"],
+          offer("Fixture Plus 1 Month", "Private account. Login after payment."),
+          offer("Fixture Plus 1 Month", "Private account. Updated login steps."),
+        ),
+        item(
+          2,
+          "CRITICAL",
+          ["name"],
+          offer("Fixture Pro 1 Month", "Shared seat."),
+          offer("Fixture Pro 1 Week", "Shared seat."),
+        ),
+        item(
+          3,
+          "UNKNOWN",
+          [],
+          null,
+          offer("Fixture Team", "Send your email and password.", {
+            flags: ["SENSITIVE_MANUAL_FLOW"],
+          }),
+          "OFFER_REQUIRES_REVIEW",
+        ),
+      ],
+    };
+  }
   if (path === "/admin/suppliers/qa")
     return {
       authorizationId: null,

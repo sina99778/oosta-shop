@@ -64,6 +64,12 @@ export const offerSchema = z
     }),
     flags: z.array(z.string()).max(10),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+    // Identity without the free-text description. Used only to classify drift for review;
+    // purchases and stock still require the full fingerprint.
+    coreFingerprint: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     relistKey: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
@@ -236,6 +242,17 @@ export function normalizeCatalog(supplier: SupplierId, body: unknown, now = new 
       const fingerprint = createHash("sha256")
         .update(JSON.stringify([supplier, externalId, ...identity]))
         .digest("hex");
+      const coreFingerprint = createHash("sha256")
+        .update(
+          JSON.stringify([
+            "core",
+            supplier,
+            externalId,
+            ...identity.slice(0, 1), // name
+            ...identity.slice(2), // everything after description (identity[1])
+          ]),
+        )
+        .digest("hex");
       const relistKey = createHash("sha256")
         .update(JSON.stringify([supplier, ...identity]))
         .digest("hex");
@@ -267,6 +284,7 @@ export function normalizeCatalog(supplier: SupplierId, body: unknown, now = new 
         warranty,
         flags,
         fingerprint,
+        coreFingerprint,
         relistKey,
       });
       if (p.api_test === true) {

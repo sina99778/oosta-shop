@@ -41,6 +41,26 @@ supplierAdminRouter.get(
     });
   },
 );
+// Re-approving a changed offer puts it back on sale, so it needs a human admin session.
+supplierAdminRouter.use("/mapping-review", (req, _res, next) => {
+  if (req.authMethod === "api-key")
+    throw new AppError(403, "FORBIDDEN", "Administrator session required");
+  next();
+});
+supplierAdminRouter.get("/mapping-review", async (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await service.mappingReview());
+});
+supplierAdminRouter.post(
+  "/mapping-review/approve",
+  validate({ body: service.reapproveInput }),
+  async (req, res) => {
+    const result = await service.reapproveMapping(req.body);
+    invalidateCatalogCache();
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(result);
+  },
+);
 supplierAdminRouter.get("/manual/pending", async (_req, res) =>
   res.json(await manualSupplierPendingCount()),
 );

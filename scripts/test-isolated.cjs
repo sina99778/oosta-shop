@@ -93,7 +93,9 @@ async function main() {
         env,
       ),
     );
-    const focusedScript = process.argv.includes("--password-reset-only")
+    const focusedScript = process.argv.includes("--mapping-review-only")
+      ? "mapping-review-regressions"
+      : process.argv.includes("--password-reset-only")
       ? "password-reset-regressions"
         : process.argv.includes("--cart-only")
           ? "cart-regressions"
@@ -219,6 +221,16 @@ async function main() {
         [
           path.join(root, "node_modules/tsx/dist/cli.mjs"),
           "apps/api/scripts/supplier-regressions.ts",
+        ],
+        env,
+      ),
+    );
+    console.log(
+      run(
+        process.execPath,
+        [
+          path.join(root, "node_modules/tsx/dist/cli.mjs"),
+          "apps/api/scripts/mapping-review-regressions.ts",
         ],
         env,
       ),
