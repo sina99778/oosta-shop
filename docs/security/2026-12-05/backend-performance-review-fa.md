@@ -46,7 +46,22 @@ commit کد و تست‌ها: `f91e816` (`codex/oosta-redesign-security-checkpoi
   - `GET /api/products/cmwfqkled0006nj01dffhn1b4/image?v=1795877269339` در درخواست اول `x-cache: MISS` و در درخواست دوم `x-cache: HIT` با `cache-control: public, max-age=31536000, immutable` برگرداند.
   - `GET /api/auth/session` همچنان `cache-control: private, no-store` و `x-cache: BYPASS` برمی‌گرداند.
 
+### اجرای فاز ۳ (I1, I2, S10 — کامیت `d3f1098` و استقرار `20261205-perf-phase3`)
+- **مسیر مقایسهٔ سبک و کش خواندن کاتالوگ (I1):**
+  - افزودن `GET /api/products/compare?slugs=...` (حداکثر ۸ اسلاگ تکراری‌زدایی‌شده با بازگشت فقط `id`، `name`، `slug` و `plans` و حذف `description`، `specs`، `reviews`، `ratingAgg` و `getRelated`) در `catalog.schemas.ts`، `catalog.controller.ts`، `catalog.routes.ts` و `catalog.service.ts`.
+  - جایگزینی ۳ درخواست موازی `/products/:slug` در `apps/web/components/home-sections.tsx` با یک درخواست `GET /products/compare?slugs=chatgpt,gemini,claude` (`revalidate=0`).
+  - افزودن کش خواندنِ درون‌حافظه با TTL کوتاه فقط در `NODE_ENV === "production"` (`60` ثانیه برای `listCategories` و `getBestselling`، `15` ثانیه برای `listProducts`، `getProductBySlug` و `getCompareProducts`، سقف ۱۰۰ ورودی و هم‌جوش‌سازی درخواست‌های هم‌زمان) به‌همراه `invalidateCatalogCache()` در تغییرات ادمین (`admin.service.ts`) و همگام‌سازی/قیمت‌گذاری تأمین‌کننده (`suppliers.routes.ts`).
+- **مسیر سبک قیمت/موجودی صفحهٔ محصول (I2, S10):**
+  - افزودن `GET /api/products/:slug/prices` (بدون کشِ حافظه‌ای تا `expiresAt` کهنه نشود، ولی بدون خواندن تصویر، دیدگاه و محصولات مرتبط).
+  - به‌روزرسانی `apps/web/components/product-detail-view.tsx` برای استفاده از `/products/:slug/prices` هم در زمان انقضای قیمت استعلامی و هم در بازبینی ۳۰ثانیه‌ای موجودی جمینای (جایگزین `router.refresh()` روی کلاینت).
+- **راستی‌آزمایی و نتایج زنده:**
+  - تست‌های محلی: `npm run build --workspace=@oosta/api`، `npx tsc --noEmit -p apps/web/tsconfig.json`، `npm run lint`، `npm audit --omit=dev` (۰ آسیب‌پذیری)، و `npm run verify` (پس از یک خطای موقت `ECONNRESET` در اجرای هم‌زمان، در اجرای مستقل با کد ۰ پاس شدند). بیلد تولیدی `@oosta/web` (`next build`) داخل کانتینر Docker روی سرور انجام و سبز شد.
+  - اندازه‌گیری روی مبدا و HTTPS (`oostaai.store`):
+    - `GET /products/compare?slugs=chatgpt,gemini,claude`: وضعیت `200`، حجم `67,944B`، زمان مبدا `56ms` (سرد) → `12ms` (کش گرم)، از طریق HTTPS حدود `0.32s`.
+    - `GET /products/chatgpt/prices`: وضعیت `200`، حجم `10,420B` در برابر `52,994B` برای `/products/chatgpt` (~۸۰٪ کاهش حجم)، `29ms` روی مبدا (`0.44s` روی HTTPS).
+    - `GET /fa`: روی مبدا پس از درخواست اولِ پس از راه‌اندازی (`3.29s`) به `0.20s` / `0.17s` رسید (`0.45s` روی HTTPS)؛ `GET /fa/products/chatgpt` با وضعیت `200` در `0.38s` مبدا (`0.46s` HTTPS).
+
 ### محدودیت‌های باقی‌مانده
-- فاز ۳ (endpointهای سبک مقایسه/قیمت و کش کوتاه کاتالوگ)، فاز ۴ (`worker` جدا، ایندکس‌ها، انتقال فایل تصویر به دیسک/S3) و فاز ۵ (اطلاع‌رسانی تلگرامی/پیامکی «خبرم کن» و رمزنگاری اعتبارنامه‌ها) هنوز پیاده‌سازی نشده‌اند.
+- فاز ۴ (`worker` جدا، ایندکس‌ها، انتقال فایل تصویر به دیسک/S3) و فاز ۵ (اطلاع‌رسانی تلگرامی/پیامکی «خبرم کن» و رمزنگاری اعتبارنامه‌ها) هنوز پیاده‌سازی نشده‌اند.
 - همگام‌سازی کامل فایل‌های `/etc/nginx/` سرور با `deploy/nginx` مخزن انجام نشده (در این مرحله فقط `server_tokens off;` اضافه شد).
-- تست پرداخت واقعی کاربر روی محیط زنده انجام نشده است.
+- تست پرداخت واقعی کاربر و بررسی کلاینتی polling ۳۰ثانیه‌ای جمینای با کاربر لاگین‌شده روی مرورگر زنده انجام نشده است.
