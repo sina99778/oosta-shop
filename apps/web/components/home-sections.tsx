@@ -72,7 +72,7 @@ export async function HomeSections({
     const unique = dedupePlans(
       plansByAvailability(pricedOnline.length ? pricedOnline : inStockPlans),
     );
-    return product && unique.length
+    return product && unique.length >= 2
       ? [{ name: product.name, slug: product.slug, plans: unique.slice(0, 4) }]
       : [];
   });

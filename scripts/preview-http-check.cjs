@@ -15,7 +15,8 @@ async function check(path, status, options = {}, fingerprintedAsset = false) {
     fingerprintedAsset ? /\bpublic\b.*\bimmutable\b/ : /no-store/,
   );
   assert.equal(response.headers.get("x-oosta-mode"), "preview-read-only");
-  return response;
+  const text = await response.text();
+  return { status: response.status, headers: response.headers, text: async () => text };
 }
 
 async function main() {

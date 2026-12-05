@@ -369,8 +369,8 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
             </dl>
             <p className="mt-4 text-sm leading-7 text-muted">
               {fa
-                ? "برای دیدن فاکتور و پرداخت وارد حسابت شو؛ اقلام این مرورگر به سبد حسابت منتقل می‌شوند."
-                : "Sign in to see your invoice and pay. Items saved in this browser move to your account cart."}
+                ? "برای دیدن فاکتور و پرداخت حساب بساز یا وارد شو؛ اقلام این مرورگر به سبد حسابت منتقل می‌شوند."
+                : "Sign up or sign in to see your invoice and pay. Items saved in this browser move to your account cart."}
             </p>
             <p className="mt-2 text-xs leading-6 font-medium text-primary">
               {fa

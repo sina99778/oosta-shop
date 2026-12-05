@@ -85,15 +85,19 @@ const run = promisify(execFile);
                 : req.url === "/.env.production"
                   ? 404
                   : 200;
-    res.end(
-      req.url === "/fa"
-        ? '<script src="/_next/static/synthetic.js"></script>'
-        : req.url === "/fa/blog"
-          ? '<a href="/fa/blog/synthetic-post">post</a>'
-          : req.url === "/googlecc8e43ab596ea33a.html" && ownershipFile
-            ? "google-site-verification: googlecc8e43ab596ea33a.html"
-            : "{}",
-    );
+    const finish = () =>
+      res.end(
+        req.url === "/fa"
+          ? '<script src="/_next/static/synthetic.js"></script>'
+          : req.url === "/fa/blog"
+            ? '<a href="/fa/blog/synthetic-post">post</a>'
+            : req.url === "/googlecc8e43ab596ea33a.html" && ownershipFile
+              ? "google-site-verification: googlecc8e43ab596ea33a.html"
+              : "{}",
+      );
+    req.resume();
+    if (req.complete) finish();
+    else req.once("end", finish);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const args = [
@@ -179,6 +183,7 @@ const run = promisify(execFile);
         const res = await fetch(`${rlBase}/ping`, {
           headers: { "X-Internal-Render": "test-internal-render-secret-12345" },
         });
+        await res.arrayBuffer();
         assert.equal(res.status, 200, `Authenticated internal GET #${i + 1} must bypass rate limit`);
       }
       let sawGet429 = false;
@@ -186,6 +191,7 @@ const run = promisify(execFile);
         const res = await fetch(`${rlBase}/ping`, {
           headers: { "X-Internal-Render": "wrong-secret" },
         });
+        await res.arrayBuffer();
         if (res.status === 429) {
           sawGet429 = true;
           break;
@@ -198,6 +204,7 @@ const run = promisify(execFile);
           method: "POST",
           headers: { "X-Internal-Render": "test-internal-render-secret-12345" },
         });
+        await res.arrayBuffer();
         if (res.status === 429) {
           sawPost429 = true;
           break;

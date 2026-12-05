@@ -135,6 +135,17 @@ export function ProductDetailView({
     (plan.supplierInquiryOnly || (supplierStock && plan.supplierCheckoutEligible === false));
   const inviteEmailRequired = supplierCart && Boolean(plan?.supplierEmailRequired);
   const inviteEmailValue = inviteEmail ?? user?.email ?? "";
+  const plusPlans =
+    slug === "chatgpt"
+      ? product.plans.filter(
+          (option) =>
+            option.variant?.plan?.toLowerCase().includes("plus") || /\bplus\b/i.test(option.label),
+        )
+      : [];
+  const waitingChatgptPlus =
+    plusPlans.length > 0 && plusPlans.every((option) => availabilityOf(option) === "OUT_OF_STOCK")
+      ? plusPlans[0]
+      : undefined;
   const waitingGeminiPlus =
     slug === "gemini"
       ? product.plans.find(
@@ -731,6 +742,22 @@ export function ProductDetailView({
                 ? "پلن قبلی دیگر در دسترس نیست. یک پلن را دوباره انتخاب کن."
                 : "Your previous plan is unavailable. Please choose a plan again."}
             </p>
+          )}
+          {waitingChatgptPlus && waitingChatgptPlus.id !== activePlanId && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface/60 p-3 text-sm">
+              <span>
+                {localeFa
+                  ? "پلن ChatGPT Plus موقتاً ناموجود است."
+                  : "ChatGPT Plus is temporarily out of stock."}
+              </span>
+              <button
+                type="button"
+                onClick={() => selectPlan(waitingChatgptPlus.id)}
+                className="font-semibold text-primary underline underline-offset-4"
+              >
+                {localeFa ? "خبرم کن (انتخاب Plus)" : "Notify me (select Plus)"}
+              </button>
+            </div>
           )}
           {product.plans.length > 0 && planPicker}
           {waitingGeminiPlus && waitingGeminiPlus.id !== activePlanId && (

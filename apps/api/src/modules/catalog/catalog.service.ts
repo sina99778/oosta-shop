@@ -810,9 +810,11 @@ export function selectRelatedByPrice<T extends RelatedCandidate>(
     .sort(
       (a, b) =>
         Number(inBand(b)) - Number(inBand(a)) ||
+        Number(b.category.id === categoryId && Boolean(b.onlineCheckoutAvailable)) -
+          Number(a.category.id === categoryId && Boolean(a.onlineCheckoutAvailable)) ||
         Number(Boolean(b.onlineCheckoutAvailable)) - Number(Boolean(a.onlineCheckoutAvailable)) ||
-        availabilityOrder.indexOf(b.availability) - availabilityOrder.indexOf(a.availability) ||
         Number(b.category.id === categoryId) - Number(a.category.id === categoryId) ||
+        availabilityOrder.indexOf(b.availability) - availabilityOrder.indexOf(a.availability) ||
         ratioDistance(a, b),
     )
     .slice(0, limit);
@@ -841,7 +843,7 @@ async function getRelated(
         })
       : [];
   const selected = [
-    ...sameCategory.sort(familiarFirst).slice(0, 16),
+    ...sameCategory.sort(familiarFirst),
     ...crossCategory.sort(familiarFirst),
   ];
   const ids = selected.map((p) => p.id);

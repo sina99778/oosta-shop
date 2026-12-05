@@ -638,7 +638,16 @@ const relatedSelected = selectRelatedByPrice(
       availability: "SUPPLIER_STOCK",
       priceFrom: null,
       currency: "IRR",
-      indicativePriceFrom: { amount: 9_000_000, currency: "IRR", expiresAt: "2099-01-01T00:00:00Z" },
+      indicativePriceFrom: { amount: 18_500_000, currency: "IRR", expiresAt: "2099-01-01T00:00:00Z" },
+      onlineCheckoutAvailable: true,
+    },
+    {
+      id: "fin-ai",
+      category: { id: "ai", name: "AI", slug: "ai" },
+      availability: "SUPPLIER_STOCK",
+      priceFrom: null,
+      currency: "IRR",
+      indicativePriceFrom: { amount: 12_000_000, currency: "IRR", expiresAt: "2099-01-01T00:00:00Z" },
       onlineCheckoutAvailable: true,
     },
     {
@@ -653,11 +662,11 @@ const relatedSelected = selectRelatedByPrice(
   ],
   19_500_000,
   "ai",
-  2,
+  3,
 );
 assert.deepEqual(
   relatedSelected.map((item) => item.id),
-  ["claude-12m", "canva-3m"],
-  "Related items must stay in 0.3x-3x price band ahead of 43M/50M outliers",
+  ["claude-12m", "fin-ai", "canva-3m"],
+  "Related items stay in 0.3x-3x band and rank same-category online-buyable products ahead of cross-category",
 );
 console.log("PASS: selectRelatedByPrice prioritizes in-band online-buyable related products");

@@ -195,8 +195,8 @@ export function planTrustSummary(
     plan.durationDays == null
       ? plan.quoteRequired
         ? fa
-          ? "مدت طبق عنوان پلن"
-          : "Duration per plan title"
+          ? "طبق مشخصات پلن"
+          : "Per plan details"
         : fa
           ? "بدون انقضا"
           : "Perpetual"
