@@ -123,6 +123,35 @@ function failure(error: unknown, fa: boolean) {
     return fa
       ? "موجودی یکی از کالاها تغییر کرده است. به سبد برگرد و گزینه‌های موجود را بررسی کن."
       : "An item is no longer available. Go back to your cart and review the available options.";
+  if (error instanceof ApiError && error.code === "PRICING_UNAVAILABLE")
+    return fa
+      ? "استعلام نرخ لحظه‌ای موقتاً در دسترس نیست. چند لحظهٔ دیگر دوباره تلاش کن."
+      : "Live pricing is temporarily unavailable. Please try again shortly.";
+  if (error instanceof ApiError && error.code === "METHOD_UNAVAILABLE")
+    return fa
+      ? "در حال حاضر روش پرداخت فعالی برای این سفارش در دسترس نیست."
+      : "No active payment method is currently available for this order.";
+  if (
+    error instanceof ApiError &&
+    ["SUPPLIER_PURCHASE_UNSUPPORTED", "SUPPLIER_WALLET_UNAVAILABLE", "NO_CURRENT_OFFER"].includes(
+      error.code ?? "",
+    )
+  )
+    return fa
+      ? "این گزینه موقتاً از سمت تأمین‌کننده قابل صدور فاکتور نیست. پلن یا محصول دیگری را انتخاب کن."
+      : "This option is temporarily unavailable for invoicing from the supplier. Try another plan.";
+  if (error instanceof ApiError && error.code === "SUPPLIER_INQUIRY_ONLY")
+    return fa
+      ? "این محصول فقط به‌صورت هماهنگی در تلگرام قابل سفارش است."
+      : "This plan requires ordering via Telegram support.";
+  if (error instanceof ApiError && error.code === "QUOTE_LIMIT")
+    return fa
+      ? "تعداد فاکتورهای باز به سقف رسیده است. یکی از فاکتورهای قبلی را پرداخت کن یا چند دقیقه صبر کن."
+      : "Open quote limit reached. Complete an existing invoice or wait a few minutes.";
+  if (error instanceof ApiError && error.code === "INVITE_EMAIL_REQUIRED")
+    return fa
+      ? "برای این محصول دعوت‌نامه‌ای وارد کردن ایمیل اکانت الزامی است."
+      : "Account email is required for this invitation plan.";
   return fa
     ? "عملیات انجام نشد. وضعیت سفارش را بررسی کن و دوباره تلاش کن."
     : "The request failed. Check your orders before retrying.";

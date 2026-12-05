@@ -153,7 +153,7 @@ function warrantyLabel(
   fa: boolean,
   loginText: { fa: string; en: string },
 ): string {
-  if (warranty.kind === "NONE") return fa ? "بدون ضمانت" : "No warranty";
+  if (warranty.kind === "NONE") return fa ? "ضمانت لاگین" : "Login warranty";
   const days = `${warranty.days.toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "روز ضمانت" : "days warranty"}`;
   if (warranty.coverage === "FULL") return `${days} · ${fa ? "پوشش کامل" : "Full coverage"}`;
   if (warranty.coverage === "LOGIN") return `${days} · ${fa ? loginText.fa : loginText.en}`;

@@ -145,6 +145,16 @@ for (const snippet of [
   assert(component.includes(snippet), `Missing ${snippet} in shopping-cart.tsx`);
 }
 
+for (const code of [
+  "PRICING_UNAVAILABLE",
+  "METHOD_UNAVAILABLE",
+  "SUPPLIER_PURCHASE_UNSUPPORTED",
+  "QUOTE_LIMIT",
+  "INVITE_EMAIL_REQUIRED",
+]) {
+  assert(component.includes(code), `Missing error code mapping for ${code} in shopping-cart.tsx`);
+}
+
 // Product listings, homepage comparisons, and product detail pages include
 // short-lived supplier indicativePrice (~60s TTL); Next Data Cache (revalidate > 0)
 // would serve expired prices as "قیمت با استعلام" on a visitor's first load.

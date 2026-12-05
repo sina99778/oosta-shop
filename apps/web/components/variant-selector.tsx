@@ -155,8 +155,8 @@ export function VariantSelector({
     if (f === "warranty")
       return val === "NONE"
         ? fa
-          ? "بدون ضمانت"
-          : "No warranty"
+          ? "ضمانت لاگین"
+          : "Login warranty"
         : `${Number(val.split(":")[1]).toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "روز" : "days"} · ${val.startsWith("FULL:") ? (fa ? "پوشش کامل" : "Full coverage") : fa ? "مشکل ورود" : "Login only"}`;
     const translated: Record<string, string> = {
       ACCOUNT: fa ? "اکانت آماده" : "Ready account",

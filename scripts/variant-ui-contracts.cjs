@@ -365,7 +365,27 @@ assert.equal(
     },
     "en",
   ).warranty,
-  "No warranty",
+  "Login warranty",
+);
+assert.equal(
+  planTrustSummary(
+    {
+      label: "ChatGPT Account",
+      durationDays: 30,
+      quoteRequired: false,
+      variant: {
+        plan: "Starter",
+        access: "PERSONAL",
+        fulfillment: "ACCOUNT",
+        delivery: "AUTOMATIC",
+        warranty: { kind: "NONE", days: 0, coverage: "NONE" },
+        region: "UNSPECIFIED",
+        quota: "UNSPECIFIED",
+      },
+    },
+    "fa",
+  ).warranty,
+  "ضمانت لاگین",
 );
 assert.deepEqual(
   planTrustSummary({ durationDays: 90, quoteRequired: false, variant: null }, "fa"),
@@ -562,7 +582,7 @@ assert.match(similarCards, /Manual delivery/);
 assert.doesNotMatch(similarList, /value="expensive"/);
 assert.match(similarList, /value="cheap"/);
 assert.match(quick, /(?:Individual|Team|Shared)/);
-assert.match(quick, /(?:No warranty|days warranty)/);
+assert.match(quick, /(?:Login warranty|days warranty)/);
 assert.doesNotMatch(complete, /text-3xl/);
 hydrated = true;
 const staleSelector = renderSelector([

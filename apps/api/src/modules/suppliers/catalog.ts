@@ -200,13 +200,17 @@ export function normalizeCatalog(supplier: SupplierId, body: unknown, now = new 
           ? "AUTOMATIC"
           : supplier === "aitoolify" && p.requires_email === true
             ? "MANUAL"
-            : supplier === "ventebot" && rawType === "stock"
+            : supplier === "canboso2" &&
+                rawType === "account" &&
+                !flags.includes("SENSITIVE_MANUAL_FLOW")
               ? "AUTOMATIC"
-              : supplier === "toolsmarket"
-                ? p.delivery_type === "codes" && p.auto_delivery === 1
-                  ? "AUTOMATIC"
-                  : "MANUAL"
-                : "UNVERIFIED";
+              : supplier === "ventebot" && rawType === "stock"
+                ? "AUTOMATIC"
+                : supplier === "toolsmarket"
+                  ? p.delivery_type === "codes" && p.auto_delivery === 1
+                    ? "AUTOMATIC"
+                    : "MANUAL"
+                  : "UNVERIFIED";
       const days =
         typeof p.warranty_days === "number" &&
         Number.isInteger(p.warranty_days) &&

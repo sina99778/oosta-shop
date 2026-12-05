@@ -336,6 +336,8 @@ async function fixture(supplier: "canboso" | "canboso2" | "ventebot" = "canboso"
 
 async function verifyCapcutCheckout() {
   assert(!env.TELEGRAM_BOT_TOKEN);
+  const stagedFixture = await fixture("canboso", "NO_CHARGE");
+  const stagedPlan = stagedFixture.product.plans[0];
   const f = await fixture("canboso2", "NO_CHARGE");
   env.SUPPLIER_MANUAL_APPROVAL = true;
   await patchGatewayConfig({
@@ -354,16 +356,15 @@ async function verifyCapcutCheckout() {
     quota: "500 credits",
     delivery: "MANUAL",
   });
-  const mappings = plan.supplierMappings as Prisma.JsonArray;
   const stagedMappings = [
     {
-      ...(mappings[0] as Prisma.JsonObject),
+      ...((stagedPlan.supplierMappings as Prisma.JsonArray)[0] as Prisma.JsonObject),
       automaticVerified: false,
       variantKey: variantKey(stagedVariant, null),
     },
   ];
   await prisma.productPlan.update({
-    where: { id: plan.id },
+    where: { id: stagedPlan.id },
     data: { variant: stagedVariant, durationDays: null, supplierMappings: stagedMappings },
   });
   const app = createApp({ supplierAdapters: f.registry });
@@ -375,24 +376,26 @@ async function verifyCapcutCheckout() {
   const call = (method: "GET" | "POST", url: string, payload?: object, token = buyerToken) =>
     inject(app, { method, url, payload, headers: { authorization: "Bearer " + token } });
 
-  const current = await call("POST", "/supplier-quotes", { planId: plan.id });
+  const current = await call("POST", "/supplier-quotes", { planId: stagedPlan.id });
   assert.equal(current.statusCode, 200, current.body);
   assert.equal(current.json().quote.kind, "INDICATIVE");
   assert.equal(
-    (await call("POST", "/supplier-checkout/quotes", { planId: plan.id })).statusCode,
+    (await call("POST", "/supplier-checkout/quotes", { planId: stagedPlan.id })).statusCode,
     503,
   );
   assert.equal(posts, 0);
 
-  // Model the future approved mapping only in this disposable database.
+  // Clean PremiKeyBot (canboso2) account offers normalize to AUTOMATIC and check out via cart.
+  const mappings = plan.supplierMappings as Prisma.JsonArray;
   const approvedVariant = variantSchema.parse({ ...stagedVariant, delivery: "AUTOMATIC" });
   await prisma.productPlan.update({
     where: { id: plan.id },
     data: {
+      durationDays: null,
       variant: approvedVariant,
       supplierMappings: [
         {
-          ...stagedMappings[0],
+          ...(mappings[0] as Prisma.JsonObject),
           automaticVerified: true,
           variantKey: variantKey(approvedVariant, null),
         },

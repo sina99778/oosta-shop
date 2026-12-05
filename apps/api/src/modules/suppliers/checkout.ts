@@ -28,7 +28,7 @@ import {
   type SupplierRegistry,
   supplierSupported,
 } from "./fulfillment";
-import { reserveWallet, settleWallet } from "./wallet-budget";
+import { isWalletShortfall, reserveWallet, settleWallet } from "./wallet-budget";
 import { expireOnlineSupplierOrder } from "./online-order-expiry";
 import { readVariant, supplierIds, variantKey } from "./variant";
 import {
@@ -117,7 +117,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       { ...plan, productType: plan.product.type },
       registry,
       undefined,
-      manualSupplier,
+      true,
     );
     const methods = {
       online:
@@ -128,7 +128,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       cardToCard:
         (manualSupplier || supplierCardReady(gateway)) && selected.expiry - Date.now() >= 300000,
     };
-    if (!methods.online && !methods.cardToCard)
+    if (!methods.online && !methods.digipay && !methods.cardToCard)
       throw new AppError(503, "METHOD_UNAVAILABLE", "No safe payment method is available");
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
@@ -238,12 +238,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       if (!pending || pending.expiresAt <= new Date()) throw expired();
       if (!pending.orderId) {
         const original = selectionSchema.parse(pending.selection);
-        const manual = (pending.snapshot as Prisma.JsonObject).manualSupplier === true;
         const fresh = await selectSupplierPurchase(
           { ...pending.plan, productType: pending.plan.product.type },
           registry,
           undefined,
-          manual,
+          true,
         ).catch(() => {
           throw cartChanged();
         });
@@ -482,7 +481,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       if (cart)
         await tx.cartLine.update({ where: { id: cart.lineId }, data: { orderId: order.id } });
       if (adapter.capabilities.walletExposure && !manual) {
-        await reserveWallet(tx, job);
+        try {
+          await reserveWallet(tx, job);
+        } catch (error) {
+          if (!isWalletShortfall(error)) throw error;
+        }
       }
       return {
         id: order.id,
@@ -630,12 +633,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         if (pending.expiresAt <= new Date()) throw expired();
         if (pending.orderId || pending.planId !== line.planId) throw cartChanged();
         const original = selectionSchema.parse(pending.selection);
-        const manual = (pending.snapshot as Prisma.JsonObject).manualSupplier === true;
         const fresh = await selectSupplierPurchase(
           { ...pending.plan, productType: pending.plan.product.type },
           registry,
           undefined,
-          manual,
+          true,
         ).catch(() => {
           throw cartChanged();
         });
@@ -944,7 +946,13 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       await tx.cartLine.updateMany({ where: { id: { in: ids } }, data: { orderId: order.id } });
       if (!manual && createdJobs.length === 1) {
         const adapter = registry.get(createdJobs[0].supplier as (typeof supplierIds)[number]);
-        if (adapter?.capabilities.walletExposure) await reserveWallet(tx, createdJobs[0]);
+        if (adapter?.capabilities.walletExposure) {
+          try {
+            await reserveWallet(tx, createdJobs[0]);
+          } catch (error) {
+            if (!isWalletShortfall(error)) throw error;
+          }
+        }
       }
       return {
         id: order.id,

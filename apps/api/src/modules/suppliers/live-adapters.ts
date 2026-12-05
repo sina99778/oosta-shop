@@ -4,7 +4,6 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import {
   blocksAutomaticPurchase,
-  isReviewedPremiKeyBestSeller,
   fetchCatalog,
   supplierEndpoints,
   type SupplierId,
@@ -312,7 +311,7 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
       if (
         cost.lte(0) ||
         cost.gt(input.maximumCost) ||
-        ((!input.estimateWithoutWallet || isReviewedPremiKeyBestSeller(offer)) &&
+        (!input.estimateWithoutWallet &&
           (wallet.lt(cost) || wallet.gt(await walletAllowance(supplier, input.currency))))
       )
         throw new Error("Wallet unavailable");

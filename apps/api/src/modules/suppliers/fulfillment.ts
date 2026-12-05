@@ -22,9 +22,9 @@ import { readMappings } from "./variant";
 import { quotePricing } from "./fx.service";
 import { indicativePrice } from "./pricing";
 import { readVariant, variantKey } from "./variant";
-import { manualUsesLiveWallet, reserveWallet, settleWallet } from "./wallet-budget";
+import { isWalletShortfall, manualUsesLiveWallet, reserveWallet, settleWallet } from "./wallet-budget";
 import { readManualSupplier } from "./manual-payment";
-import { requireManualAdmin } from "./manual-admin";
+import { requireAdminUser } from "./manual-admin";
 import { queueOrderEmail } from "../../lib/mailer";
 import { addOrderNotification } from "../orders/order-notifications";
 import { notifyAdmin } from "../../bot";
@@ -563,7 +563,6 @@ async function notifySupplierFulfillmentState(
 async function quoteManualSupplier(job: SupplierFulfillment, registry: Registry) {
   if (job.state !== "AWAITING_FUNDS") throw denied();
   const current = await eligible(prisma, job.orderId, job.orderItemId);
-  if (!readManualSupplier(current.order.paymentMetadata)) throw denied();
   const supplier = job.supplier as SupplierId;
   const adapter = registry.get(supplier);
   if (!supplierSupported(adapter)) throw denied();
@@ -601,7 +600,7 @@ export async function manualSupplierWalletSnapshot(
   adminId: string,
   registry: Registry,
 ) {
-  await requireManualAdmin(prisma, adminId);
+  await requireAdminUser(prisma, adminId);
   const job = await prisma.supplierFulfillment.findFirstOrThrow({
     where: pointer,
     include: {
@@ -611,6 +610,8 @@ export async function manualSupplierWalletSnapshot(
       order: {
         select: {
           paymentMetadata: true,
+          paidAt: true,
+          paymentStatus: true,
           items: {
             take: 1,
             select: { product: { select: { name: true } }, plan: { select: { label: true } } },
@@ -619,7 +620,12 @@ export async function manualSupplierWalletSnapshot(
       },
     },
   });
-  if (!readManualSupplier(job.order.paymentMetadata)) throw denied();
+  const isManual = !!readManualSupplier(job.order.paymentMetadata);
+  const isPaidHybrid =
+    !!job.order.paidAt &&
+    ["PAID_PENDING_FULFILLMENT", "PAID", "REFUNDED"].includes(job.order.paymentStatus) &&
+    job.state !== "AWAITING_PAYMENT";
+  if ((!isManual || !env.SUPPLIER_MANUAL_APPROVAL) && !isPaidHybrid) throw denied();
   const item = job.orderItem ?? job.order.items[0];
   const approved = job.approvedCost ?? job.maximumCost;
   const fields = {
@@ -673,7 +679,7 @@ export async function dispatchManualSupplier(
   acceptedCost?: string,
   confirmation?: { reference: string; currency: string },
 ) {
-  await requireManualAdmin(prisma, adminId);
+  await requireAdminUser(prisma, adminId);
   const job = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id } });
   if (
     confirmation &&
@@ -703,7 +709,7 @@ export async function dispatchManualSupplier(
     );
   await prisma.$transaction(async (tx) => {
     await lockOrder(tx, job.orderId);
-    await requireManualAdmin(tx, adminId);
+    await requireAdminUser(tx, adminId);
     const latest = await tx.supplierFulfillment.findUniqueOrThrow({ where: { id } });
     const fresh = await eligible(tx, job.orderId, latest.orderItemId);
     if (
@@ -793,13 +799,35 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
         send: false,
       };
     }
-    if (registry.get(job.supplier as SupplierId)!.capabilities.walletExposure)
-      job = await reserveWallet(tx, job);
+    if (registry.get(job.supplier as SupplierId)!.capabilities.walletExposure) {
+      try {
+        job = await reserveWallet(tx, job);
+      } catch (error) {
+        if (isWalletShortfall(error)) {
+          const awaiting = await tx.supplierFulfillment.update({
+            where: { id },
+            data: { state: "AWAITING_FUNDS", walletExposure: null },
+          });
+          return { job: awaiting, send: false, awaitingFunds: true };
+        }
+        throw error;
+      }
+    }
     return {
       job: await tx.supplierFulfillment.update({ where: { id }, data: { state: "SENDING" } }),
       send: true,
+      awaitingFunds: false,
     };
   });
+  if (reservation.awaitingFunds) {
+    void notifySupplierFulfillmentState(
+      reservation.job.orderId,
+      reservation.job.id,
+      reservation.job.supplier,
+      "AWAITING_FUNDS",
+      reservation.job.supplierOrderId,
+    ).catch(() => {});
+  }
   if (!reservation.send) return summary(reservation.job);
   const job = reservation.job;
   let response: unknown;

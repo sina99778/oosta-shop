@@ -389,10 +389,7 @@ async function networkContracts() {
     delete process.env.GETDIGITALTOOLS_API_KEY;
   }
 }
-networkContracts().catch((e) => {
-  console.error(e);
-  process.exitCode = 1;
-});
+// chained with hybridQuoteContracts below
 // Semantic changes must invalidate approval even when a legacy type field is also present.
 const beforeDelivery = normalizeCatalog("toolsmarket", {
   ok: true,
@@ -605,9 +602,98 @@ const canbosoV2Catalog = normalizeCatalog("canboso2", {
   ],
 });
 assert.equal(canbosoV2Catalog.offers.length, 1);
+assert.equal(canbosoV2Catalog.offers[0].delivery, "AUTOMATIC");
 assert.equal(canbosoV2Catalog.offers[0].requiresCustomerEmail, undefined);
 assert.equal(canbosoV2Catalog.offers[0].cost, "1.25");
-console.log("PASS: Canboso Buyer API v2 streamlined products payload parses cleanly");
+assert.equal(c1.offers[0].delivery, "UNVERIFIED");
+const sensitiveCanboso2 = normalizeCatalog("canboso2", {
+  success: true,
+  products: [
+    {
+      productId: "v2-sensitive",
+      name: "Manual Password Account",
+      description: "Send your email and password after checkout",
+      productType: "account",
+      price: { amount: 5, currency: "USD" },
+      availability: { available: 2 },
+    },
+  ],
+}).offers[0];
+assert.equal(sensitiveCanboso2.delivery, "UNVERIFIED");
+console.log("PASS: Canboso Buyer API v2 streamlined products and auto account delivery normalize cleanly");
+
+async function hybridQuoteContracts() {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { walletAdapter } = require("../apps/api/src/modules/suppliers/live-adapters.ts");
+  process.env.CANBOSO2_API_KEY = "SYNTHETIC-PK-SECRET";
+  const original = global.fetch;
+  const offer = canbosoV2Catalog.offers[0];
+  try {
+    global.fetch = async (url) => {
+      if (String(url).includes("/products")) {
+        return Response.json({
+          success: true,
+          products: [
+            {
+              productId: "v2-empty-arrays",
+              name: "Canboso V2 Streamlined Account",
+              description: "Account 1 Month",
+              productType: "account",
+              price: { amount: 1.25, currency: "USD" },
+              availability: { available: 5 },
+            },
+          ],
+        });
+      }
+      if (String(url).includes("/balance")) {
+        return Response.json({ success: true, currency: "USD", balance: "0.10" });
+      }
+      throw new Error("Unexpected URL " + url);
+    };
+    const quoted = await walletAdapter("canboso2").quote({
+      externalId: offer.externalId,
+      fingerprint: offer.fingerprint,
+      currency: "USD",
+      maximumCost: offer.cost,
+      productType: "ACCOUNT",
+      estimateWithoutWallet: true,
+    });
+    assert.equal(quoted.cost, "1.25");
+    await assert.rejects(
+      () =>
+        walletAdapter("canboso2").quote({
+          externalId: offer.externalId,
+          fingerprint: offer.fingerprint,
+          currency: "USD",
+          maximumCost: offer.cost,
+          productType: "ACCOUNT",
+          estimateWithoutWallet: false,
+        }),
+      /Wallet unavailable/,
+    );
+    const checkoutSrc = fs.readFileSync(
+      path.resolve(__dirname, "../apps/api/src/modules/suppliers/checkout.ts"),
+      "utf8",
+    );
+    assert.match(checkoutSrc, /!methods\.online\s*&&\s*!methods\.digipay\s*&&\s*!methods\.cardToCard/);
+    const fulfillmentSrc = fs.readFileSync(
+      path.resolve(__dirname, "../apps/api/src/modules/suppliers/fulfillment.ts"),
+      "utf8",
+    );
+    assert.match(fulfillmentSrc, /isWalletShortfall[\s\S]*AWAITING_FUNDS/);
+    console.log("PASS: Hybrid quote estimation, DigiPay method check, and AWAITING_FUNDS fallback");
+  } finally {
+    global.fetch = original;
+    delete process.env.CANBOSO2_API_KEY;
+  }
+}
+networkContracts()
+  .then(hybridQuoteContracts)
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });
 
 process.env.DATABASE_URL =
   process.env.DATABASE_URL || "postgresql://oosta:oosta@127.0.0.1:5432/oosta";

@@ -4,6 +4,13 @@ import { AppError } from "../../utils/httpError";
 
 const blocked = () =>
   new AppError(503, "SUPPLIER_WALLET_UNAVAILABLE", "Authorized supplier wallet is unavailable");
+export function isWalletShortfall(error: unknown): boolean {
+  return (
+    error instanceof AppError &&
+    error.code === "SUPPLIER_WALLET_UNAVAILABLE" &&
+    typeof (error.details as { shortfall?: unknown } | undefined)?.shortfall === "string"
+  );
+}
 export const manualUsesLiveWallet = (supplier: string) => supplier === "ventebot";
 const liveReservationKey = (reference: string) =>
   `supplierAudit.liveWalletReservation.${reference}`;
@@ -33,18 +40,11 @@ export async function reserveWallet(
   if (budget.activeReference) throw blocked();
   const exposure = liveBalance ?? budget.remainingAmount;
   if (exposure.lt(job.maximumCost))
-    throw new AppError(
-      503,
-      "SUPPLIER_WALLET_UNAVAILABLE",
-      "Authorized supplier wallet is unavailable",
-      job.approvedCost
-        ? {
-            shortfall: job.maximumCost.sub(exposure).toString(),
-            currency: job.currency,
-            ...(liveBalance ? { source: "wallet" } : {}),
-          }
-        : undefined,
-    );
+    throw new AppError(503, "SUPPLIER_WALLET_UNAVAILABLE", "Authorized supplier wallet is unavailable", {
+      shortfall: job.maximumCost.sub(exposure).toString(),
+      currency: job.currency,
+      ...(liveBalance ? { source: "wallet" } : {}),
+    });
   // The budget row must be zero while reserved. Save the original capped balance separately.
   if (liveBalance)
     await tx.siteSetting.create({
