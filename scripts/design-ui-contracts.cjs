@@ -32,6 +32,7 @@ const sessions = [
 let sessionData = { sessions, currentTracked: true };
 let cartData = { lines: [] };
 let guestEntries = [];
+const guestPaymentData = { online: false, digipay: true, cardToCard: true };
 let authState = { token: "synthetic", user: { role: "USER", name: "Synthetic" } };
 const ticketData = {
   tickets: [
@@ -63,7 +64,9 @@ Module._load = function (request, ...args) {
               ? cartData
               : url === "/tickets"
                 ? ticketData
-                : null,
+                : url === "/payments/config"
+                  ? guestPaymentData
+                  : null,
         loading: false,
         error: null,
         refetch: () => {},
@@ -188,6 +191,8 @@ authState = { token: null, user: null };
 guestEntries = [{ planId: "plan-a", addedAt: Date.parse("2026-11-23T08:00:00Z") }];
 const guestCart = renderToStaticMarkup(React.createElement(ShoppingCart, { locale: "fa" }));
 assert.match(guestCart, /href="\/fa\/signup\?next=%2Ffa%2Fcart"[^>]*>ادامهٔ خرید/);
+assert.match(guestCart, /روش‌های پرداخت/);
+assert.match(guestCart, /پرداخت اقساطی دیجی‌پی · کارت‌به‌کارت/);
 assert.doesNotMatch(guestCart, /\/cart\/review\//);
 authState = { token: "synthetic", user: { role: "USER", name: "Synthetic" } };
 guestEntries = [];

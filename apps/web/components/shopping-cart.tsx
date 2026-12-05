@@ -156,6 +156,14 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
       indicativePrice: { amount: number; currency: string; expiresAt: string } | null;
     }[];
   }>(guestPlanIds ? "/cart/guest-preview?" + guestPlanIds : null);
+  const { data: guestPayment } = useApi<{ online?: boolean; digipay?: boolean; cardToCard?: boolean }>(
+    !authLoading && !user && guestCart.length > 0 ? "/payments/config" : null,
+  );
+  const guestMethods = [
+    guestPayment?.online ? (fa ? "درگاه بانکی آنلاین" : "Online bank gateway") : null,
+    guestPayment?.digipay ? (fa ? "پرداخت اقساطی دیجی‌پی" : "DigiPay installment") : null,
+    guestPayment?.cardToCard ? (fa ? "کارت‌به‌کارت" : "Card transfer") : null,
+  ].filter((label): label is string => Boolean(label));
   const guestSubtotal = (guestPreview?.items ?? []).reduce((sum, item) => {
     const val = item.amount ?? item.indicativePrice?.amount ?? null;
     if (val === null) return sum;
@@ -350,6 +358,12 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                 <div>
                   <dt>{fa ? "جمع کل اقلام" : "Estimated total"}</dt>
                   <dd>{renderLtrPrice(formatPrice(guestSubtotal, "IRR", locale))}</dd>
+                </div>
+              )}
+              {guestMethods.length > 0 && (
+                <div>
+                  <dt>{fa ? "روش‌های پرداخت" : "Payment methods"}</dt>
+                  <dd>{guestMethods.join(" · ")}</dd>
                 </div>
               )}
             </dl>
