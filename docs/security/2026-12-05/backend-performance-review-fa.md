@@ -1,0 +1,45 @@
+# ثبت بازبینی بک‌اند و کارایی (۲۰۲۶-۱۲-۰۵)
+
+گزارش کامل: [docs/audit/2026-12-05/backend-performance-review-fa.md](../../audit/2026-12-05/backend-performance-review-fa.md)
+
+موارد مرتبط با امنیت و دسترس‌پذیری، که هنوز رفع نشده‌اند:
+- C1: پس از یک شکست، تلاش مجدد نرخ ارز تا ۸ ساعت ممکن نیست. این ممکن است قیمت‌گذاری همهٔ پلن‌های تأمین‌کننده را چند ساعت متوقف کند.
+- C2: limiter سراسری ۱۲۰ درخواست در دقیقه به‌ازای IP شامل تصاویر هم می‌شود. limiter مشترک ورود و ثبت‌نام ۱۰ درخواست در ۱۵ دقیقه است و درخواست‌های موفق را هم می‌شمارد. پشت CGNAT خطر رد شدن کاربران واقعی وجود دارد.
+- I3: مسیرهای سفارش بلاب تصویر محصول و رسیدها را بار می‌کنند. ریسک OOM در کانتینر ۲۵۶MB وجود دارد.
+- I10: کانفیگ Nginx مخزن با سرور زنده هم‌خوان نیست. `server_tokens` نسخهٔ Nginx را افشا می‌کند.
+- S6: اعتبارنامه‌های تحویلی در `inventory_items` به‌صورت متن خام ذخیره می‌شوند. بکاپ‌ها رمزشده‌اند.
+
+آزمون‌ها: `npm run verify` و `npm run lint` با exit 0. کدی تغییر نکرد.
+محدودیت: بدون دسترسی به DB یا کانفیگ سرور. هیچ حساب یا پرداختی ساخته نشد. این ثبت ادعای امن بودن کل سیستم نیست.
+
+---
+
+## وضعیت پس از اجرای فاز ۱ و ۲ (۱۵ آذر ۱۴۰۵ / 2026-12-05)
+
+commit کد و تست‌ها: `f91e816` (`codex/oosta-redesign-security-checkpoint`) · نسخهٔ مستقر روی سرور: `/opt/oostaAI/releases/20261205-perf-phase1-2`
+
+### اصلاحات اعمال‌شده و تأییدشده
+- **C1 (نرخ ارز):** در [navasan.ts](../../../apps/api/src/modules/suppliers/navasan.ts) و [fx.service.ts](../../../apps/api/src/modules/suppliers/fx.service.ts) پس از شکست دریافت، تلاش مجدد با backoff (`۵`، `۱۵` و `۶۰` دقیقه داخل سقف ماهانهٔ `۱۰۰`) و هشدار تلگرامی با cooldown دو ساعته در خطا یا عمر بالای ۶ ساعت اضافه شد (عمر ۱۰ ساعتهٔ `usableFxRates` طبق تست‌های `fx-regressions.ts` دست‌نخورده ماند).
+- **C2 (محدودیت درخواست CGNAT):** در [rateLimit.ts](../../../apps/api/src/middleware/rateLimit.ts) و [auth.routes.ts](../../../apps/api/src/modules/auth/auth.routes.ts) سقف سراسری به `300` در دقیقه رسید و `GET/HEAD` تصویر محصول (`/products/:id/image`، `/product-images/:id`) و `/auth/session` معاف شدند؛ محدودیت `/auth/login` به کلید `IP + email/phone` و `skipSuccessfulRequests: true` تغییر کرد و `/auth/signup` محدودکنندهٔ جداگانه (`20` در ۱۵ دقیقه) گرفت.
+- **C3 (کش تصویر محصول):** در [catalog.controller.ts](../../../apps/api/src/modules/catalog/catalog.controller.ts) تصاویر نسخه‌دار (`?v=...`) هدر `Cache-Control: public, max-age=31536000, immutable` برمی‌گردانند.
+- **I3 (حذف بلاب از سفارش و ادمین):** در [orders.service.ts](../../../apps/api/src/modules/orders/orders.service.ts)، [blu-invoice.ts](../../../apps/api/src/modules/orders/blu-invoice.ts)، [admin.service.ts](../../../apps/api/src/modules/admin/admin.service.ts) و [live-adapters.ts](../../../apps/api/src/modules/suppliers/live-adapters.ts) خواندن `Product.imageData` و `Receipt.imageData` حذف شد (`omit: { imageData: true }` / `select` صریح) و گارد استاتیک جلوگیری از `product: true` و `receipts: true` به [security-regression.cjs](../../../scripts/security-regression.cjs) اضافه شد.
+- **I4 و I5 (مسیر خواندنی سبد خرید):** `releaseExpiredCart()` از `GET /cart` و `POST /cart/items` در [cart.routes.ts](../../../apps/api/src/modules/orders/cart.routes.ts) حذف شد و پیش‌نمایش قیمت در `GET /cart` با `{ allowSync: false }` در [suppliers.service.ts](../../../apps/api/src/modules/suppliers/suppliers.service.ts) از همگام‌سازی زندهٔ HTTP داخل درخواست `GET` جلوگیری می‌کند.
+- **I7 (آمادگی و لاگ خطا):** مسیر `GET /health/ready` (`private, no-store`) در [health.ts](../../../apps/api/src/routes/health.ts) سن نرخ ارز و کاتالوگ تأمین‌کننده‌ها را برمی‌گرداند و لاگ خطای پس‌زمینه در `checkout.ts`، `suppliers.service.ts` و `stock-alerts.ts` کد/نوع خطا را بدون افشای دادهٔ حساس ثبت می‌کند.
+- **I10 (امنیت Nginx):** `server_tokens off;` در [default.conf](../../../deploy/nginx/default.conf) و `/etc/nginx/nginx.conf` سرور زنده اعمال و ریلود شد.
+
+### نتایج بررسی‌ها پس از آخرین تغییر
+- `npm run lint` (ریشه و `@oosta/web`): `exit 0` (`0` خطا).
+- `npm run build --workspace=@oosta/api`: موفق.
+- `npm audit --omit=dev`: `found 0 vulnerabilities`.
+- `npm run verify` (`typecheck`، `test:dependencies`، ۲۴ اسکریپت `test:contracts`، `test:security` و `test:isolated` روی دیتابیس یک‌بارمصرف): پاس کامل (`exit 0`).
+- **سرور زنده (`https://oostaai.store`):**
+  - `GET /api/health/ready` ← `200` (`{"status":"ok","database":"connected","fx":{"ageSeconds":8492},"suppliers":{"configuredCount":6,"staleCount":0,"maxAgeSeconds":36}}`).
+  - `GET /api/products/:id/image?v=...` ← `HTTP/2 200` با `cache-control: public, max-age=31536000, immutable` (هدر CDN هنوز `x-cache: BYPASS` است).
+  - صفحهٔ خطای Nginx فقط `nginx` را نشان می‌دهد (بدون `nginx/1.24.0`).
+  - `/fa/products` و `/fa/products/chatgpt` ← `HTTP 200`.
+
+### محدودیت‌های باقی‌مانده
+- قانون کش Arvan برای مسیرهای `/api/products/*/image` و `/api/product-images/*` باید از پنل ArvanCloud فعال شود تا `x-cache: BYPASS` به `HIT` تبدیل شود.
+- فاز ۳ (endpointهای سبک مقایسه/قیمت و کش کوتاه کاتالوگ)، فاز ۴ (`worker` جدا، ایندکس‌ها، انتقال فایل تصویر به دیسک/S3) و فاز ۵ (اطلاع‌رسانی تلگرامی/پیامکی «خبرم کن» و رمزنگاری اعتبارنامه‌ها) هنوز پیاده‌سازی نشده‌اند.
+- همگام‌سازی کامل فایل‌های `/etc/nginx/` سرور با `deploy/nginx` مخزن انجام نشده (در این مرحله فقط `server_tokens off;` اضافه شد).
+- تست پرداخت واقعی کاربر روی محیط زنده انجام نشده است.
