@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "../../utils/httpError";
 
-export const FX_INTERVAL_MS = 9 * 3600000;
+export const FX_INTERVAL_MS = 8 * 3600000;
 export const FX_MAX_AGE_MS = 10 * 3600000;
 export const FX_RETRY_BACKOFF_MS = [5 * 60000, 15 * 60000, 60 * 60000] as const;
 export const FX_MAX_RETRIES_PER_INCIDENT = 4;
@@ -47,7 +47,8 @@ export function mayAttempt(state: FxState, now = Date.now()) {
   if (state.lastError !== null) {
     const lastSuccessAt = state.snapshot ? Date.parse(state.snapshot.fetchedAt) : 0;
     const failedSinceSuccess = attempts.filter((t) => t > lastSuccessAt).length;
-    if (failedSinceSuccess < FX_MAX_RETRIES_PER_INCIDENT) {
+    const hasUsableFx = Object.keys(usableFxRates(state.snapshot, now)).length > 0;
+    if (!hasUsableFx || failedSinceSuccess < FX_MAX_RETRIES_PER_INCIDENT) {
       const backoff =
         FX_RETRY_BACKOFF_MS[
           Math.min(Math.max(failedSinceSuccess - 1, 0), FX_RETRY_BACKOFF_MS.length - 1)

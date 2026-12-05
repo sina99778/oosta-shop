@@ -81,8 +81,14 @@ assert(
   ),
   "Backoff never bypasses monthly FX_BUDGET",
 );
-const backoffFail4 = {
+const usableSnapAt = new Date(now.getTime() - 6 * 3600000).toISOString();
+const usableSnap = {
+  fetchedAt: usableSnapAt,
+  rates: { USD: { irr: "1000000", updatedAt: usableSnapAt } },
+};
+const backoffFail4WithUsable = {
   ...backoffFail3,
+  snapshot: usableSnap,
   attempts: [
     ...backoffFail3.attempts,
     new Date(now.getTime() + 80 * 60000).toISOString(),
@@ -90,13 +96,66 @@ const backoffFail4 = {
 };
 assert.equal(FX_MAX_RETRIES_PER_INCIDENT, 4);
 assert(
-  !mayAttempt(backoffFail4, now.getTime() + 140 * 60000),
-  "After 4 failed attempts in an incident, must fall back to FX_INTERVAL_MS instead of 60m retries",
+  !mayAttempt(backoffFail4WithUsable, now.getTime() + 140 * 60000),
+  "With usable FX still valid after 4 failures, wait for normal FX_INTERVAL_MS",
 );
 assert(
-  mayAttempt(backoffFail4, now.getTime() + 80 * 60000 + FX_INTERVAL_MS),
-  "Incident retry resumes once normal FX_INTERVAL_MS elapses",
+  mayAttempt(backoffFail4WithUsable, now.getTime() + 80 * 60000 + FX_INTERVAL_MS),
+  "With usable FX, retry resumes after FX_INTERVAL_MS",
 );
+const backoffFail4Unusable = { ...backoffFail4WithUsable, snapshot: null };
+assert(
+  mayAttempt(backoffFail4Unusable, now.getTime() + 140 * 60000),
+  "When no usable FX remains, must keep retrying hourly instead of waiting 8h",
+);
+
+function simulateOutage(outageMinutes) {
+  const t0 = now.getTime();
+  const sim = {
+    createdAt: new Date(t0).toISOString(),
+    expiresAt: "2027-02-07T12:00:00Z",
+    attempts: [new Date(t0).toISOString()],
+    blocked: false,
+    snapshot: {
+      fetchedAt: new Date(t0).toISOString(),
+      rates: { USD: { irr: "1000000", updatedAt: new Date(t0).toISOString() } },
+    },
+    lastError: null,
+  };
+  const outageStart = 8 * 60;
+  const outageEnd = outageStart + outageMinutes;
+  let unpricedMinutes = 0;
+  let recoveredAt = null;
+  for (let m = 1; m <= 20 * 60; m++) {
+    const t = t0 + m * 60000;
+    if (mayAttempt(sim, t)) {
+      sim.attempts = [...sim.attempts.filter((a) => Date.parse(a) > t - 31 * 86400000), new Date(t).toISOString()];
+      if (m >= outageStart && m < outageEnd) {
+        sim.lastError = "UNAVAILABLE";
+      } else {
+        sim.lastError = null;
+        sim.snapshot = {
+          fetchedAt: new Date(t).toISOString(),
+          rates: { USD: { irr: "1000000", updatedAt: new Date(t).toISOString() } },
+        };
+        if (m >= outageEnd && recoveredAt === null) recoveredAt = m;
+      }
+    }
+    if (!Object.keys(usableFxRates(sim.snapshot, t)).length) unpricedMinutes++;
+  }
+  return { unpricedMinutes, recoveryLagMinutes: recoveredAt === null ? Infinity : recoveredAt - outageEnd };
+}
+
+assert.equal(simulateOutage(30).unpricedMinutes, 0, "30m outage must leave 0m unpriced");
+const out90 = simulateOutage(90);
+assert(out90.unpricedMinutes <= 25, `90m outage unpriced ${out90.unpricedMinutes}m must stay <= 25m`);
+for (const mins of [180, 360]) {
+  const res = simulateOutage(mins);
+  assert(
+    res.recoveryLagMinutes <= 60,
+    `${mins}m outage must recover within 60m after outage ends (got ${res.recoveryLagMinutes}m)`,
+  );
+}
 async function transport() {
   const before = global.fetch;
   try {

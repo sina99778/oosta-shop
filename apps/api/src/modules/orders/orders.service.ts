@@ -31,6 +31,7 @@ import { canDeliverPrivateBluStock } from "./blu-private-stock";
 import { renewalEstimate } from "./renewals";
 import { addOrderNotification } from "./order-notifications";
 import { recordStorefrontStep } from "../analytics/analytics.service";
+import { invalidateCatalogCache } from "../catalog/catalog.service";
 
 export function bluStockVerifierReady() {
   try {
@@ -359,6 +360,7 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
         for (const item of created.items) await claimAvailableStock(tx, item, "RESERVED");
       return created;
     });
+    if (holdBluStock) invalidateCatalogCache();
     const amount = Number(order.totalAmount);
     return {
       order: { id: order.id, totalAmount: amount, currency, paymentStatus: order.paymentStatus },
@@ -427,7 +429,10 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
 
 export async function deliverOrder(orderId: string, refId: string | null): Promise<boolean> {
   const delivered = await prisma.$transaction((tx) => deliverOrderInTransaction(tx, orderId, refId));
-  if (delivered) void recordStorefrontStep("payment_succeeded", "").catch(() => {});
+  if (delivered) {
+    invalidateCatalogCache();
+    void recordStorefrontStep("payment_succeeded", "").catch(() => {});
+  }
   return delivered;
 }
 

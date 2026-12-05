@@ -45,6 +45,7 @@ import {
 } from "../orders/cart-state";
 import { cartPlanPrice } from "../orders/cart-checkout";
 import { claimAvailableStock } from "../orders/blu-stock";
+import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { catalogs, evaluateSupplierPlanEligibility } from "./suppliers.service";
 
 const selectionSchema = z
@@ -968,6 +969,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         })),
       };
     });
+    if (reserved.created) invalidateCatalogCache();
 
     if (reserved.created && reserved.manual && reserved.supplierItems) {
       const firstSupplier = reserved.supplierItems[0];

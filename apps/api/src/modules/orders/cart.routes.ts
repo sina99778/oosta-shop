@@ -5,7 +5,7 @@ import { prisma } from "../../lib/prisma";
 import { authenticate } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError } from "../../utils/httpError";
-import { getPublicCartPlans } from "../catalog/catalog.service";
+import { getPublicCartPlans, invalidateCatalogCache } from "../catalog/catalog.service";
 import { quote } from "../suppliers/suppliers.service";
 import type { SupplierCheckout } from "../suppliers/checkout";
 import { readVariant } from "../suppliers/variant";
@@ -198,7 +198,9 @@ cartRouter.post(
     }
     const signature = cartSignature(current);
     const estimate = current.source === "SUPPLIER" ? await quote(current.id) : null;
+    let released = false;
     const line = await prisma.$transaction(async (tx) => {
+      released = false;
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
       if (
         (await tx.user.findFirst({
@@ -241,7 +243,7 @@ cartRouter.post(
             });
           return locked;
         }
-        await releaseCartLine(tx, locked.id);
+        released = await releaseCartLine(tx, locked.id);
       }
       if ((await tx.cartLine.count({ where: { userId, orderId: null } })) >= CART_LIMIT)
         throw new AppError(409, "CART_FULL", "The cart supports up to ten items");
@@ -265,15 +267,17 @@ cartRouter.post(
         },
       });
     });
+    if (released) invalidateCatalogCache();
     res.status(201).json({ id: line.id, expiresAt: line.expiresAt });
   },
 );
 cartRouter.delete("/items/:id", validate({ params }), async (req, res) => {
-  await prisma.$transaction(async (tx) => {
+  const released = await prisma.$transaction(async (tx) => {
     const line = await lockCartLine(tx, req.user!.id, String(req.params.id));
     if (line.orderId) throw cartChanged();
-    await releaseCartLine(tx, line.id);
+    return releaseCartLine(tx, line.id);
   });
+  if (released) invalidateCatalogCache();
   res.status(204).end();
 });
 cartRouter.post(

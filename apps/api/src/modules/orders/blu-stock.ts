@@ -21,12 +21,11 @@ export async function claimAvailableStock(
     where: { id: { in: rows.map(({ id }) => id) } },
     data: { status, orderItemId: item.id, soldAt: status === "SOLD" ? new Date() : null },
   });
-  invalidateCatalogCache();
 }
 
 export async function releaseExpiredBluStock(now = new Date()) {
   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  return prisma.$transaction(async (tx) => {
+  const released = await prisma.$transaction(async (tx) => {
     // ISO timestamps written by reserveBluInvoice sort in chronological order.
     const orders = await tx.$queryRaw<{ id: string }[]>`
       SELECT o.id FROM orders o
@@ -50,7 +49,8 @@ export async function releaseExpiredBluStock(now = new Date()) {
       where: { status: "RESERVED", orderItem: { orderId: { in: orders.map(({ id }) => id) } } },
       data: { status: "AVAILABLE", orderItemId: null },
     });
-    if (result.count > 0) invalidateCatalogCache();
     return result.count;
   });
+  if (released > 0) invalidateCatalogCache();
+  return released;
 }

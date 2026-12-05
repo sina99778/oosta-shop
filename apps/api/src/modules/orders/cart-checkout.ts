@@ -12,6 +12,7 @@ import {
 } from "../payments/digipay";
 import { reserveBluInvoice } from "./blu-invoice";
 import { claimAvailableStock } from "./blu-stock";
+import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { bluStockVerifierReady, getPaymentConfig } from "./orders.service";
 import { readVariant } from "../suppliers/variant";
 import { assertNoWelcomeCheckout, isWelcomeCode } from "./welcome-gift";
@@ -223,6 +224,7 @@ export async function createInternalCartOrder(
       })),
     };
   });
+  if (created.start) invalidateCatalogCache();
   const row = created.order;
   const order = {
     id: row.id,

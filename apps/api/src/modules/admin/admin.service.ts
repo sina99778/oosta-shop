@@ -860,6 +860,7 @@ export async function approveReceipt(
       },
     });
   });
+  invalidateCatalogCache();
   const manualMeta = readManualSupplier(initial.order.paymentMetadata);
   const bluMeta = readBluInvoice(initial.order.paymentMetadata);
   void recordStorefrontStep("payment_succeeded", "").catch(() => {});

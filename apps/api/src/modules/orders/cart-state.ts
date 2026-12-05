@@ -73,22 +73,21 @@ export async function lockCartLine(tx: Prisma.TransactionClient, userId: string,
   if (!line) throw new AppError(404, "NOT_FOUND", "Cart item not found");
   return line;
 }
-export async function releaseCartLine(tx: Prisma.TransactionClient, id: string) {
+export async function releaseCartLine(tx: Prisma.TransactionClient, id: string): Promise<boolean> {
   const released = await tx.inventoryItem.updateMany({
     where: { cartLineId: id, status: "RESERVED" },
     data: { cartLineId: null, status: "AVAILABLE" },
   });
-  if (released.count > 0) invalidateCatalogCache();
   await tx.cartLine.delete({ where: { id } });
+  return released.count > 0;
 }
 
-async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]) {
-  if (!ids.length) return;
+async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]): Promise<boolean> {
+  if (!ids.length) return false;
   const released = await tx.inventoryItem.updateMany({
     where: { status: "RESERVED", orderItem: { orderId: { in: ids } } },
     data: { status: "AVAILABLE", orderItemId: null },
   });
-  if (released.count > 0) invalidateCatalogCache();
   const jobs = await tx.supplierFulfillment.findMany({
     where: {
       orderId: { in: ids },
@@ -103,11 +102,12 @@ async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]) {
   }
   await tx.order.updateMany({ where: { id: { in: ids } }, data: { paymentStatus: "EXPIRED" } });
   await tx.cartLine.updateMany({ where: { orderId: { in: ids } }, data: { orderId: null } });
+  return released.count > 0;
 }
 
 // The session identity must still match after the network request.
 export async function expireOnlineCartOrder(id: string, authority: string | null) {
-  return prisma.$transaction(async (tx) => {
+  const released = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, id);
     const order = await tx.order.findFirst({
       where: {
@@ -122,12 +122,13 @@ export async function expireOnlineCartOrder(id: string, authority: string | null
       },
       select: { id: true },
     });
-    if (order) await expireCartOrders(tx, [order.id]);
+    return order ? expireCartOrders(tx, [order.id]) : false;
   });
+  if (released) invalidateCatalogCache();
 }
 
 export async function cancelPendingOnlineOrder(userId: string, orderId: string) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, orderId);
     const order = await tx.order.findFirst({
       where: { id: orderId, userId },
@@ -142,7 +143,7 @@ export async function cancelPendingOnlineOrder(userId: string, orderId: string) 
     });
     if (!order) throw new AppError(404, "NOT_FOUND", "Order not found");
     if (order.paymentStatus === "EXPIRED") {
-      return { orderId: order.id, paymentStatus: "EXPIRED" as const };
+      return { orderId: order.id, paymentStatus: "EXPIRED" as const, released: false };
     }
     if (
       order.paidAt ||
@@ -153,15 +154,17 @@ export async function cancelPendingOnlineOrder(userId: string, orderId: string) 
     ) {
       throw new AppError(409, "ORDER_CANNOT_CANCEL", "This order can no longer be canceled");
     }
-    await expireCartOrders(tx, [order.id]);
-    return { orderId: order.id, paymentStatus: "EXPIRED" as const };
+    const released = await expireCartOrders(tx, [order.id]);
+    return { orderId: order.id, paymentStatus: "EXPIRED" as const, released };
   });
+  if (result.released) invalidateCatalogCache();
+  return { orderId: result.orderId, paymentStatus: result.paymentStatus };
 }
 
 export async function releaseExpiredCart(now = new Date()) {
   const lateReceiptCutoff = new Date(now.getTime() - CART_LIFETIME).toISOString();
   const digipayCutoff = new Date(now.getTime() - CART_PAYMENT_WINDOW);
-  await prisma.$transaction(async (tx) => {
+  const released = await prisma.$transaction(async (tx) => {
     const lines = await tx.$queryRaw<{ id: string }[]>`SELECT c.id FROM cart_lines c
       WHERE c."expiresAt" <= ${now}
         AND NOT EXISTS (
@@ -169,7 +172,10 @@ export async function releaseExpiredCart(now = new Date()) {
           WHERE o.id = c."orderId" AND o."paymentStatus" NOT IN ('PAID', 'EXPIRED', 'REFUNDED')
         )
       ORDER BY c."expiresAt" LIMIT 100 FOR UPDATE OF c SKIP LOCKED`;
-    for (const line of lines) await releaseCartLine(tx, line.id);
+    let changed = false;
+    for (const line of lines) {
+      if (await releaseCartLine(tx, line.id)) changed = true;
+    }
     const orders = await tx.$queryRaw<{ id: string }[]>`SELECT o.id FROM orders o
       WHERE o."paidAt" IS NULL AND (
         (o."paymentStatus" IN ('PENDING','FAILED')
@@ -202,11 +208,17 @@ export async function releaseExpiredCart(now = new Date()) {
       )
       AND NOT EXISTS (SELECT 1 FROM blu_bank_observations WHERE "matchedOrderId"=o.id)
       ORDER BY o."createdAt" LIMIT 100 FOR UPDATE OF o SKIP LOCKED`;
-    await expireCartOrders(
-      tx,
-      orders.map(({ id }) => id),
-    );
+    if (
+      await expireCartOrders(
+        tx,
+        orders.map(({ id }) => id),
+      )
+    ) {
+      changed = true;
+    }
+    return changed;
   });
+  if (released) invalidateCatalogCache();
 }
 
 export type CartPayment = {
