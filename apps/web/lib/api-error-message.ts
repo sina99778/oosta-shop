@@ -56,6 +56,34 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "قیمت یا موجودی تغییر کرده است. گزینه را دوباره بررسی کن.",
     "Price or availability changed. Review the option again.",
   ],
+  SUPPLIER_PRICE_CHANGED: [
+    "قیمت این پلن به‌روزرسانی شد. صفحه را بررسی و دوباره تلاش کن.",
+    "This plan’s price was updated. Review the page and try again.",
+  ],
+  QUOTE_ALREADY_USED: [
+    "این استعلام قبلاً استفاده شده است. سبد خرید را دوباره بازبینی کن.",
+    "This quote has already been used. Review your cart again.",
+  ],
+  PAYMENT_WINDOW_CLOSED: [
+    "مهلت پرداخت به پایان رسیده است. خرید را دوباره آغاز کن.",
+    "The payment window has closed. Start checkout again.",
+  ],
+  PAYMENT_INITIALIZING: [
+    "در حال آماده‌سازی درگاه پرداخت هستیم. چند ثانیه بعد دوباره تلاش کن.",
+    "Payment is being prepared. Please try again in a few seconds.",
+  ],
+  CART_SESSION_CHANGED: [
+    "وضعیت سبد خرید تغییر کرده است. سبد را دوباره بازبینی کن.",
+    "Your cart changed. Review your cart again.",
+  ],
+  INVOICE_LIMIT: [
+    "تعداد فاکتورهای باز به سقف مجاز رسیده است. فاکتورهای قبلی را بپرداز یا لغو کن.",
+    "You’ve reached the open invoice limit. Pay or cancel an earlier invoice.",
+  ],
+  MIXED_CURRENCY: [
+    "امکان تسویه هم‌زمان اقلام با ارز متفاوت در یک فاکتور وجود ندارد.",
+    "Items with different currencies cannot be checked out together.",
+  ],
   INVITE_EMAIL_REQUIRED: [
     "برای این پلن باید ایمیل دریافت دعوت‌نامه را وارد کنی.",
     "Enter your invite email address for this plan.",

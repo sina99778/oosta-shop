@@ -43,14 +43,26 @@ function newState(now: Date): FxState {
   };
 }
 const FX_ALERT_COOLDOWN_MS = 2 * 3600000;
+const FX_BUDGET_ALERT_COOLDOWN_MS = 12 * 3600000;
+const FX_LOW_BUDGET_THRESHOLD = 5;
 const FX_STALE_WARN_AGE_MS = 6 * 3600000;
 let lastFxAlertAt = 0;
+let lastFxBudgetAlertAt = 0;
 
 function maybeAlertFx(message: string, now = Date.now()) {
   if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) return;
   if (now - lastFxAlertAt < FX_ALERT_COOLDOWN_MS) return;
   lastFxAlertAt = now;
   void notifyAdmin(message).catch(() => {});
+}
+
+function maybeAlertLowBudget(remaining: number, now = Date.now()) {
+  if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) return;
+  if (now - lastFxBudgetAlertAt < FX_BUDGET_ALERT_COOLDOWN_MS) return;
+  lastFxBudgetAlertAt = now;
+  void notifyAdmin(
+    `⚠️ بودجهٔ ماهانهٔ دریافت نرخ نوسان رو به اتمام است: فقط ${remaining} درخواست از سقف ${FX_BUDGET} باقی مانده.`,
+  ).catch(() => {});
 }
 
 export async function refreshNavasan() {
@@ -115,6 +127,13 @@ export async function refreshNavasan() {
   } else if (ageMs >= FX_STALE_WARN_AGE_MS) {
     maybeAlertFx(`⚠️ نرخ ارز بیش از ۶ ساعت به‌روزرسانی موفق نداشته است.`, nowMs);
   }
+  const usedLast31Days = savedState.attempts.filter(
+    (t) => Date.parse(t) > nowMs - FX_WINDOW_MS,
+  ).length;
+  const remainingBudget = Math.max(0, FX_BUDGET - usedLast31Days);
+  if (remainingBudget < FX_LOW_BUDGET_THRESHOLD) {
+    maybeAlertLowBudget(remainingBudget, nowMs);
+  }
 }
 export async function fxStatus() {
   const state = await readState(),
@@ -128,7 +147,7 @@ export async function fxStatus() {
     expiresAt: state?.expiresAt ?? null,
     usedLast31Days: state?.attempts.filter((t) => Date.parse(t) > now - FX_WINDOW_MS).length ?? 0,
     budget: FX_BUDGET,
-    intervalHours: 8,
+    intervalHours: FX_INTERVAL_MS / 3600000,
     nextAttemptAt: state?.attempts.length
       ? new Date(Math.max(...state.attempts.map(Date.parse)) + FX_INTERVAL_MS).toISOString()
       : null,

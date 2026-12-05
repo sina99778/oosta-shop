@@ -1,20 +1,26 @@
 // Health endpoints: liveness (process is up) and readiness (database reachable).
 
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
+import { isInternalRenderRequest } from "../middleware/rateLimit";
 import { supplierEndpoints } from "../modules/suppliers/catalog";
 import { fxStatus } from "../modules/suppliers/fx.service";
-import { catalogs } from "../modules/suppliers/suppliers.service";
+import { catalogs, countChangedMappings } from "../modules/suppliers/suppliers.service";
 import { supplierIds } from "../modules/suppliers/variant";
 import { AppError } from "../utils/httpError";
+
+function isInternalHealthRequest(req: Request): boolean {
+  if (isInternalRenderRequest(req)) return true;
+  const ip = req.ip || "";
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
 
 export const healthRouter = Router();
 
 healthRouter.get("/", (_req, res) => {
   res.json({
     status: "ok",
-    uptime: process.uptime(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -28,7 +34,7 @@ healthRouter.get("/db", async (_req, res) => {
   res.json({ status: "ok", database: "connected" });
 });
 
-healthRouter.get("/ready", async (_req, res) => {
+healthRouter.get("/ready", async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -54,6 +60,11 @@ healthRouter.get("/ready", async (_req, res) => {
     (fx.configured && (fxAgeSeconds === null || fxAgeSeconds > 10 * 3600)) ||
     (fx.lastError !== null && fxAgeSeconds !== null && fxAgeSeconds > 6 * 3600);
   const status = fxDegraded || (env.isProduction && staleCount > 0) ? "degraded" : "ok";
+  if (!isInternalHealthRequest(req)) {
+    res.json({ status });
+    return;
+  }
+  const changedMappings = await countChangedMappings(allCatalogs);
   res.json({
     status,
     database: "connected",
@@ -67,6 +78,7 @@ healthRouter.get("/ready", async (_req, res) => {
       configuredCount: configuredIds.length,
       staleCount,
       maxAgeSeconds: configuredIds.length ? maxAgeSeconds : null,
+      changedMappings,
     },
   });
 });

@@ -247,12 +247,12 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           throw cartChanged();
         });
         if (
-          !fresh.price.eq(pending.amount) ||
+          fresh.price.gt(pending.amount) ||
           fresh.offer.supplier !== original.supplier ||
           fresh.offer.externalId !== original.externalId ||
           fresh.offer.fingerprint !== original.fingerprint ||
           fresh.quote.currency !== original.currency ||
-          !new Prisma.Decimal(fresh.quote.cost).eq(original.maximumCost)
+          new Prisma.Decimal(fresh.quote.cost).gt(original.maximumCost)
         )
           throw cartChanged();
       }
@@ -642,12 +642,12 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           throw cartChanged();
         });
         if (
-          !fresh.price.eq(pending.amount) ||
+          fresh.price.gt(pending.amount) ||
           fresh.offer.supplier !== original.supplier ||
           fresh.offer.externalId !== original.externalId ||
           fresh.offer.fingerprint !== original.fingerprint ||
           fresh.quote.currency !== original.currency ||
-          !new Prisma.Decimal(fresh.quote.cost).eq(original.maximumCost)
+          new Prisma.Decimal(fresh.quote.cost).gt(original.maximumCost)
         )
           throw cartChanged();
       }

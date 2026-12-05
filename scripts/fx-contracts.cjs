@@ -7,6 +7,7 @@ const {
   usableFxRates,
   mayAttempt,
   FX_INTERVAL_MS,
+  FX_MAX_RETRIES_PER_INCIDENT,
 } = require("../apps/api/src/modules/suppliers/navasan.ts");
 const now = new Date("2026-11-07T12:00:00Z");
 const stamp = Math.floor(now.getTime() / 1000) - 7200;
@@ -79,6 +80,22 @@ assert(
     now.getTime() + 24 * 3600000,
   ),
   "Backoff never bypasses monthly FX_BUDGET",
+);
+const backoffFail4 = {
+  ...backoffFail3,
+  attempts: [
+    ...backoffFail3.attempts,
+    new Date(now.getTime() + 80 * 60000).toISOString(),
+  ],
+};
+assert.equal(FX_MAX_RETRIES_PER_INCIDENT, 4);
+assert(
+  !mayAttempt(backoffFail4, now.getTime() + 140 * 60000),
+  "After 4 failed attempts in an incident, must fall back to FX_INTERVAL_MS instead of 60m retries",
+);
+assert(
+  mayAttempt(backoffFail4, now.getTime() + 80 * 60000 + FX_INTERVAL_MS),
+  "Incident retry resumes once normal FX_INTERVAL_MS elapses",
 );
 async function transport() {
   const before = global.fetch;

@@ -81,7 +81,15 @@ function mergeLivePrices(base: ProductDetail, patch: ProductPricesPatch): Produc
     supplierStockUnconfirmed: patch.supplierStockUnconfirmed,
     plans: base.plans.map((plan) => {
       const next = byId.get(plan.id);
-      return next ? { ...plan, ...next } : plan;
+      return next
+        ? { ...plan, ...next }
+        : {
+            ...plan,
+            inStock: false,
+            availableStock: 0,
+            availability: "OUT_OF_STOCK",
+            supplierCheckoutEligible: false,
+          };
     }),
   };
 }

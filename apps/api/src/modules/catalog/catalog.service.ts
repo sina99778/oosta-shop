@@ -314,7 +314,10 @@ function cachedRead<T>(
   ttlMs: number,
   loader: () => Promise<T>,
 ): Promise<T> {
-  if (process.env.NODE_ENV !== "production") return loader();
+  const cacheEnabled =
+    process.env.CATALOG_CACHE === "on" ||
+    (process.env.NODE_ENV === "production" && process.env.CATALOG_CACHE !== "off");
+  if (!cacheEnabled) return loader();
   const hit = store.get(key);
   if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.value as T);
   const existing = inFlight.get(key);

@@ -212,16 +212,17 @@ async function main() {
   }
   console.log("PASS: API-key database outages preserve the session error contract");
 
-  // C2: CGNAT login limiter (per IP+identifier, skipSuccessfulRequests) & public read exemptions
+  // C2 + N1: CGNAT login limiter (per IP+identifier, skipSuccessfulRequests) + coarse per-IP failure cap
   const express = require("express");
   const {
+    createLoginIpRateLimiter,
     createLoginRateLimiter,
     globalRateLimiter,
   } = require("../apps/api/src/middleware/rateLimit.ts");
   const rlApp = express();
   rlApp.use(express.json());
   rlApp.use(globalRateLimiter);
-  rlApp.post("/auth/login", createLoginRateLimiter(), (req, res) => {
+  rlApp.post("/auth/login", createLoginIpRateLimiter(), createLoginRateLimiter(), (req, res) => {
     if (req.body.ok) res.json({ ok: true });
     else res.status(401).json({ error: { code: "INVALID_CREDENTIALS" } });
   });
@@ -234,7 +235,7 @@ async function main() {
       url: "/auth/login",
       remoteAddress: "198.51.100.7",
       headers: { "content-type": "application/json" },
-      payload: JSON.stringify({ email: `buyer${i}@example.invalid`, ok: true }),
+      payload: JSON.stringify({ identifier: `buyer${i}@example.invalid`, ok: true }),
     });
     assert.equal(okLogin.statusCode, 200, `Successful login #${i} from shared IP must not 429`);
   }
@@ -244,7 +245,7 @@ async function main() {
       url: "/auth/login",
       remoteAddress: "198.51.100.7",
       headers: { "content-type": "application/json" },
-      payload: JSON.stringify({ email: "victim@example.invalid", ok: false }),
+      payload: JSON.stringify({ identifier: i === 0 ? "Victim@Example.Invalid" : "victim@example.invalid", ok: false }),
     });
     assert.equal(badLogin.statusCode, 401);
   }
@@ -253,17 +254,67 @@ async function main() {
     url: "/auth/login",
     remoteAddress: "198.51.100.7",
     headers: { "content-type": "application/json" },
-    payload: JSON.stringify({ email: "victim@example.invalid", ok: false }),
+    payload: JSON.stringify({ identifier: "victim@example.invalid", ok: false }),
   });
-  assert.equal(blockedLogin.statusCode, 429, "11th failed login for same IP+email must 429");
+  assert.equal(blockedLogin.statusCode, 429, "11th failed login for same IP+identifier must 429");
   const otherBuyer = await inject(rlApp, {
     method: "POST",
     url: "/auth/login",
     remoteAddress: "198.51.100.7",
     headers: { "content-type": "application/json" },
-    payload: JSON.stringify({ email: "other@example.invalid", ok: false }),
+    payload: JSON.stringify({ identifier: "other@example.invalid", ok: false }),
   });
   assert.equal(otherBuyer.statusCode, 401, "CGNAT IP block on one account must not lock other users");
+
+  // Iranian mobile variants (+98 / Persian digits / leading 0) must share one bucket.
+  for (let i = 0; i < 5; i++) {
+    const faPhone = await inject(rlApp, {
+      method: "POST",
+      url: "/auth/login",
+      remoteAddress: "198.51.100.9",
+      headers: { "content-type": "application/json" },
+      payload: JSON.stringify({ identifier: "۰۹۱۲۳۴۵۶۷۸۹", ok: false }),
+    });
+    assert.equal(faPhone.statusCode, 401);
+  }
+  for (let i = 0; i < 5; i++) {
+    const intlPhone = await inject(rlApp, {
+      method: "POST",
+      url: "/auth/login",
+      remoteAddress: "198.51.100.9",
+      headers: { "content-type": "application/json" },
+      payload: JSON.stringify({ identifier: "+989123456789", ok: false }),
+    });
+    assert.equal(intlPhone.statusCode, 401);
+  }
+  const blockedPhone = await inject(rlApp, {
+    method: "POST",
+    url: "/auth/login",
+    remoteAddress: "198.51.100.9",
+    headers: { "content-type": "application/json" },
+    payload: JSON.stringify({ identifier: "09123456789", ok: false }),
+  });
+  assert.equal(blockedPhone.statusCode, 429, "Equivalent phone variants must share the login limiter bucket");
+
+  // Coarse per-IP cap (100 failures across distinct identifiers from one IP -> 101st returns 429).
+  for (let i = 0; i < 100; i++) {
+    const spray = await inject(rlApp, {
+      method: "POST",
+      url: "/auth/login",
+      remoteAddress: "198.51.100.10",
+      headers: { "content-type": "application/json" },
+      payload: JSON.stringify({ identifier: `spray${i}@example.invalid`, ok: false }),
+    });
+    assert.equal(spray.statusCode, 401);
+  }
+  const sprayBlocked = await inject(rlApp, {
+    method: "POST",
+    url: "/auth/login",
+    remoteAddress: "198.51.100.10",
+    headers: { "content-type": "application/json" },
+    payload: JSON.stringify({ identifier: "spray100@example.invalid", ok: false }),
+  });
+  assert.equal(sprayBlocked.statusCode, 429, "Coarse per-IP failure cap must stop credential stuffing across accounts");
   for (let i = 0; i < 320; i++) {
     const imgRes = await inject(rlApp, {
       method: "GET",
@@ -321,6 +372,99 @@ async function main() {
     );
   }
   console.log("PASS: no unscoped product:true or receipts:true blob queries in apps/api/src");
+
+  // N5: behavioral catalog cache verification (hits, invalidation, and non-caching of rejections)
+  const {
+    invalidateCatalogCache,
+    listCategories,
+  } = require("../apps/api/src/modules/catalog/catalog.service.ts");
+  const prevCatalogCache = process.env.CATALOG_CACHE;
+  const origCategoryFindMany = prisma.category.findMany;
+  const origProductGroupBy = prisma.product.groupBy;
+  let dbCatCalls = 0;
+  let shouldFailCat = false;
+  process.env.CATALOG_CACHE = "on";
+  invalidateCatalogCache();
+  prisma.category.findMany = async () => {
+    dbCatCalls++;
+    if (shouldFailCat) throw new Error("transient failure");
+    return [{ id: "c1", name: "Cat", slug: "cat" }];
+  };
+  prisma.product.groupBy = async () => [{ categoryId: "c1", _count: { _all: 2 } }];
+  try {
+    const first = await listCategories();
+    const second = await listCategories();
+    assert.equal(first.length, 1);
+    assert.equal(second[0].productCount, 2);
+    assert.equal(dbCatCalls, 1, "Repeated listCategories() within TTL must hit cache");
+
+    invalidateCatalogCache();
+    await listCategories();
+    assert.equal(dbCatCalls, 2, "invalidateCatalogCache() must evict cached categories");
+
+    invalidateCatalogCache();
+    shouldFailCat = true;
+    await assert.rejects(() => listCategories(), /transient failure/);
+    shouldFailCat = false;
+    await listCategories();
+    assert.equal(dbCatCalls, 4, "Rejected loader must not be cached");
+  } finally {
+    invalidateCatalogCache();
+    if (prevCatalogCache === undefined) delete process.env.CATALOG_CACHE;
+    else process.env.CATALOG_CACHE = prevCatalogCache;
+    prisma.category.findMany = origCategoryFindMany;
+    prisma.product.groupBy = origProductGroupBy;
+  }
+  console.log("PASS: catalog TTL cache hits, invalidation, and rejection non-caching");
+
+  // N7: /health and /health/ready strip operational metadata for public callers
+  const { healthRouter } = require("../apps/api/src/routes/health.ts");
+  const origQueryRaw = prisma.$queryRaw;
+  const origSiteSettingFindMany = prisma.siteSetting.findMany;
+  const origSiteSettingFindUnique = prisma.siteSetting.findUnique;
+  const origPlanFindMany = prisma.productPlan.findMany;
+  prisma.$queryRaw = async () => [{ "?column?": 1 }];
+  prisma.siteSetting.findMany = async () => [];
+  prisma.siteSetting.findUnique = async () => null;
+  prisma.productPlan.findMany = async () => [];
+  const healthApp = express();
+  healthApp.use("/health", healthRouter);
+  try {
+    const pubHealth = await inject(healthApp, {
+      method: "GET",
+      url: "/health",
+      remoteAddress: "198.51.100.55",
+    });
+    assert.equal(pubHealth.statusCode, 200);
+    const pubHealthJson = JSON.parse(pubHealth.body);
+    assert.equal(pubHealthJson.status, "ok");
+    assert.equal("uptime" in pubHealthJson, false, "Public /health must omit uptime");
+
+    const pubReady = await inject(healthApp, {
+      method: "GET",
+      url: "/health/ready",
+      remoteAddress: "198.51.100.55",
+    });
+    assert.equal(pubReady.statusCode, 200);
+    const pubReadyJson = JSON.parse(pubReady.body);
+    assert.deepEqual(Object.keys(pubReadyJson), ["status"]);
+
+    const internalReady = await inject(healthApp, {
+      method: "GET",
+      url: "/health/ready",
+      remoteAddress: "127.0.0.1",
+    });
+    assert.equal(internalReady.statusCode, 200);
+    const internalReadyJson = JSON.parse(internalReady.body);
+    assert.equal(internalReadyJson.database, "connected");
+    assert.equal(typeof internalReadyJson.suppliers.changedMappings, "number");
+  } finally {
+    prisma.$queryRaw = origQueryRaw;
+    prisma.siteSetting.findMany = origSiteSettingFindMany;
+    prisma.siteSetting.findUnique = origSiteSettingFindUnique;
+    prisma.productPlan.findMany = origPlanFindMany;
+  }
+  console.log("PASS: health endpoints redact operational metadata for public requests");
 
   await prisma.$disconnect();
 }

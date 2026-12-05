@@ -1099,14 +1099,15 @@ async function main() {
     total: cartInvoice.total,
     method: "card_to_card",
   };
-  supplierCost = "7";
+  supplierCost = "9";
   assert.equal((await call(cartPath + "/pay", cartPayment)).json().error.code, "CART_CHANGED");
-  supplierCost = "8";
+  supplierCost = "7";
   const mo = await call(cartPath + "/pay", cartPayment);
   assert.equal(mo.statusCode, 201, mo.body);
   const orderId = mo.json().order.id;
   assert.equal(mo.json().cardToCard.amount, Number(cartInvoice.total));
   assert.equal((await call(cartPath + "/pay", cartPayment)).json().order.id, orderId);
+  supplierCost = "8";
   const manualJob = await prisma.supplierFulfillment.findFirstOrThrow({ where: { orderId } });
   assert.equal(manualJob.walletExposure, null);
   await assert.rejects(dispatchManualSupplier(manualJob.id, manualAdmin.id, m.registry));

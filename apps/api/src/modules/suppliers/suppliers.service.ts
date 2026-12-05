@@ -1,6 +1,7 @@
 import { fxStatus, quotePricing } from "./fx.service";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { notifyAdmin } from "../../bot";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
 import {
@@ -29,9 +30,100 @@ const prefix = "suppliers.catalog.";
 const parsedCatalogs = new Map<string, { value: string; catalog: Catalog | null }>();
 const runningSyncs = new Map<SupplierId, Promise<Catalog>>();
 const CATALOG_CACHE_TTL_MS = 15000;
+const CHANGED_MAPPING_ALERT_COOLDOWN_MS = 60 * 60 * 1000;
 let catalogsCache: { expiresAt: number; map: Map<SupplierId, Catalog> } | null = null;
 let catalogsInFlight: Promise<Map<SupplierId, Catalog>> | null = null;
 const catalogOfferIndex = new WeakMap<Catalog, Map<string, Offer>>();
+const changedMappingAlerts = new Map<string, number>();
+
+function summarizeOfferDiff(prev: Offer, curr: Offer): string {
+  const fields: string[] = [];
+  if (prev.name !== curr.name) fields.push("name");
+  if (prev.description !== curr.description) fields.push("description");
+  if (prev.warranty.kind !== curr.warranty.kind || prev.warranty.days !== curr.warranty.days)
+    fields.push(`warranty(${prev.warranty.days}d->${curr.warranty.days}d)`);
+  if (prev.delivery !== curr.delivery) fields.push(`delivery(${prev.delivery}->${curr.delivery})`);
+  if (JSON.stringify(prev.flags) !== JSON.stringify(curr.flags)) fields.push("flags");
+  const changedFields = fields.length ? fields.join(", ") : "metadata";
+  return prev.name !== curr.name
+    ? `${changedFields} | "${prev.name.slice(0, 60)}" -> "${curr.name.slice(0, 60)}"`
+    : `${changedFields} | "${curr.name.slice(0, 60)}"`;
+}
+
+async function detectNewlyChangedMappings(
+  tx: Prisma.TransactionClient,
+  id: SupplierId,
+  previous: Catalog,
+  current: Catalog,
+): Promise<string[]> {
+  const prevOffers = offerMapFor(previous);
+  const currOffers = offerMapFor(current);
+  const plans = await tx.productPlan.findMany({
+    where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+    select: {
+      label: true,
+      supplierMappings: true,
+      product: { select: { name: true } },
+    },
+  });
+  const now = Date.now();
+  const alerts: string[] = [];
+  const seen = new Set<string>();
+  for (const plan of plans) {
+    for (const mapping of readMappings(plan.supplierMappings)) {
+      if (mapping.supplier !== id) continue;
+      const alertKey = `${id}:${mapping.externalId}`;
+      if (seen.has(alertKey)) continue;
+      const prevOffer = prevOffers.get(mapping.externalId);
+      const currOffer = currOffers.get(mapping.externalId);
+      if (
+        prevOffer?.fingerprint === mapping.fingerprint &&
+        currOffer &&
+        currOffer.fingerprint !== mapping.fingerprint
+      ) {
+        const lastSent = changedMappingAlerts.get(alertKey) ?? 0;
+        if (now - lastSent < CHANGED_MAPPING_ALERT_COOLDOWN_MS) continue;
+        changedMappingAlerts.set(alertKey, now);
+        if (changedMappingAlerts.size > 500) changedMappingAlerts.clear();
+        seen.add(alertKey);
+        alerts.push(
+          `• ${plan.product.name} — ${plan.label} (${mapping.externalId}): ${summarizeOfferDiff(prevOffer, currOffer)}`,
+        );
+      }
+    }
+  }
+  return alerts;
+}
+
+export async function countChangedMappings(
+  allCatalogs?: Map<SupplierId, Catalog>,
+): Promise<number> {
+  const [all, plans] = await Promise.all([
+    allCatalogs ? Promise.resolve(allCatalogs) : catalogs(),
+    prisma.productPlan.findMany({
+      where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
+      select: { supplierMappings: true },
+    }),
+  ]);
+  const matched = new Set<string>();
+  const changed = new Set<string>();
+  for (const plan of plans) {
+    for (const mapping of readMappings(plan.supplierMappings)) {
+      const catalog = all.get(mapping.supplier);
+      if (!catalog) continue;
+      const offer = offerMapFor(catalog).get(mapping.externalId);
+      if (!offer) continue;
+      const key = `${mapping.supplier}:${mapping.externalId}`;
+      if (offer.fingerprint === mapping.fingerprint) matched.add(key);
+      else changed.add(key);
+    }
+  }
+  let count = 0;
+  for (const key of changed) {
+    if (!matched.has(key)) count++;
+  }
+  return count;
+}
 
 function offerMapFor(catalog: Catalog) {
   let map = catalogOfferIndex.get(catalog);
@@ -116,7 +208,8 @@ async function refreshCatalog(id: SupplierId): Promise<Catalog> {
 
   const catalog = await fetchCatalog(id);
   const value = JSON.stringify(catalog);
-  return prisma.$transaction(async (tx) => {
+  const pendingAlerts: string[] = [];
+  const saved = await prisma.$transaction(async (tx) => {
     const [lock] = await tx.$queryRaw<
       { locked: boolean }[]
     >`SELECT pg_try_advisory_xact_lock(hashtext(${key})) AS locked`;
@@ -127,11 +220,21 @@ async function refreshCatalog(id: SupplierId): Promise<Catalog> {
     const current = recentCatalog(id, stored?.value);
     if (current) return current;
     const previous = storedCatalog(id, stored?.value);
-    if (previous) await attachRelistedOffers(tx, previous, catalog);
+    if (previous) {
+      await attachRelistedOffers(tx, previous, catalog);
+      if (process.env.TELEGRAM_BOT_TOKEN?.trim()) {
+        pendingAlerts.push(...(await detectNewlyChangedMappings(tx, id, previous, catalog)));
+      }
+    }
     await tx.siteSetting.upsert({ where, create: { key, value }, update: { value } });
     catalogsCache = null;
     return catalog;
   });
+  if (pendingAlerts.length) {
+    const header = `⚠️ تغییر پیشنهاد تأمین‌کننده (${supplierEndpoints[id].label}) — نیازمند بازبینی mapping:`;
+    void notifyAdmin(`${header}\n${pendingAlerts.slice(0, 8).join("\n")}`).catch(() => {});
+  }
+  return saved;
 }
 
 function relistIndex(catalog: Catalog) {

@@ -6,6 +6,7 @@ import type { SendMail } from "../../lib/mailer";
 import {
   authRateLimiter,
   createAuthRateLimiter,
+  loginIpRateLimiter,
   loginRateLimiter,
   signupRateLimiter,
 } from "../../middleware/rateLimit";
@@ -44,7 +45,13 @@ const sessionParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) }
 export const authRouter = Router();
 
 authRouter.post("/signup", signupRateLimiter, validate({ body: signupSchema }), signup);
-authRouter.post("/login", loginRateLimiter, validate({ body: loginSchema }), login);
+authRouter.post(
+  "/login",
+  loginIpRateLimiter,
+  loginRateLimiter,
+  validate({ body: loginSchema }),
+  login,
+);
 authRouter.get("/me", authenticate, me);
 authRouter.get(
   "/session",

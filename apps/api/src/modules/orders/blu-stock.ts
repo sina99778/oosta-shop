@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
+import { invalidateCatalogCache } from "../catalog/catalog.service";
 
 export async function claimAvailableStock(
   tx: Prisma.TransactionClient,
@@ -20,6 +21,7 @@ export async function claimAvailableStock(
     where: { id: { in: rows.map(({ id }) => id) } },
     data: { status, orderItemId: item.id, soldAt: status === "SOLD" ? new Date() : null },
   });
+  invalidateCatalogCache();
 }
 
 export async function releaseExpiredBluStock(now = new Date()) {
@@ -48,6 +50,7 @@ export async function releaseExpiredBluStock(now = new Date()) {
       where: { status: "RESERVED", orderItem: { orderId: { in: orders.map(({ id }) => id) } } },
       data: { status: "AVAILABLE", orderItemId: null },
     });
+    if (result.count > 0) invalidateCatalogCache();
     return result.count;
   });
 }

@@ -6,6 +6,7 @@ import { lockOrder } from "../../lib/orderLock";
 import { readVariant, variantKey } from "../suppliers/variant";
 import { settleWallet } from "../suppliers/wallet-budget";
 import { z } from "zod";
+import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { isWelcomeCode, welcomePercentFor } from "./welcome-gift";
 
 export const CART_LIFETIME = 24 * 60 * 60 * 1000;
@@ -73,19 +74,21 @@ export async function lockCartLine(tx: Prisma.TransactionClient, userId: string,
   return line;
 }
 export async function releaseCartLine(tx: Prisma.TransactionClient, id: string) {
-  await tx.inventoryItem.updateMany({
+  const released = await tx.inventoryItem.updateMany({
     where: { cartLineId: id, status: "RESERVED" },
     data: { cartLineId: null, status: "AVAILABLE" },
   });
+  if (released.count > 0) invalidateCatalogCache();
   await tx.cartLine.delete({ where: { id } });
 }
 
 async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]) {
   if (!ids.length) return;
-  await tx.inventoryItem.updateMany({
+  const released = await tx.inventoryItem.updateMany({
     where: { status: "RESERVED", orderItem: { orderId: { in: ids } } },
     data: { status: "AVAILABLE", orderItemId: null },
   });
+  if (released.count > 0) invalidateCatalogCache();
   const jobs = await tx.supplierFulfillment.findMany({
     where: {
       orderId: { in: ids },
