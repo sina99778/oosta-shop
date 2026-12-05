@@ -58,8 +58,20 @@ export async function HomeSections({
   const categories = categoryData?.categories ?? [];
   const comparison: CompareProduct[] = compared.flatMap((entry) => {
     const product = entry?.product;
-    const plans = (product?.plans ?? []).filter((plan) => plan.availability !== "OUT_OF_STOCK");
-    const unique = dedupePlans(plansByAvailability(plans));
+    const inStockPlans = (product?.plans ?? []).filter(
+      (plan) => plan.availability !== "OUT_OF_STOCK",
+    );
+    const pricedOnline = inStockPlans.filter(
+      (plan) =>
+        !plan.supplierInquiryOnly &&
+        plan.supplierCheckoutEligible !== false &&
+        (plan.quoteRequired
+          ? Boolean(plan.indicativePrice && Date.parse(plan.indicativePrice.expiresAt) > now)
+          : plan.effectivePrice > 0),
+    );
+    const unique = dedupePlans(
+      plansByAvailability(pricedOnline.length ? pricedOnline : inStockPlans),
+    );
     return product && unique.length
       ? [{ name: product.name, slug: product.slug, plans: unique.slice(0, 4) }]
       : [];

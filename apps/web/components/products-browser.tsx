@@ -275,9 +275,6 @@ export async function ProductsBrowser({
                   ))}
                 </fieldset>
               ))}
-              <Button type="submit" variant="soft">
-                {fa ? "اعمال فیلترها" : "Apply filters"}
-              </Button>
             </form>
           </CatalogFilterDrawer>
         </aside>
