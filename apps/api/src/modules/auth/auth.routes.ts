@@ -3,7 +3,12 @@
 
 import { Router } from "express";
 import type { SendMail } from "../../lib/mailer";
-import { authRateLimiter, createAuthRateLimiter } from "../../middleware/rateLimit";
+import {
+  authRateLimiter,
+  createAuthRateLimiter,
+  loginRateLimiter,
+  signupRateLimiter,
+} from "../../middleware/rateLimit";
 import { validate } from "../../middleware/validate";
 import { authenticate, requireRole } from "../../middleware/auth";
 import { AppError } from "../../utils/httpError";
@@ -38,8 +43,8 @@ const sessionParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) }
 
 export const authRouter = Router();
 
-authRouter.post("/signup", authRateLimiter, validate({ body: signupSchema }), signup);
-authRouter.post("/login", authRateLimiter, validate({ body: loginSchema }), login);
+authRouter.post("/signup", signupRateLimiter, validate({ body: signupSchema }), signup);
+authRouter.post("/login", loginRateLimiter, validate({ body: loginSchema }), login);
 authRouter.get("/me", authenticate, me);
 authRouter.get(
   "/session",

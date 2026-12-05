@@ -51,6 +51,35 @@ assert(
     now.getTime(),
   ),
 );
+const backoffFail1 = {
+  ...state,
+  lastError: "UNAVAILABLE",
+  attempts: [now.toISOString()],
+};
+assert(!mayAttempt(backoffFail1, now.getTime() + 4 * 60000), "Retry must wait 5m after 1st failure");
+assert(mayAttempt(backoffFail1, now.getTime() + 5 * 60000), "1st failure retries after 5m");
+const backoffFail2 = {
+  ...backoffFail1,
+  attempts: [now.toISOString(), new Date(now.getTime() + 5 * 60000).toISOString()],
+};
+assert(!mayAttempt(backoffFail2, now.getTime() + 19 * 60000), "2nd failure waits 15m");
+assert(mayAttempt(backoffFail2, now.getTime() + 20 * 60000), "2nd failure retries after 15m");
+const backoffFail3 = {
+  ...backoffFail2,
+  attempts: [
+    ...backoffFail2.attempts,
+    new Date(now.getTime() + 20 * 60000).toISOString(),
+  ],
+};
+assert(!mayAttempt(backoffFail3, now.getTime() + 79 * 60000), "3rd failure waits 60m");
+assert(mayAttempt(backoffFail3, now.getTime() + 80 * 60000), "3rd failure retries after 60m");
+assert(
+  !mayAttempt(
+    { ...backoffFail1, attempts: Array(100).fill(now.toISOString()) },
+    now.getTime() + 24 * 3600000,
+  ),
+  "Backoff never bypasses monthly FX_BUDGET",
+);
 async function transport() {
   const before = global.fetch;
   try {

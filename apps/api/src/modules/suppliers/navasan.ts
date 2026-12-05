@@ -4,6 +4,7 @@ import { AppError } from "../../utils/httpError";
 
 export const FX_INTERVAL_MS = 8 * 3600000;
 export const FX_MAX_AGE_MS = 10 * 3600000;
+export const FX_RETRY_BACKOFF_MS = [5 * 60000, 15 * 60000, 60 * 60000] as const;
 export const FX_WINDOW_MS = 31 * 86400000;
 export const FX_BUDGET = 100;
 const rateSchema = z
@@ -35,12 +36,23 @@ export const fxStateSchema = z
 export type FxState = z.infer<typeof fxStateSchema>;
 export function mayAttempt(state: FxState, now = Date.now()) {
   const attempts = state.attempts.map(Date.parse);
-  return (
-    !state.blocked &&
-    Date.parse(state.expiresAt) > now &&
-    attempts.filter((t) => t > now - FX_WINDOW_MS).length < FX_BUDGET &&
-    !attempts.some((t) => now - t < FX_INTERVAL_MS)
-  );
+  if (
+    state.blocked ||
+    Date.parse(state.expiresAt) <= now ||
+    attempts.filter((t) => t > now - FX_WINDOW_MS).length >= FX_BUDGET
+  )
+    return false;
+  if (!attempts.length) return true;
+  if (state.lastError !== null) {
+    const lastSuccessAt = state.snapshot ? Date.parse(state.snapshot.fetchedAt) : 0;
+    const failedSinceSuccess = attempts.filter((t) => t > lastSuccessAt).length;
+    const backoff =
+      FX_RETRY_BACKOFF_MS[
+        Math.min(Math.max(failedSinceSuccess - 1, 0), FX_RETRY_BACKOFF_MS.length - 1)
+      ];
+    return now - Math.max(...attempts) >= backoff;
+  }
+  return !attempts.some((t) => now - t < FX_INTERVAL_MS);
 }
 export function usableFxRates(snapshot: FxSnapshot | null, now = Date.now()) {
   const rates: Partial<Record<"USD" | "USDT", string>> = {};

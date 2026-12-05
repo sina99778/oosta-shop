@@ -122,7 +122,7 @@ function credential(line: string, type: "ACCOUNT" | "LICENSE" | "GIFTCARD") {
 async function jobFor(reference: string, supplier: string, externalId: string) {
   const job = await prisma.supplierFulfillment.findUnique({
     where: { reference },
-    include: { order: { include: { items: { include: { product: true } } } } },
+    include: { order: { include: { items: { include: { product: { select: { type: true } } } } } } },
   });
   if (
     !job ||

@@ -221,7 +221,7 @@ export async function issueHeldStockQaInvoice(attemptId: string) {
     if (!order) {
       const plan = await tx.productPlan.findUnique({
         where: { id: "internal-held-qa-plan-" + attempt.id },
-        include: { product: true },
+        include: { product: { omit: { imageData: true } } },
       });
       if (
         !plan ||

@@ -435,7 +435,7 @@ export async function bulkImportInventory(input: BulkInventoryInput) {
     await tx.$queryRaw`SELECT id FROM product_plans WHERE id=${input.planId} FOR UPDATE`;
     const plan = await tx.productPlan.findUnique({
       where: { id: input.planId },
-      include: { product: true },
+      include: { product: { omit: { imageData: true } } },
     });
     if (!plan) throw new AppError(404, "NOT_FOUND", "Plan not found");
     if (plan.source !== "INTERNAL")

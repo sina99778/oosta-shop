@@ -25,7 +25,6 @@ import {
   isCartPlanAvailable,
   lockCartLine,
   releaseCartLine,
-  releaseExpiredCart,
   resolveCartCurrency,
   toIrr,
 } from "./cart-state";
@@ -95,7 +94,7 @@ async function preview(line: Line, available: Set<string>) {
   try {
     const current =
       line.plan.source === "SUPPLIER"
-        ? new Prisma.Decimal((await quote(line.planId)).amount)
+        ? new Prisma.Decimal((await quote(line.planId, { allowSync: false })).amount)
         : hasInternalStock(line, available)
           ? cartPlanPrice(line.plan)
           : null;
@@ -128,7 +127,6 @@ cartRouter.get("/count", async (req, res) => {
   res.json({ count });
 });
 cartRouter.get("/", async (req, res) => {
-  await releaseExpiredCart();
   const lines = await prisma.cartLine.findMany({
     where: { userId: req.user!.id, orderId: null, expiresAt: { gt: new Date() } },
     include: cartInclude,
@@ -171,7 +169,6 @@ cartRouter.post(
     const expectedCustomerId: string | undefined = req.body.expectedCustomerId;
     if (expectedCustomerId && expectedCustomerId !== userId)
       throw new AppError(403, "CART_SESSION_CHANGED", "Customer session changed");
-    await releaseExpiredCart();
     const idOfPlan: string = req.body.planId;
     const renewalOrderItemId: string | undefined = req.body.renewalOrderItemId;
     const requestedEmail: string | undefined = req.body.customerEmail;

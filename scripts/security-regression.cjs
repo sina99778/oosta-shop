@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 Object.assign(process.env, {
@@ -210,6 +211,117 @@ async function main() {
     prisma.apiKey.findUnique = originalLookup;
   }
   console.log("PASS: API-key database outages preserve the session error contract");
+
+  // C2: CGNAT login limiter (per IP+identifier, skipSuccessfulRequests) & public read exemptions
+  const express = require("express");
+  const {
+    createLoginRateLimiter,
+    globalRateLimiter,
+  } = require("../apps/api/src/middleware/rateLimit.ts");
+  const rlApp = express();
+  rlApp.use(express.json());
+  rlApp.use(globalRateLimiter);
+  rlApp.post("/auth/login", createLoginRateLimiter(), (req, res) => {
+    if (req.body.ok) res.json({ ok: true });
+    else res.status(401).json({ error: { code: "INVALID_CREDENTIALS" } });
+  });
+  rlApp.get("/products/:id/image", (_req, res) => res.status(200).send("ok"));
+  rlApp.get("/auth/session", (_req, res) => res.json({ user: null }));
+
+  for (let i = 0; i < 15; i++) {
+    const okLogin = await inject(rlApp, {
+      method: "POST",
+      url: "/auth/login",
+      remoteAddress: "198.51.100.7",
+      headers: { "content-type": "application/json" },
+      payload: JSON.stringify({ email: `buyer${i}@example.invalid`, ok: true }),
+    });
+    assert.equal(okLogin.statusCode, 200, `Successful login #${i} from shared IP must not 429`);
+  }
+  for (let i = 0; i < 10; i++) {
+    const badLogin = await inject(rlApp, {
+      method: "POST",
+      url: "/auth/login",
+      remoteAddress: "198.51.100.7",
+      headers: { "content-type": "application/json" },
+      payload: JSON.stringify({ email: "victim@example.invalid", ok: false }),
+    });
+    assert.equal(badLogin.statusCode, 401);
+  }
+  const blockedLogin = await inject(rlApp, {
+    method: "POST",
+    url: "/auth/login",
+    remoteAddress: "198.51.100.7",
+    headers: { "content-type": "application/json" },
+    payload: JSON.stringify({ email: "victim@example.invalid", ok: false }),
+  });
+  assert.equal(blockedLogin.statusCode, 429, "11th failed login for same IP+email must 429");
+  const otherBuyer = await inject(rlApp, {
+    method: "POST",
+    url: "/auth/login",
+    remoteAddress: "198.51.100.7",
+    headers: { "content-type": "application/json" },
+    payload: JSON.stringify({ email: "other@example.invalid", ok: false }),
+  });
+  assert.equal(otherBuyer.statusCode, 401, "CGNAT IP block on one account must not lock other users");
+  for (let i = 0; i < 320; i++) {
+    const imgRes = await inject(rlApp, {
+      method: "GET",
+      url: `/products/p${i}/image?v=1`,
+      remoteAddress: "198.51.100.8",
+    });
+    assert.equal(imgRes.statusCode, 200, "Product image reads must be exempt from global limiter");
+  }
+  console.log("PASS: CGNAT-safe login rate limiter and exempt image/session reads");
+
+  // C3: versioned product image gets immutable Cache-Control
+  const { productImage } = require("../apps/api/src/modules/catalog/catalog.controller.ts");
+  const origFindProduct = prisma.product.findUnique;
+  prisma.product.findUnique = async () => ({
+    imageData: Buffer.from("webp"),
+    imageMimeType: "image/webp",
+  });
+  try {
+    const makeRes = () => {
+      const headers = {};
+      return {
+        headers,
+        setHeader(k, v) {
+          headers[k.toLowerCase()] = v;
+        },
+        send() {
+          return this;
+        },
+      };
+    };
+    const versioned = makeRes();
+    await productImage({ params: { id: "p1" }, query: { v: "12345" } }, versioned);
+    assert.equal(versioned.headers["cache-control"], "public, max-age=31536000, immutable");
+    const unversioned = makeRes();
+    await productImage({ params: { id: "p1" }, query: {} }, unversioned);
+    assert.equal(unversioned.headers["cache-control"], "public, max-age=3600, stale-while-revalidate=86400");
+  } finally {
+    prisma.product.findUnique = origFindProduct;
+  }
+  console.log("PASS: versioned product images use immutable Cache-Control");
+
+  // I3: prevent binary blob includes (product: true / receipts: true) across apps/api/src
+  const apiSrcRoot = path.resolve(__dirname, "../apps/api/src");
+  const walkTs = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walkTs(full) : entry.name.endsWith(".ts") ? [full] : [];
+    });
+  for (const file of walkTs(apiSrcRoot)) {
+    const src = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(
+      src,
+      /\b(?:product|receipts)\s*:\s*true\b/,
+      `${path.relative(apiSrcRoot, file)} must omit binary blobs instead of product:true/receipts:true`,
+    );
+  }
+  console.log("PASS: no unscoped product:true or receipts:true blob queries in apps/api/src");
+
   await prisma.$disconnect();
 }
 main().catch((error) => {

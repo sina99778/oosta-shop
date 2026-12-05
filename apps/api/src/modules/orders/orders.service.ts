@@ -52,13 +52,13 @@ type OrderWithItems = Prisma.OrderGetPayload<{
   include: {
     items: {
       include: {
-        product: true;
+        product: { omit: { imageData: true } };
         plan: true;
         fulfilledItems: true;
         supplierFulfillment: { select: { state: true } };
       };
     };
-    receipts: true;
+    receipts: { omit: { imageData: true } };
     user: { select: { role: true } };
   };
 }>;
@@ -245,7 +245,7 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
   const planIds = [...new Set(input.items.map((i) => i.planId))];
   const plans = await prisma.productPlan.findMany({
     where: { id: { in: planIds }, isActive: true },
-    include: { product: true },
+    include: { product: { omit: { imageData: true } } },
   });
   const planMap = new Map(plans.map((p) => [p.id, p]));
 
@@ -770,13 +770,13 @@ export async function getOrderDetail(userId: string, orderId: string) {
     include: {
       items: {
         include: {
-          product: true,
+          product: { omit: { imageData: true } },
           plan: true,
           fulfilledItems: true,
           supplierFulfillment: { select: { state: true } },
         },
       },
-      receipts: { orderBy: { createdAt: "desc" } },
+      receipts: { omit: { imageData: true }, orderBy: { createdAt: "desc" } },
       user: { select: { role: true } },
     },
   });

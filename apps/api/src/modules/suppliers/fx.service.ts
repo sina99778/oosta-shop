@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma";
+import { notifyAdmin } from "../../bot";
 import { AppError } from "../../utils/httpError";
 import {
   fetchNavasan,
@@ -41,6 +42,17 @@ function newState(now: Date): FxState {
     lastError: null,
   };
 }
+const FX_ALERT_COOLDOWN_MS = 2 * 3600000;
+const FX_STALE_WARN_AGE_MS = 6 * 3600000;
+let lastFxAlertAt = 0;
+
+function maybeAlertFx(message: string, now = Date.now()) {
+  if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) return;
+  if (now - lastFxAlertAt < FX_ALERT_COOLDOWN_MS) return;
+  lastFxAlertAt = now;
+  void notifyAdmin(message).catch(() => {});
+}
+
 export async function refreshNavasan() {
   const key = process.env.NAVASAN_API_KEY?.trim();
   if (!key) return;
@@ -79,7 +91,7 @@ export async function refreshNavasan() {
             ? "INVALID"
             : "UNAVAILABLE";
   }
-  await prisma.$transaction(async (tx) => {
+  const savedState = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${FX_SETTING_KEY}))`;
     const row = await tx.siteSetting.findUniqueOrThrow({ where: { key: FX_SETTING_KEY } });
     const state = parseState(row.value);
@@ -90,7 +102,19 @@ export async function refreshNavasan() {
       where: { key: FX_SETTING_KEY },
       data: { value: JSON.stringify(state) },
     });
+    return state;
   });
+  const nowMs = Date.now();
+  const ageMs = savedState.snapshot ? nowMs - Date.parse(savedState.snapshot.fetchedAt) : Infinity;
+  if (lastError) {
+    const ageLabel = Number.isFinite(ageMs) ? `${Math.round(ageMs / 60000)} دقیقه` : "نامشخص";
+    maybeAlertFx(
+      `⚠️ خطا در دریافت نرخ ارز نوسان (${lastError}). عمر آخرین نرخ: ${ageLabel}. تلاش مجدد خودکار با backoff فعال است.`,
+      nowMs,
+    );
+  } else if (ageMs >= FX_STALE_WARN_AGE_MS) {
+    maybeAlertFx(`⚠️ نرخ ارز بیش از ۶ ساعت به‌روزرسانی موفق نداشته است.`, nowMs);
+  }
 }
 export async function fxStatus() {
   const state = await readState(),

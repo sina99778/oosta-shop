@@ -187,7 +187,7 @@ const run = promisify(execFile);
         assert.equal(res.status, 200, `Authenticated internal GET #${i + 1} must bypass rate limit`);
       }
       let sawGet429 = false;
-      for (let i = 0; i < 125; i++) {
+      for (let i = 0; i < 305; i++) {
         const res = await fetch(`${rlBase}/ping`, {
           headers: { "X-Internal-Render": "wrong-secret" },
         });
@@ -197,9 +197,9 @@ const run = promisify(execFile);
           break;
         }
       }
-      assert(sawGet429, "Unauthenticated GET requests from one IP must hit 429 after 120");
+      assert(sawGet429, "Unauthenticated GET requests from one IP must hit 429 after 300");
       let sawPost429 = false;
-      for (let i = 0; i < 125; i++) {
+      for (let i = 0; i < 305; i++) {
         const res = await fetch(`${rlBase}/ping`, {
           method: "POST",
           headers: { "X-Internal-Render": "test-internal-render-secret-12345" },

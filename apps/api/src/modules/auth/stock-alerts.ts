@@ -210,8 +210,9 @@ export function startStockAlerts() {
     running = true;
     try {
       after = await sweepStockAlerts(after);
-    } catch {
-      console.error("[stock-alerts] sweep failed");
+    } catch (error) {
+      const tag = error instanceof Error ? error.name : "ERROR";
+      console.error(`[stock-alerts] sweep failed (${tag})`);
     } finally {
       running = false;
     }

@@ -1280,8 +1280,10 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       running = true;
       try {
         await sweep();
-      } catch {
-        console.error("[supplier-checkout] sweep pending");
+      } catch (error) {
+        const tag =
+          error instanceof AppError ? error.code : error instanceof Error ? error.name : "ERROR";
+        console.error(`[supplier-checkout] sweep failed (${tag})`);
       } finally {
         running = false;
       }

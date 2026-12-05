@@ -615,7 +615,7 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
   }
   return result;
 }
-export async function quote(planId: string) {
+export async function quote(planId: string, options: { allowSync?: boolean } = {}) {
   const plan = await prisma.productPlan.findFirst({
     where: { id: planId, isActive: true, product: { isActive: true } },
   });
@@ -636,7 +636,7 @@ export async function quote(planId: string) {
     );
   const resolved = await quotePricing(policy);
   let offers = matchingOffers(plan, all);
-  if (!offers.length) {
+  if (!offers.length && options.allowSync !== false) {
     const ids = [...new Set(readMappings(plan.supplierMappings).map((m) => m.supplier))];
     await Promise.allSettled(
       ids
@@ -690,8 +690,10 @@ export function startCatalogRefresh(): () => void {
         await syncCatalog(id);
         if (failed) console.info(`[supplier-stock] ${id} refresh recovered`);
         failed = false;
-      } catch {
-        if (!failed) console.warn(`[supplier-stock] ${id} refresh failed`);
+      } catch (error) {
+        const tag =
+          error instanceof AppError ? error.code : error instanceof Error ? error.name : "ERROR";
+        if (!failed) console.warn(`[supplier-stock] ${id} refresh failed (${tag})`);
         failed = true;
       }
       if (!stopped) {

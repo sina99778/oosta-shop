@@ -26,15 +26,22 @@ export async function productBySlug(req: Request, res: Response): Promise<void> 
   res.json({ product: await catalog.getProductBySlug(String(req.params.slug)) });
 }
 
-// 1h fresh + a day of stale-while-revalidate: browsers/CDN serve instantly and
-// refresh in the background; a replaced product image shows up within the hour.
+// 1h fresh + a day of stale-while-revalidate for unversioned image URLs;
+// versioned (?v=...) URLs are cache-busted by updatedAt and safe as immutable.
 const IMAGE_CACHE = "public, max-age=3600, stale-while-revalidate=86400";
+const IMMUTABLE_IMAGE_CACHE = "public, max-age=31536000, immutable";
+
+function imageCacheHeader(req: Request): string {
+  return typeof req.query.v === "string" && req.query.v.trim().length > 0
+    ? IMMUTABLE_IMAGE_CACHE
+    : IMAGE_CACHE;
+}
 
 export async function productImage(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "private, no-store");
   const { data, mimeType } = await catalog.getProductImage(String(req.params.id));
   res.setHeader("Content-Type", mimeType);
-  res.setHeader("Cache-Control", IMAGE_CACHE);
+  res.setHeader("Cache-Control", imageCacheHeader(req));
   res.send(data);
 }
 
@@ -42,7 +49,7 @@ export async function galleryImage(req: Request, res: Response): Promise<void> {
   res.setHeader("Cache-Control", "private, no-store");
   const { data, mimeType } = await catalog.getGalleryImage(String(req.params.id));
   res.setHeader("Content-Type", mimeType);
-  res.setHeader("Cache-Control", IMAGE_CACHE);
+  res.setHeader("Cache-Control", imageCacheHeader(req));
   res.send(data);
 }
 
