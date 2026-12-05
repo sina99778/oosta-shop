@@ -38,8 +38,15 @@ commit کد و تست‌ها: `f91e816` (`codex/oosta-redesign-security-checkpoi
   - صفحهٔ خطای Nginx فقط `nginx` را نشان می‌دهد (بدون `nginx/1.24.0`).
   - `/fa/products` و `/fa/products/chatgpt` ← `HTTP 200`.
 
+### به‌روزرسانی تکمیلی C3 (ابر آروان)
+- دو Page Rule محدود در پنل ArvanCloud برای `oostaai.store` ثبت و فعال شدند (`Weight: 100` و `105`، بالاتر از `Default`، با `Cache Level: Apply QueryString` و `Cache Max Age: 30 Days` و `Browser Cache: Default`):
+  - `*oostaai.store/api/products/*/image*`
+  - `*oostaai.store/api/product-images/*`
+- کش عمومی `/api/*` فعال نشد؛ تست زنده پس از ثبت قانون:
+  - `GET /api/products/cmwfqkled0006nj01dffhn1b4/image?v=1795877269339` در درخواست اول `x-cache: MISS` و در درخواست دوم `x-cache: HIT` با `cache-control: public, max-age=31536000, immutable` برگرداند.
+  - `GET /api/auth/session` همچنان `cache-control: private, no-store` و `x-cache: BYPASS` برمی‌گرداند.
+
 ### محدودیت‌های باقی‌مانده
-- قانون کش Arvan برای مسیرهای `/api/products/*/image` و `/api/product-images/*` باید از پنل ArvanCloud فعال شود تا `x-cache: BYPASS` به `HIT` تبدیل شود.
 - فاز ۳ (endpointهای سبک مقایسه/قیمت و کش کوتاه کاتالوگ)، فاز ۴ (`worker` جدا، ایندکس‌ها، انتقال فایل تصویر به دیسک/S3) و فاز ۵ (اطلاع‌رسانی تلگرامی/پیامکی «خبرم کن» و رمزنگاری اعتبارنامه‌ها) هنوز پیاده‌سازی نشده‌اند.
 - همگام‌سازی کامل فایل‌های `/etc/nginx/` سرور با `deploy/nginx` مخزن انجام نشده (در این مرحله فقط `server_tokens off;` اضافه شد).
 - تست پرداخت واقعی کاربر روی محیط زنده انجام نشده است.
