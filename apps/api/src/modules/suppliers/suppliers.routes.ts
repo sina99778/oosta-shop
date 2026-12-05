@@ -7,6 +7,7 @@ import { supplierIds } from "./variant";
 import { pricingInput } from "./pricing";
 import * as service from "./suppliers.service";
 import type { SupplierCheckout } from "./checkout";
+import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { AppError } from "../../utils/httpError";
 import {
   manualSupplierJobs,
@@ -122,13 +123,15 @@ supplierAdminRouter.post(
   "/:supplier/sync",
   validate({ params: z.object({ supplier: z.enum(supplierIds) }), body: z.object({}).strict() }),
   async (req, res) => {
-    res.json({
-      catalog: await service.syncCatalog(req.params.supplier as (typeof supplierIds)[number]),
-    });
+    const catalog = await service.syncCatalog(req.params.supplier as (typeof supplierIds)[number]);
+    invalidateCatalogCache();
+    res.json({ catalog });
   },
 );
 supplierAdminRouter.patch("/pricing", validate({ body: pricingInput }), async (req, res) => {
-  res.json({ pricing: await service.setPricing(req.body) });
+  const pricing = await service.setPricing(req.body);
+  invalidateCatalogCache();
+  res.json({ pricing });
 });
 export const supplierQuoteRouter = Router();
 supplierQuoteRouter.use(authenticate);

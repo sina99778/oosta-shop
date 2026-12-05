@@ -41,6 +41,51 @@ import type { CheckoutMethods } from "@/lib/product-availability";
 import type { ProductDetail } from "@/lib/types";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
 
+type ProductPricesPatch = {
+  slug: string;
+  availability: ProductDetail["availability"];
+  availableStock: number;
+  inStock: boolean;
+  onlineCheckoutAvailable: boolean;
+  priceFrom: number | null;
+  indicativePriceFrom: ProductDetail["indicativePriceFrom"];
+  supplierStockUnconfirmed: boolean;
+  plans: Array<{
+    id: string;
+    price: number;
+    salePrice: number | null;
+    effectivePrice: number;
+    onSale: boolean;
+    discountPercent: number;
+    currency: string;
+    availableStock: number;
+    availability: ProductDetail["availability"];
+    inStock: boolean;
+    indicativePrice: ProductDetail["indicativePriceFrom"];
+    supplierStockUnconfirmed: boolean;
+    supplierCheckoutEligible: boolean;
+    supplierEmailRequired: boolean;
+  }>;
+};
+
+function mergeLivePrices(base: ProductDetail, patch: ProductPricesPatch): ProductDetail {
+  const byId = new Map(patch.plans.map((plan) => [plan.id, plan]));
+  return {
+    ...base,
+    availability: patch.availability,
+    availableStock: patch.availableStock,
+    inStock: patch.inStock,
+    onlineCheckoutAvailable: patch.onlineCheckoutAvailable,
+    priceFrom: patch.priceFrom,
+    indicativePriceFrom: patch.indicativePriceFrom,
+    supplierStockUnconfirmed: patch.supplierStockUnconfirmed,
+    plans: base.plans.map((plan) => {
+      const next = byId.get(plan.id);
+      return next ? { ...plan, ...next } : plan;
+    }),
+  };
+}
+
 function stars(n: number): string {
   const r = Math.round(n);
   return "★★★★★☆☆☆☆☆".slice(5 - r, 10 - r);
@@ -158,11 +203,27 @@ export function ProductDetailView({
   const refreshGeminiStock = Boolean(waitingGeminiPlus);
   useEffect(() => {
     if (!refreshGeminiStock) return;
+    let active = true;
+    const pollStock = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const fresh = await api.get<ProductPricesPatch>(
+          `/products/${encodeURIComponent(slug)}/prices`,
+        );
+        if (!active || !fresh?.plans) return;
+        setLiveProduct({ base: initialProduct, value: mergeLivePrices(initialProduct, fresh) });
+      } catch {
+        // Retry on the next 30s tick.
+      }
+    };
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
+      void pollStock();
     }, 30000);
-    return () => window.clearInterval(timer);
-  }, [refreshGeminiStock, router]);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [slug, refreshGeminiStock, initialProduct]);
   const localeFa = locale === "fa";
   const trustSummary = plan
     ? planTrustSummary(plan, locale, { cardToCard: Boolean(payment?.cardToCard) })
@@ -212,12 +273,13 @@ export function ProductDetailView({
         async () => {
           if (!active || document.visibilityState !== "visible") return;
           try {
-            const fresh = await api.get<{ product: ProductDetail }>(
-              `/products/${encodeURIComponent(slug)}`,
+            const fresh = await api.get<ProductPricesPatch>(
+              `/products/${encodeURIComponent(slug)}/prices`,
             );
-            if (!active || !fresh?.product) return;
-            setLiveProduct({ base: initialProduct, value: fresh.product });
-            const nextExpiry = minPriceExpiry(fresh.product);
+            if (!active || !fresh?.plans) return;
+            const merged = mergeLivePrices(initialProduct, fresh);
+            setLiveProduct({ base: initialProduct, value: merged });
+            const nextExpiry = minPriceExpiry(merged);
             if (nextExpiry === earliestExpiry && nextExpiry - Date.now() <= 5000) {
               timer = setTimeout(scheduleRefresh, 3000);
             }

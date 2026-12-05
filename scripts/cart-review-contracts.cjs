@@ -173,7 +173,7 @@ for (const [rel, pattern] of [
   ],
   [
     "../apps/web/components/home-sections.tsx",
-    /fetchJson<[^()]+>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}`\s*,\s*0\s*\)/,
+    /fetchJson<[^()]+>\(\s*`\/products\/compare\?slugs=\$\{COMPARE_SLUGS\.join\(","\)\}`\s*,\s*0\s*,?\s*\)/,
   ],
 ]) {
   const src = fs.readFileSync(path.resolve(__dirname, rel), "utf8");
@@ -186,8 +186,13 @@ const productView = fs.readFileSync(
 );
 assert.match(
   productView,
-  /liveProduct\?\.base === initialProduct \? liveProduct\.value : initialProduct[\s\S]*api\.get<[^()]+>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}`\s*,?\s*\)/,
-  "ProductDetailView must refresh live prices on open pages and still accept fresh initialProduct props",
+  /liveProduct\?\.base === initialProduct \? liveProduct\.value : initialProduct[\s\S]*api\.get<[^()]+>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}\/prices`\s*,?\s*\)/,
+  "ProductDetailView must refresh live prices via lightweight /prices endpoint and still accept fresh initialProduct props",
+);
+assert.match(
+  productView,
+  /pollStock[\s\S]*api\.get<ProductPricesPatch>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}\/prices`\s*,?\s*\)/,
+  "ProductDetailView must poll lightweight /prices instead of router.refresh() for Gemini stock alerts",
 );
 assert.match(
   productView,
@@ -195,6 +200,24 @@ assert.match(
   "ProductDetailView must retry unchanged or failed price refreshes after 3000ms",
 );
 assert.match(productView, /visibilitychange/);
+
+const { compareProductsQuery } = require("../apps/api/src/modules/catalog/catalog.schemas.ts");
+assert.deepEqual(compareProductsQuery.parse({ slugs: "chatgpt,gemini,chatgpt,claude" }), {
+  slugs: ["chatgpt", "gemini", "claude"],
+});
+assert.equal(compareProductsQuery.safeParse({ slugs: "a,b,c,d,e,f,g,h,i" }).success, false);
+assert.equal(compareProductsQuery.safeParse({ slugs: "bad slug!" }).success, false);
+assert.equal(compareProductsQuery.safeParse({ slugs: "" }).success, false);
+
+const catalogRoutesSrc = fs.readFileSync(
+  path.resolve(__dirname, "../apps/api/src/modules/catalog/catalog.routes.ts"),
+  "utf8",
+);
+const compareRoutePos = catalogRoutesSrc.indexOf('"/products/compare"');
+const pricesRoutePos = catalogRoutesSrc.indexOf('"/products/:slug/prices"');
+const slugRoutePos = catalogRoutesSrc.indexOf('"/products/:slug"');
+assert(compareRoutePos !== -1 && compareRoutePos < slugRoutePos);
+assert(pricesRoutePos !== -1 && pricesRoutePos < slugRoutePos);
 
 console.log(
   "PASS: invoice expiry timing, actionable recovery mapping and cart review links/actions",

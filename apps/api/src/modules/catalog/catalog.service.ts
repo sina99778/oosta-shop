@@ -296,26 +296,71 @@ async function ratingByProduct(productIds: string[]): Promise<Map<string, Rating
   );
 }
 
-export async function listCategories() {
-  const categories = await prisma.category.findMany({
-    where: { slug: { not: "internal-supplier-qa" } },
-    orderBy: { name: "asc" },
-  });
-  const counts = await prisma.product.groupBy({
-    by: ["categoryId"],
-    where: { isActive: true },
-    _count: { _all: true },
-  });
-  const countMap = new Map(counts.map((c) => [c.categoryId, c._count._all]));
-  return categories.map((category) => ({
-    id: category.id,
-    name: category.name,
-    slug: category.slug,
-    productCount: countMap.get(category.id) ?? 0,
-  }));
+const categoriesCache = new Map<string, { expiresAt: number; value: unknown }>();
+const categoriesInFlight = new Map<string, Promise<unknown>>();
+const bestsellingCache = new Map<string, { expiresAt: number; value: unknown }>();
+const bestsellingInFlight = new Map<string, Promise<unknown>>();
+const listProductsCache = new Map<string, { expiresAt: number; value: unknown }>();
+const listProductsInFlight = new Map<string, Promise<unknown>>();
+const productDetailCache = new Map<string, { expiresAt: number; value: unknown }>();
+const productDetailInFlight = new Map<string, Promise<unknown>>();
+const compareCache = new Map<string, { expiresAt: number; value: unknown }>();
+const compareInFlight = new Map<string, Promise<unknown>>();
+
+function cachedRead<T>(
+  store: Map<string, { expiresAt: number; value: unknown }>,
+  inFlight: Map<string, Promise<unknown>>,
+  key: string,
+  ttlMs: number,
+  loader: () => Promise<T>,
+): Promise<T> {
+  if (process.env.NODE_ENV !== "production") return loader();
+  const hit = store.get(key);
+  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.value as T);
+  const existing = inFlight.get(key);
+  if (existing) return existing as Promise<T>;
+  const promise = loader()
+    .then((value) => {
+      if (store.size >= 100) store.clear();
+      store.set(key, { expiresAt: Date.now() + ttlMs, value });
+      return value;
+    })
+    .finally(() => {
+      inFlight.delete(key);
+    });
+  inFlight.set(key, promise);
+  return promise;
 }
 
-export async function listProducts(query: ListProductsQuery) {
+export function listCategories() {
+  return cachedRead(categoriesCache, categoriesInFlight, "categories", 60_000, async () => {
+    const categories = await prisma.category.findMany({
+      where: { slug: { not: "internal-supplier-qa" } },
+      orderBy: { name: "asc" },
+    });
+    const counts = await prisma.product.groupBy({
+      by: ["categoryId"],
+      where: { isActive: true },
+      _count: { _all: true },
+    });
+    const countMap = new Map(counts.map((c) => [c.categoryId, c._count._all]));
+    return categories.map((category) => ({
+      id: category.id,
+      name: category.name,
+      slug: category.slug,
+      productCount: countMap.get(category.id) ?? 0,
+    }));
+  });
+}
+
+export function listProducts(query: ListProductsQuery) {
+  const key = JSON.stringify(query);
+  return cachedRead(listProductsCache, listProductsInFlight, key, 15_000, () =>
+    computeListProducts(query),
+  );
+}
+
+async function computeListProducts(query: ListProductsQuery) {
   const where: Prisma.ProductWhereInput = { isActive: true };
   if (query.category) where.category = { slug: query.category };
   if (query.featured) where.isFeatured = true;
@@ -570,7 +615,13 @@ async function purchasableRankSets(
   return promise;
 }
 
-export async function getBestselling(limit: number) {
+export function getBestselling(limit: number) {
+  return cachedRead(bestsellingCache, bestsellingInFlight, String(limit), 60_000, () =>
+    computeBestselling(limit),
+  );
+}
+
+async function computeBestselling(limit: number) {
   const products = await prisma.product.findMany({
     where: { isActive: true },
     include: { category: true, plans: { where: { isActive: true } } },
@@ -640,26 +691,11 @@ export async function getPublicCartPlans(planIds: string[]) {
   });
 }
 
-export async function getProductBySlug(slug: string) {
-  const product = await prisma.product.findFirst({
-    where: { slug, isActive: true },
-    include: {
-      category: true,
-      plans: { where: { isActive: true }, orderBy: [{ price: "asc" }, { id: "asc" }] },
-      images: { orderBy: { sortOrder: "asc" }, select: { id: true } },
-    },
-    omit: omitImageData,
-  });
-  if (!product) {
-    throw new AppError(404, "NOT_FOUND", "Product not found");
-  }
-
-  const [counts, external] = await Promise.all([
-    availableCountByProduct([product.id]),
-    sourceStates(product.plans, true),
-  ]);
-  const planAvail = counts.get(product.id);
-
+function serializePlans(
+  product: { slug: string; plans: PlanRow[] },
+  planAvail: Map<string, number> | undefined,
+  external: Awaited<ReturnType<typeof sourceStates>>,
+) {
   const plans = product.plans.map((plan) => {
     const source = external.get(plan.id);
     const localStock = plan.source === "SUPPLIER" ? 0 : (planAvail?.get(plan.id) ?? 0);
@@ -716,6 +752,138 @@ export async function getProductBySlug(slug: string) {
     if (preferred)
       plans.sort((a, b) => Number(b.id === preferred.id) - Number(a.id === preferred.id));
   }
+  return plans;
+}
+
+export function getCompareProducts(slugs: string[]) {
+  return cachedRead(compareCache, compareInFlight, slugs.join(","), 15_000, () =>
+    computeCompareProducts(slugs),
+  );
+}
+
+async function computeCompareProducts(slugs: string[]) {
+  const rows = await prisma.product.findMany({
+    where: { slug: { in: slugs }, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      plans: { where: { isActive: true }, orderBy: [{ price: "asc" }, { id: "asc" }] },
+    },
+  });
+  const ids = rows.map((p) => p.id);
+  const [counts, external] = await Promise.all([
+    availableCountByProduct(ids),
+    sourceStates(
+      rows.flatMap((p) => p.plans),
+      true,
+    ),
+  ]);
+  const bySlug = new Map(rows.map((p) => [p.slug, p]));
+  return slugs.flatMap((slug) => {
+    const product = bySlug.get(slug);
+    if (!product) return [];
+    return [
+      {
+        id: product.id,
+        name: product.name,
+        slug: product.slug,
+        plans: serializePlans(product, counts.get(product.id), external),
+      },
+    ];
+  });
+}
+
+export async function getProductPrices(slug: string) {
+  const product = await prisma.product.findFirst({
+    where: { slug, isActive: true },
+    include: {
+      category: true,
+      plans: { where: { isActive: true }, orderBy: [{ price: "asc" }, { id: "asc" }] },
+    },
+    omit: omitImageData,
+  });
+  if (!product) {
+    throw new AppError(404, "NOT_FOUND", "Product not found");
+  }
+  const [counts, external] = await Promise.all([
+    availableCountByProduct([product.id]),
+    sourceStates(product.plans, true),
+  ]);
+  const planAvail = counts.get(product.id);
+  const plans = serializePlans(product, planAvail, external);
+  const summary = toSummary(product, planAvail, undefined, external);
+  return {
+    slug: summary.slug,
+    availability: summary.availability,
+    availableStock: summary.availableStock,
+    inStock: summary.inStock,
+    onlineCheckoutAvailable: summary.onlineCheckoutAvailable,
+    priceFrom: summary.priceFrom,
+    indicativePriceFrom: summary.indicativePriceFrom,
+    supplierStockUnconfirmed: summary.supplierStockUnconfirmed,
+    plans: plans.map(
+      ({
+        id,
+        price,
+        salePrice,
+        effectivePrice,
+        onSale,
+        discountPercent,
+        currency,
+        availableStock,
+        availability,
+        inStock,
+        indicativePrice,
+        supplierStockUnconfirmed,
+        supplierCheckoutEligible,
+        supplierEmailRequired,
+      }) => ({
+        id,
+        price,
+        salePrice,
+        effectivePrice,
+        onSale,
+        discountPercent,
+        currency,
+        availableStock,
+        availability,
+        inStock,
+        indicativePrice,
+        supplierStockUnconfirmed,
+        supplierCheckoutEligible,
+        supplierEmailRequired,
+      }),
+    ),
+  };
+}
+
+export function getProductBySlug(slug: string) {
+  return cachedRead(productDetailCache, productDetailInFlight, slug, 15_000, () =>
+    computeProductBySlug(slug),
+  );
+}
+
+async function computeProductBySlug(slug: string) {
+  const product = await prisma.product.findFirst({
+    where: { slug, isActive: true },
+    include: {
+      category: true,
+      plans: { where: { isActive: true }, orderBy: [{ price: "asc" }, { id: "asc" }] },
+      images: { orderBy: { sortOrder: "asc" }, select: { id: true } },
+    },
+    omit: omitImageData,
+  });
+  if (!product) {
+    throw new AppError(404, "NOT_FOUND", "Product not found");
+  }
+
+  const [counts, external] = await Promise.all([
+    availableCountByProduct([product.id]),
+    sourceStates(product.plans, true),
+  ]);
+  const planAvail = counts.get(product.id);
+  const plans = serializePlans(product, planAvail, external);
 
   // Approved reviews + rating, and related products from the same category.
   const buyableIrr = plans
@@ -862,6 +1030,15 @@ async function getRelated(
 }
 
 // Public: raw bytes of a product's primary image (the only query that selects imageData).
+export function invalidateCatalogCache() {
+  categoriesCache.clear();
+  bestsellingCache.clear();
+  listProductsCache.clear();
+  productDetailCache.clear();
+  compareCache.clear();
+  purchasableCache.clear();
+}
+
 export async function getProductImage(id: string) {
   const product = await prisma.product.findUnique({
     where: { id },

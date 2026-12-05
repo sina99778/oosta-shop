@@ -36,13 +36,18 @@ export async function HomeSections({
   heroSubtitle: string;
   supportHref: string;
 }) {
-  const [categoryData, productData, blogData, ...compared] = await Promise.all([
+  const [categoryData, productData, blogData, compareData] = await Promise.all([
     fetchJson<{ categories: Category[] }>("/categories", 30),
     fetchJson<Paginated<ProductSummary>>("/products?pageSize=8&sort=recommended", 0),
     fetchJson<{ posts: BlogPostSummary[] }>("/blog", 30),
-    ...COMPARE_SLUGS.map((slug) =>
-      fetchJson<{ product: ProductDetail }>(`/products/${encodeURIComponent(slug)}`, 0),
-    ),
+    fetchJson<{
+      products: Array<{
+        id: string;
+        name: string;
+        slug: string;
+        plans: ProductDetail["plans"];
+      }>;
+    }>(`/products/compare?slugs=${COMPARE_SLUGS.join(",")}`, 0),
   ]);
   // eslint-disable-next-line react-hooks/purity -- This server component validates cached prices at request time.
   const now = Date.now();
@@ -56,8 +61,7 @@ export async function HomeSections({
   const articles = blogData?.posts.slice(0, 3) ?? [];
   const learningHref = articles.length ? "#learning" : "#prompt-lab";
   const categories = categoryData?.categories ?? [];
-  const comparison: CompareProduct[] = compared.flatMap((entry) => {
-    const product = entry?.product;
+  const comparison: CompareProduct[] = (compareData?.products ?? []).flatMap((product) => {
     const inStockPlans = (product?.plans ?? []).filter(
       (plan) => plan.availability !== "OUT_OF_STOCK",
     );

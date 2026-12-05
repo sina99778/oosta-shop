@@ -40,6 +40,16 @@ export const productParamsSchema = z.object({
   slug: z.string().trim().min(1),
 });
 
+export const compareProductsQuery = z.object({
+  slugs: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .transform((value) => [...new Set(value.split(",").map((s) => s.trim()).filter(Boolean))])
+    .pipe(z.array(z.string().regex(/^[a-z0-9-]{1,100}$/)).min(1).max(8)),
+});
+
 export const reviewParamsSchema = z.object({
   id: z.string().min(1),
 });
@@ -51,4 +61,5 @@ export const submitReviewSchema = z.object({
 
 export type ListProductsQuery = z.infer<typeof listProductsQuery>;
 export type BestsellingQuery = z.infer<typeof bestsellingQuery>;
+export type CompareProductsQuery = z.infer<typeof compareProductsQuery>;
 export type SubmitReviewInput = z.infer<typeof submitReviewSchema>;

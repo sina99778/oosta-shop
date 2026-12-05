@@ -3,7 +3,12 @@
 
 import type { Request, Response } from "express";
 import * as catalog from "./catalog.service";
-import type { BestsellingQuery, ListProductsQuery, SubmitReviewInput } from "./catalog.schemas";
+import type {
+  BestsellingQuery,
+  CompareProductsQuery,
+  ListProductsQuery,
+  SubmitReviewInput,
+} from "./catalog.schemas";
 
 export async function listCategories(_req: Request, res: Response): Promise<void> {
   res.json({ categories: await catalog.listCategories() });
@@ -19,6 +24,17 @@ export async function bestselling(_req: Request, res: Response): Promise<void> {
   const { limit } = res.locals.query as BestsellingQuery;
   res.setHeader("Cache-Control", "no-store");
   res.json({ products: await catalog.getBestselling(limit) });
+}
+
+export async function compareProducts(_req: Request, res: Response): Promise<void> {
+  const { slugs } = res.locals.query as CompareProductsQuery;
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ products: await catalog.getCompareProducts(slugs) });
+}
+
+export async function productPrices(req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await catalog.getProductPrices(String(req.params.slug)));
 }
 
 export async function productBySlug(req: Request, res: Response): Promise<void> {

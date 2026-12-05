@@ -6,6 +6,7 @@ import { validate } from "../../middleware/validate";
 import { authenticate, requireRole } from "../../middleware/auth";
 import {
   bestsellingQuery,
+  compareProductsQuery,
   listProductsQuery,
   productParamsSchema,
   reviewParamsSchema,
@@ -13,11 +14,13 @@ import {
 } from "./catalog.schemas";
 import {
   bestselling,
+  compareProducts,
   galleryImage,
   listCategories,
   listProducts,
   productBySlug,
   productImage,
+  productPrices,
   submitReview,
 } from "./catalog.controller";
 
@@ -25,9 +28,11 @@ export const catalogRouter = Router();
 
 catalogRouter.get("/categories", listCategories);
 catalogRouter.get("/products", validate({ query: listProductsQuery }), listProducts);
+catalogRouter.get("/products/compare", validate({ query: compareProductsQuery }), compareProducts);
 catalogRouter.get("/products/bestselling", validate({ query: bestsellingQuery }), bestselling);
 // Two-segment paths — declared before /products/:slug.
 catalogRouter.get("/products/:id/image", productImage);
+catalogRouter.get("/products/:slug/prices", validate({ params: productParamsSchema }), productPrices);
 catalogRouter.get("/product-images/:id", galleryImage);
 // Authenticated buyers can leave a star rating + review (held for admin approval).
 catalogRouter.post(

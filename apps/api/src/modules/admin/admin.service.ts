@@ -23,6 +23,7 @@ import {
   ticketWriteError,
 } from "../tickets/tickets.service";
 import { lockOrder } from "../../lib/orderLock";
+import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { readBluInvoice } from "../orders/blu-invoice";
 import { matchesBluReceipt } from "../orders/blu-events";
 import { generateSeo, isAiEnabled } from "../../lib/gemini";
@@ -82,12 +83,16 @@ export async function listCategories() {
     createdAt: c.createdAt,
   }));
 }
-export function createCategory(input: CreateCategoryInput) {
-  return prisma.category.create({ data: input });
+export async function createCategory(input: CreateCategoryInput) {
+  const created = await prisma.category.create({ data: input });
+  invalidateCatalogCache();
+  return created;
 }
 export async function updateCategory(id: string, input: UpdateCategoryInput) {
   await ensureCategory(id);
-  return prisma.category.update({ where: { id }, data: input });
+  const updated = await prisma.category.update({ where: { id }, data: input });
+  invalidateCatalogCache();
+  return updated;
 }
 export async function deleteCategory(id: string) {
   await ensureCategory(id);
@@ -96,6 +101,7 @@ export async function deleteCategory(id: string) {
     throw new AppError(409, "CONFLICT", "Category has products; move or delete them first");
   }
   await prisma.category.delete({ where: { id } });
+  invalidateCatalogCache();
   return { id };
 }
 
@@ -163,7 +169,7 @@ export async function listProducts() {
 }
 export async function createProduct(input: CreateProductInput) {
   await ensureCategoryRef(input.categoryId);
-  return prisma.product.create({
+  const created = await prisma.product.create({
     data: {
       name: input.name,
       slug: input.slug,
@@ -180,6 +186,8 @@ export async function createProduct(input: CreateProductInput) {
       isActive: input.isActive ?? true,
     },
   });
+  invalidateCatalogCache();
+  return created;
 }
 export async function getProduct(id: string) {
   const product = await prisma.product.findUnique({
@@ -260,7 +268,9 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
   if (input.type !== undefined) data.type = input.type;
   if (input.isActive !== undefined) data.isActive = input.isActive;
   if (input.categoryId !== undefined) data.category = { connect: { id: input.categoryId } };
-  return prisma.product.update({ where: { id }, data });
+  const updated = await prisma.product.update({ where: { id }, data });
+  invalidateCatalogCache();
+  return updated;
 }
 // Reorders the public listing: listed ids get sortOrder N..1 (first = top) and
 // every other product resets to 0 (falls behind, newest first) — one transaction,
@@ -279,6 +289,7 @@ export async function reorderProducts(ids: string[]) {
       prisma.product.update({ where: { id }, data: { sortOrder: ids.length - i } }),
     ),
   ]);
+  invalidateCatalogCache();
   return { ok: true, ordered: ids.length };
 }
 
@@ -289,6 +300,7 @@ export async function deleteProduct(id: string) {
     throw new AppError(409, "CONFLICT", "Product has orders; deactivate it instead of deleting");
   }
   await prisma.product.delete({ where: { id } }); // cascades plans + inventory
+  invalidateCatalogCache();
   return { id };
 }
 
@@ -305,6 +317,7 @@ export async function setProductImage(
     where: { id },
     data: { imageData: new Uint8Array(file.buffer), imageMimeType: file.mimetype },
   });
+  invalidateCatalogCache();
   return { ok: true, hasImage: true };
 }
 
@@ -314,6 +327,7 @@ export async function removeProductImage(id: string) {
     where: { id },
     data: { imageData: null, imageMimeType: null },
   });
+  invalidateCatalogCache();
   return { ok: true, hasImage: false };
 }
 
@@ -332,7 +346,7 @@ export async function createPlan(productId: string, input: CreatePlanInput) {
     variant && source === "SUPPLIER"
       ? await verifyMappings(input.supplierMappings ?? [], variant, input.durationDays ?? null)
       : [];
-  return prisma.productPlan.create({
+  const created = await prisma.productPlan.create({
     data: {
       productId,
       label: input.label,
@@ -348,6 +362,8 @@ export async function createPlan(productId: string, input: CreatePlanInput) {
       supplierMappings: mappings,
     },
   });
+  invalidateCatalogCache();
+  return created;
 }
 export async function updatePlan(id: string, input: UpdatePlanInput) {
   return prisma.$transaction(async (tx) => {
@@ -404,7 +420,9 @@ export async function updatePlan(id: string, input: UpdatePlanInput) {
           : [];
     // A semantic edit invalidates prior mappings rather than silently reapproving them.
     else if (semanticChange) data.supplierMappings = [];
-    return tx.productPlan.update({ where: { id }, data });
+    const updated = await tx.productPlan.update({ where: { id }, data });
+    invalidateCatalogCache();
+    return updated;
   });
 }
 export async function deletePlan(id: string) {
@@ -425,6 +443,7 @@ export async function deletePlan(id: string) {
       );
     }
     await tx.productPlan.delete({ where: { id } });
+    invalidateCatalogCache();
     return { id };
   });
 }
@@ -475,6 +494,7 @@ export async function bulkImportInventory(input: BulkInventoryInput) {
     });
 
     const result = await tx.inventoryItem.createMany({ data });
+    invalidateCatalogCache();
     return { created: result.count };
   });
 }
@@ -946,11 +966,13 @@ export async function addGalleryImage(
       sortOrder: (max._max.sortOrder ?? -1) + 1,
     },
   });
+  invalidateCatalogCache();
   return { ok: true, id: image.id };
 }
 
 export async function removeGalleryImage(imageId: string) {
   await prisma.productImage.delete({ where: { id: imageId } });
+  invalidateCatalogCache();
   return { ok: true };
 }
 
@@ -996,11 +1018,13 @@ export async function listReviews(query: ReviewsQuery) {
 
 export async function setReviewStatus(id: string, status: "APPROVED" | "REJECTED") {
   await prisma.review.update({ where: { id }, data: { status } });
+  invalidateCatalogCache();
   return { ok: true, status };
 }
 
 export async function deleteReview(id: string) {
   await prisma.review.delete({ where: { id } });
+  invalidateCatalogCache();
   return { ok: true };
 }
 
