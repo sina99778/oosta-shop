@@ -103,7 +103,9 @@ const interactionReact = {
   useSyncExternalStore: (subscribe, getSnapshot, getServerSnapshot) =>
     hydrated
       ? getSnapshot()
-      : React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot),
+      : interactive
+        ? (getServerSnapshot ?? getSnapshot)()
+        : React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot),
 };
 const navigations = [];
 let cartChanges = 0;
@@ -702,9 +704,14 @@ assert(renderProduct().includes(cartButton));
 viewedProduct = {
   ...p,
   plans: [{ ...p.plans[0], variant: null, inStock: false, availability: "OUT_OF_STOCK" }],
+  related: [
+    { ...p, id: "alt-id", slug: "fixture-api", name: "Fixture API", onlineCheckoutAvailable: true },
+  ],
 };
 const gone = renderProduct();
 assert(gone.includes("موجود شد خبرم کن"));
+assert(gone.includes('href="/fa/products/fixture-api"'));
+assert(gone.includes("در حال حاضر قابل خرید آنلاین:"));
 assert(!gone.includes("بررسی دوبارهٔ موجودی و قیمت"));
 assert(!gone.includes("۷۷۷٬۷۷۷"));
 assert(!gone.includes(cartButton));

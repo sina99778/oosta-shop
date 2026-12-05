@@ -423,6 +423,18 @@ assert(
   render().includes("پرداخت دوباره"),
   "Confirmed payment awaiting delivery must warn against paying again",
 );
+fixture = {
+  ...fixture,
+  paymentStatus: "PAID",
+  items: [
+    {
+      ...fixture.items[0],
+      product: { name: "Synthetic product", slug: "synthetic-product" },
+      credentials: [{ id: "cred-1", deliveryInstructions: "Ready in dashboard" }],
+    },
+  ],
+};
+assert(render().includes('href="/fa/products/synthetic-product#reviews"'));
 console.log(
   "PASS: actual order UI hides payment actions for closed/paid orders and explains pending fulfillment",
 );

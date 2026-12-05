@@ -194,7 +194,7 @@ export function OrderDetail({
                       {item.quantity}
                       {item.plan.variant && (
                         <span className="mt-2 block text-xs leading-6">
-                          {variantDescription(item.plan.variant, locale === "fa")}
+                          {variantDescription(item.plan.variant, locale === "fa", item.plan.label)}
                         </span>
                       )}
                       {item.customerEmail && (
@@ -272,6 +272,19 @@ export function OrderDetail({
                       ))}
                     </div>
                   )}
+                  {item.product.slug &&
+                    order.paymentStatus === "PAID" &&
+                    item.deliveryStatus !== "REFUNDED" &&
+                    item.credentials.length > 0 && (
+                      <Link
+                        href={`/${locale}/products/${encodeURIComponent(item.product.slug)}#reviews`}
+                        className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
+                      >
+                        {fa
+                          ? `از تحویل راضی بودی؟ ثبت نظر و امتیاز برای ${item.product.name} ←`
+                          : `Happy with delivery? Rate ${item.product.name} →`}
+                      </Link>
+                    )}
                 </div>
               </Card>
             ))}

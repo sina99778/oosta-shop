@@ -214,9 +214,11 @@ export async function ProductsBrowser({
                   aria-current={category === c.slug ? "page" : undefined}
                 >
                   <span>{categoryLabels[c.slug] ?? c.name}</span>
-                  <span className={styles.categoryCount}>
-                    {c.productCount.toLocaleString(locale)}
-                  </span>
+                  {!term && (
+                    <span className={styles.categoryCount}>
+                      {c.productCount.toLocaleString(locale)}
+                    </span>
+                  )}
                 </Link>
               ))}
           </nav>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
@@ -55,6 +55,12 @@ function minPriceExpiry(product: ProductDetail) {
   );
 }
 
+const subscribeHash = (onChange: () => void) => {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+};
+
 export function ProductDetailView({
   locale,
   product: initialProduct,
@@ -82,7 +88,13 @@ export function ProductDetailView({
 
   const [selectedPlan, setSelectedPlan] = useState<string | null | undefined>(undefined);
   const [activeImage, setActiveImage] = useState(0);
-  const [tab, setTab] = useState<"description" | "specs" | "reviews">("description");
+  const [selectedTab, setTab] = useState<"description" | "specs" | "reviews" | null>(null);
+  const hashReviews = useSyncExternalStore(
+    subscribeHash,
+    () => typeof window !== "undefined" && window.location.hash === "#reviews",
+    () => false,
+  );
+  const tab = selectedTab ?? (hashReviews ? "reviews" : "description");
   const [buying, setBuying] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
   const [buyError, setBuyError] = useState<string | null>(null);
@@ -162,6 +174,13 @@ export function ProductDetailView({
   const unavailable = plan
     ? availabilityOf(plan) === "OUT_OF_STOCK"
     : product.availability === "OUT_OF_STOCK" || product.plans.length === 0;
+  const inStockAlternative = unavailable
+    ? (product.related.find(
+        (item) => item.onlineCheckoutAvailable && item.slug.startsWith(`${slug}-`),
+      ) ??
+      product.related.find((item) => item.onlineCheckoutAvailable) ??
+      null)
+    : null;
   const numbers = new Intl.NumberFormat(localeFa ? "fa-IR" : "en-US", { maximumFractionDigits: 1 });
   const staleSelection = requestedPlanId !== undefined && !requestedPlan && !plan;
   const returnPath = `/${locale}/products/${encodeURIComponent(slug)}${plan ? `?plan=${encodeURIComponent(plan.id)}` : ""}`;
@@ -558,6 +577,18 @@ export function ProductDetailView({
                   purchaseSummary={purchaseSummary}
                 />
               )}
+            {inStockAlternative && (
+              <div className="mt-3 rounded-xl border border-border bg-surface/60 p-3 text-sm">
+                <Link
+                  href={`/${locale}/products/${encodeURIComponent(inStockAlternative.slug)}`}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {localeFa
+                    ? `در حال حاضر قابل خرید آنلاین: ${inStockAlternative.name} ←`
+                    : `Available for online purchase now: ${inStockAlternative.name} →`}
+                </Link>
+              </div>
+            )}
             {plan?.quoteRequired &&
               !plan.supplierInquiryOnly &&
               availabilityOf(plan) === "ON_REQUEST" && (
@@ -784,7 +815,7 @@ export function ProductDetailView({
       </div>
 
       {/* Tabs */}
-      <div className={styles.detailTabs}>
+      <div id="reviews" className={styles.detailTabs}>
         <div role="tablist" aria-label={product.name} className={layout.tablist}>
           {(
             [

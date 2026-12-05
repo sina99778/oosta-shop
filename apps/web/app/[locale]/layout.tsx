@@ -37,7 +37,10 @@ export async function generateMetadata({
   const base = siteUrl();
   return {
     metadataBase: new URL(base),
-    title: { default: dict.meta.title, template: `%s${TITLE_SUFFIX}` },
+    title: {
+      default: dict.meta.title,
+      template: locale === "fa" ? "%s — اوستا ای‌آی" : `%s${TITLE_SUFFIX}`,
+    },
     description: dict.meta.description,
     alternates: {
       canonical: `/${locale}`,
