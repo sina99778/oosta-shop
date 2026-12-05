@@ -88,8 +88,19 @@ commit کد و تست‌ها: `f91e816` (`codex/oosta-redesign-security-checkpoi
 - `npm run lint`، `npm audit --omit=dev` (`0 vulnerabilities`) و `npm run verify` (شامل typecheck، contracts، `security-regression.cjs`، و `test:isolated` روی پایگاه‌دادهٔ یک‌بارمصرف) پس از آخرین تغییر کد با کد `0` پاس شدند؛ بیلد تولیدی `oosta-api` و `oosta-web` (`next build`) داخل Docker روی سرور انجام شد.
 - بررسی زنده پس از استقرار: `https://oostaai.store/api/health` بدون `uptime`، `https://oostaai.store/api/health/ready` فقط `{"status":"ok"}`، و داخل کانتینر `127.0.0.1:4000/health/ready` خروجی کامل با `changedMappings: 51` برگرداند.
 
+### رفع پسرفت N3 و ابطال پس از commit در N5 (کامیت `5494bed` و استقرار `20261205-fx-cache-fix`)
+- **اصلاح پسرفت نرخ ارز (N3):**
+  - در `apps/api/src/modules/suppliers/navasan.ts` بازهٔ عادی `FX_INTERVAL_MS` به ۸ ساعت برگشت تا پیش از انقضای ۱۰ساعته حاشیهٔ امن ۲ساعته حفظ شود.
+  - در `mayAttempt()` شرط `FX_MAX_RETRIES_PER_INCIDENT = 4` فقط تا زمانی اعمال می‌شود که نرخ قابل‌استفاده‌ای در snapshot باقی مانده باشد (`hasUsableFx`)؛ با انقضای نرخ قابل‌استفاده (`!hasUsableFx`)، تلاش مجدد ساعتی تا بازیابی (در سقف بودجهٔ ۱۰۰) ادامه می‌یابد تا قطعی ۱٫۵ تا ۶ ساعته به بی‌قیمتی ۹ساعته منجر نشود.
+  - در `scripts/fx-contracts.cjs` شبیه‌سازی دقیقه‌ای قطعی برای بازه‌های ۳۰، ۹۰، ۱۸۰ و ۳۶۰ دقیقه اضافه شد (۰ دقیقه بی‌قیمتی در ۳۰ دقیقه، حداکثر ≤۲۵ دقیقه در ۹۰ دقیقه، و بازیابی ظرف ≤۶۰ دقیقه پس از پایان قطعی‌های ۳ و ۶ ساعته).
+- **انتقال `invalidateCatalogCache()` به پس از commit تراکنش (N5):**
+  - فراخوانی `invalidateCatalogCache()` از داخل تراکنش‌ها در `blu-stock.ts` (`claimAvailableStock`, `releaseExpiredBluStock`) و `cart-state.ts` (`releaseCartLine`, `expireCartOrders`) برداشته شد و پس از پایان موفقیت‌آمیز `$transaction` در `orders.service.ts`، `cart-checkout.ts`، `checkout.ts`، `cart.routes.ts`، `cart-state.ts`، `blu-stock.ts` و `admin.service.ts` (`approveReceipt`) قرار گرفت.
+- **راستی‌آزمایی و وضعیت زنده:**
+  - `npm run build --workspace=@oosta/api`، `npm run lint`، `npm audit --omit=dev` (۰ آسیب‌پذیری) و `npm run verify` پس از آخرین تغییر کد با کد `0` پاس شدند؛ کانتینر `oosta-api` روی سرور بیلد و بازراه‌اندازی شد.
+  - پس از استقرار: `https://oostaai.store/fa` وضعیت `200`، `https://oostaai.store/api/health/ready` مقدار `{"status":"ok"}` (`200`)، و بررسی داخلی کانتینر وضعیت `ok` با `suppliers.staleCount: 0` و **`changedMappings: 52`** را گزارش کرد (فهرست تغییرکرده‌ها شامل محصولاتی مانند `zoom` با ۷ مورد، `chatgpt` با ۶ مورد از جمله `ChatGPT Go – 3 Months (3D Warranty)` و `ChatGPT Plus یک‌ماهه · ضمانت کامل ۳۰ روزه`، `codex-api` با ۴ مورد و `elevenlabs` با ۳ مورد است).
+
 ### محدودیت‌های باقی‌مانده
 - مورد **N8** (هدر تکراری بی‌خطر `Cache-Control` بین Nginx و API)، گرد کردن به ۱۰۰۰ تومان در **N6** و ثبت آماری `CART_CHANGED` در قیف عمداً در این مرحله انجام نشدند.
-- روی محیط زنده `changedMappings` برابر `51` است و باید از پنل ادمین تأمین‌کننده (`Admin -> Suppliers`) یا بازنگری mappingهای تغییرداده‌شده پیگیری شود.
+- روی محیط زنده ۵۲ نگاشت تغییرکرده (`changedMappings: 52`) در پنل ادمین تأمین‌کننده (`Admin -> Suppliers`) نیاز به بازبینی و تأیید دستی دارند و تغییر ساختار fingerprint به دو بخش حیاتی/متنی هنوز انجام نشده است.
 - فاز ۴ (`worker` جدا، ایندکس‌ها، انتقال فایل تصویر به دیسک/S3)، فاز ۵ (اطلاع‌رسانی «خبرم کن» و رمزنگاری اعتبارنامه‌ها) و همگام‌سازی کامل `/etc/nginx/` هنوز باقی مانده‌اند.
 - تست پرداخت واقعی کاربر، ارسال واقعی هشدار تلگرام هنگام sync و polling ۳۰ثانیه‌ای مرورگر زنده اجرا نشدند.
