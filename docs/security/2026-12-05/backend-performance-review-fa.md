@@ -61,7 +61,35 @@ commit کد و تست‌ها: `f91e816` (`codex/oosta-redesign-security-checkpoi
     - `GET /products/chatgpt/prices`: وضعیت `200`، حجم `10,420B` در برابر `52,994B` برای `/products/chatgpt` (~۸۰٪ کاهش حجم)، `29ms` روی مبدا (`0.44s` روی HTTPS).
     - `GET /fa`: روی مبدا پس از درخواست اولِ پس از راه‌اندازی (`3.29s`) به `0.20s` / `0.17s` رسید (`0.45s` روی HTTPS)؛ `GET /fa/products/chatgpt` با وضعیت `200` در `0.38s` مبدا (`0.46s` HTTPS).
 
+### رفع یافته‌های بازبینی دوم (N1 تا N10 — کامیت `d76851a` و استقرار `20261205-audit-fixes`)
+- **N1 (کلید واقعی محدودکنندهٔ ورود + سقف IP):**
+  - در `apps/api/src/middleware/rateLimit.ts` تابع `normalizeLoginIdentifier` اضافه شد تا کلید `loginRateLimiter` از `body.identifier` (با پشتیبانی جایگزین از `email`/`phone`) ساخته شود، ایمیل را کوچک و ارقام فارسی/عربی را لاتین کند و پیش‌شماره‌های `+98`/`0098`/`98` موبایل را به `09...` یکسان سازد.
+  - یک محدودکنندهٔ درشت به‌ازای هر IP (`createLoginIpRateLimiter`، سقف ۱۰۰ شکست در ۱۵ دقیقه با `skipSuccessfulRequests: true`) روی `POST /auth/login` پیش از محدودکنندهٔ هر حساب اضافه شد تا از credential stuffing جلوگیری کند.
+  - تست رگرسیون در `scripts/security-regression.cjs` به بدنهٔ واقعی `identifier`، یکسان‌سازی شماره موبایل و آزمایش سقف ۱۰۰ خطای IP به‌روزرسانی شد.
+- **N2 (هشدار تغییر پیشنهاد تأمین‌کننده و شمارش در آمادهٔ‌به‌کار):**
+  - در `apps/api/src/modules/suppliers/suppliers.service.ts` هنگام همگام‌سازی کاتالوگ، تبدیل وضعیت mappingهای فعال به `changed` با نمایش نام محصول/پلن و diff فیلدها (با cooldown ۶۰ دقیقه‌ای) به ادمین در تلگرام اطلاع داده می‌شود.
+  - شمارندهٔ `countChangedMappings` اضافه شد که در پاسخ داخلی `/health/ready` گزارش می‌شود (روی سرور زنده در لحظهٔ استقرار مقدار `51` ثبت شد). تغییر ساختار fingerprint و نگاشت دستی پلن‌ها دست‌نخورده ماند.
+- **N3 (حاشیهٔ امن بودجهٔ نرخ ارز نوسان):**
+  - فاصلهٔ عادی دریافت در `navasan.ts` از ۸ ساعت به ۹ ساعت افزایش یافت (حدود ۸۳ تلاش در ۳۱ روز)، سقف تلاش مجدد در هر رخداد خطا به `FX_MAX_RETRIES_PER_INCIDENT = 4` محدود شد و در `fx.service.ts` هنگام افت بودجهٔ باقی‌مانده به کمتر از ۵ درخواست (با cooldown ۱۲ ساعته) هشدار تلگرامی ارسال می‌شود.
+- **N4 (بستن دسترسی مستقیم به مبدا خارج از ArvanCloud):**
+  - روی فایروال سرور (`ufw`)، قواعد عمومی `Nginx Full`، `80/tcp` و `443/tcp` حذف شدند و دسترسی ورودی پورت‌های `80,443/tcp` فقط برای ۱۴ رنج IP رسمی اعلام‌شده از `https://www.arvancloud.ir/en/ips.txt` باز ماند (دسترسی `OpenSSH` / `22/tcp` حفظ شد).
+  - بررسی از بیرون سرور (بدون پروکسی): `https://oostaai.store/fa` پاسخ `200` داد و اتصال مستقیم HTTP/HTTPS به `91.107.254.140` با timeout (کد `000`) مسدود شد.
+- **N5 (تست‌پذیری کش کاتالوگ و ابطال هنگام فروش موجودی داخلی):**
+  - `cachedRead` در `catalog.service.ts` متغیر `CATALOG_CACHE=on|off` را می‌پذیرد و در `scripts/security-regression.cjs` تست رفتاری برای hit کش، `invalidateCatalogCache()` و کش نشدن خطا اضافه شد.
+  - فراخوانی `invalidateCatalogCache()` به `claimAvailableStock` و `releaseExpiredBluStock` (`blu-stock.ts`) و آزادسازی سبد (`cart-state.ts`) اضافه شد.
+- **N6 (پذیرش کاهش یا برابری قیمت در لحظهٔ پرداخت):**
+  - در `apps/api/src/modules/suppliers/checkout.ts` چک‌های `/pay` و کارت‌به‌کارت تغییر کرد تا فقط **افزایش** قیمت یا هزینهٔ تأمین‌کننده بالاتر از فاکتور تأییدشده (`gt`) موجب خطای `CART_CHANGED` شود (کاهش یا برابری مجاز است). تست `apps/api/scripts/supplier-fulfillment-regressions.ts` برای بررسی هر دو حالت افزایش (`9` → `CART_CHANGED`) و کاهش (`7` → `201`) به‌روزرسانی شد. گرد کردن قیمت به ۱۰۰۰ تومان و شمارش `CART_CHANGED` در قیف فعلاً انجام نشدند.
+- **N7، N9 و N10:**
+  - `GET /health` فیلد `uptime` را حذف کرد و `GET /health/ready` برای درخواست‌های عمومی فقط `{ status }` برمی‌گرداند و جزئیات عملیاتی (از جمله `changedMappings`) فقط روی loopback یا هدر `X-Internal-Render` قابل‌مشاهده است.
+  - در `product-detail-view.tsx` هنگام به‌روزرسانی از `/prices`، پلن‌هایی که دیگر در پاسخ نباشند به‌صورت `OUT_OF_STOCK` علامت می‌خورند (N9).
+  - در `apps/web/lib/api-error-message.ts` ترجمهٔ فارسی و انگلیسی هر ۷ کد خطای مشتری‌محور (`SUPPLIER_PRICE_CHANGED`، `QUOTE_ALREADY_USED`، `PAYMENT_WINDOW_CLOSED`، `PAYMENT_INITIALIZING`، `CART_SESSION_CHANGED`، `INVOICE_LIMIT`، `MIXED_CURRENCY`) افزوده شد (N10).
+
+### راستی‌آزمایی این مرحله
+- `npm run lint`، `npm audit --omit=dev` (`0 vulnerabilities`) و `npm run verify` (شامل typecheck، contracts، `security-regression.cjs`، و `test:isolated` روی پایگاه‌دادهٔ یک‌بارمصرف) پس از آخرین تغییر کد با کد `0` پاس شدند؛ بیلد تولیدی `oosta-api` و `oosta-web` (`next build`) داخل Docker روی سرور انجام شد.
+- بررسی زنده پس از استقرار: `https://oostaai.store/api/health` بدون `uptime`، `https://oostaai.store/api/health/ready` فقط `{"status":"ok"}`، و داخل کانتینر `127.0.0.1:4000/health/ready` خروجی کامل با `changedMappings: 51` برگرداند.
+
 ### محدودیت‌های باقی‌مانده
-- فاز ۴ (`worker` جدا، ایندکس‌ها، انتقال فایل تصویر به دیسک/S3) و فاز ۵ (اطلاع‌رسانی تلگرامی/پیامکی «خبرم کن» و رمزنگاری اعتبارنامه‌ها) هنوز پیاده‌سازی نشده‌اند.
-- همگام‌سازی کامل فایل‌های `/etc/nginx/` سرور با `deploy/nginx` مخزن انجام نشده (در این مرحله فقط `server_tokens off;` اضافه شد).
-- تست پرداخت واقعی کاربر و بررسی کلاینتی polling ۳۰ثانیه‌ای جمینای با کاربر لاگین‌شده روی مرورگر زنده انجام نشده است.
+- مورد **N8** (هدر تکراری بی‌خطر `Cache-Control` بین Nginx و API)، گرد کردن به ۱۰۰۰ تومان در **N6** و ثبت آماری `CART_CHANGED` در قیف عمداً در این مرحله انجام نشدند.
+- روی محیط زنده `changedMappings` برابر `51` است و باید از پنل ادمین تأمین‌کننده (`Admin -> Suppliers`) یا بازنگری mappingهای تغییرداده‌شده پیگیری شود.
+- فاز ۴ (`worker` جدا، ایندکس‌ها، انتقال فایل تصویر به دیسک/S3)، فاز ۵ (اطلاع‌رسانی «خبرم کن» و رمزنگاری اعتبارنامه‌ها) و همگام‌سازی کامل `/etc/nginx/` هنوز باقی مانده‌اند.
+- تست پرداخت واقعی کاربر، ارسال واقعی هشدار تلگرام هنگام sync و polling ۳۰ثانیه‌ای مرورگر زنده اجرا نشدند.
