@@ -132,11 +132,34 @@ async function main() {
     assert.equal((await search(term)).pagination.total, 0, `Unexpected match for ${term}`);
   }
 
+  // Typo tolerance only applies when the exact search finds nothing.
+  for (const [term, expected] of [
+    ["chatgptt", chatgpt.id],
+    ["gemeni", gemini.id],
+    ["netflx", netflix.id],
+    ["midjurney", midjourney.id],
+  ] as const) {
+    const result = await search(term);
+    assert.equal(result.items[0]?.id, expected, `Typo ${term} must find its product`);
+    assert.equal(result.pagination.total, 1, `Typo ${term} must stay narrow`);
+  }
+  for (const term of ["Hidden Matc", "zzzz", "gpt4o", "abc"])
+    assert.equal((await search(term)).pagination.total, 0, `Unexpected fuzzy match for ${term}`);
+  assert.equal((await search("chatgptt", { category: randomUUID() })).pagination.total, 0);
+  assert.equal(
+    (await search("chatgptt", { featured: "true" })).items[0]?.id,
+    chatgpt.id,
+    "Fuzzy fallback keeps the featured filter",
+  );
+  assert.equal((await search("netflx", { featured: "true" })).pagination.total, 0);
+
   const tooLong = new URLSearchParams({ q: "a".repeat(101) });
   assert.equal((await inject(app, { method: "GET", url: `/products?${tooLong}` })).statusCode, 400);
   await prisma.product.deleteMany({ where: { categoryId: category.id } });
   await prisma.category.delete({ where: { id: category.id } });
-  console.log("PASS: normalized catalog search, aliases, active plans, filters and pagination");
+  console.log(
+    "PASS: normalized catalog search, aliases, typo fallback, active plans, filters and pagination",
+  );
 }
 
 main()

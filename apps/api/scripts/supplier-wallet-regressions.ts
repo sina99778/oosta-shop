@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { pricingSchema } from "../src/modules/suppliers/pricing";
 import { Prisma } from "@prisma/client";
 import { inject } from "light-my-request";
 import { prisma } from "../src/lib/prisma";
@@ -13,12 +16,15 @@ import {
   reconcileSupplierFulfillment,
 } from "../src/modules/suppliers/fulfillment";
 import { reserveWallet } from "../src/modules/suppliers/wallet-budget";
+import { manualSupplierJobs, refundManualSupplier } from "../src/modules/suppliers/manual-admin";
 import { env } from "../src/config/env";
 import { patchGatewayConfig } from "../src/lib/gatewayConfig";
 import { uploadReceipt } from "../src/modules/orders/orders.service";
 import { createApp } from "../src/app";
 import { signAccessToken } from "../src/lib/jwt";
 import { createSupplierCheckout } from "../src/modules/suppliers/checkout";
+import { selectSupplierPurchase } from "../src/modules/suppliers/fulfillment";
+import { generateApiKey } from "../src/lib/apiKey";
 import type { SupplierAdapter } from "../src/modules/suppliers/fulfillment";
 import { cartSignature } from "../src/modules/orders/cart-state";
 import { getWelcomeGift } from "../src/modules/orders/welcome-gift";
@@ -657,9 +663,409 @@ async function preservesLateVerifiedSupplierPayment() {
   assert.equal(paid.supplierFulfillments[0]?.state, "REVIEW");
   assert.equal((await budget()).remainingAmount.toString(), "2");
   assert.equal(posts, 0);
+  // Nothing was bought from the supplier, so the admin can record the refund.
+  const lateJob = paid.supplierFulfillments[0]!;
+  assert.equal(
+    (await manualSupplierJobs(orderId)).find((j) => j.id === lateJob.id)?.refundable,
+    true,
+  );
+  const admin = await prisma.user.create({
+    data: {
+      name: "Synthetic late-payment admin",
+      email: randomUUID() + "@example.invalid",
+      passwordHash: "unused",
+      role: "ADMIN",
+    },
+  });
+  await assert.rejects(refundManualSupplier(lateJob.id, user.id, "REF-LATE-BUYER"), {
+    code: "FORBIDDEN",
+  });
+  assert.equal((await refundManualSupplier(lateJob.id, admin.id, "REF-LATE-1")).state, "REFUNDED");
+  await assert.rejects(refundManualSupplier(lateJob.id, admin.id, "REF-LATE-2"));
+  assert.equal(posts, 0);
 }
+async function combinedFixture(
+  supplier: "canboso" | "ventebot",
+  link: "own" | "other-line" | "foreign" | "none",
+) {
+  const f = await fixture(supplier);
+  const supplierItem = await prisma.orderItem.findFirstOrThrow({ where: { orderId: f.order.id } });
+  const local = await prisma.product.create({
+    data: {
+      name: "Synthetic local stock",
+      slug: randomUUID(),
+      type: "ACCOUNT",
+      description: "Synthetic only",
+      category: { create: { name: "Synthetic local category", slug: randomUUID() } },
+      plans: { create: { label: "Local month", price: 35000, durationDays: 30 } },
+    },
+    include: { plans: true },
+  });
+  const localItem = await prisma.orderItem.create({
+    data: {
+      orderId: f.order.id,
+      productId: local.id,
+      planId: local.plans[0].id,
+      quantity: 1,
+      unitPrice: 35000,
+      lineTotal: 35000,
+    },
+  });
+  await prisma.order.update({ where: { id: f.order.id }, data: { totalAmount: 100000 } });
+  const foreign = link === "foreign" ? await fixture(supplier) : null;
+  const foreignItem = foreign
+    ? await prisma.orderItem.findFirstOrThrow({ where: { orderId: foreign.order.id } })
+    : null;
+  const orderItemId =
+    link === "own"
+      ? supplierItem.id
+      : link === "other-line"
+        ? localItem.id
+        : link === "foreign"
+          ? foreignItem!.id
+          : null;
+  // Mirrors the combined checkout, which links every supplier job to its own order line.
+  const job = await prisma.supplierFulfillment.update({
+    where: { id: f.job.id },
+    data: { orderItemId },
+  });
+  if (foreign)
+    await prisma.supplierFulfillment.update({
+      where: { id: foreign.job.id },
+      data: { state: "NO_CHARGE" },
+    });
+  vendorOrderId++;
+  mode = "complete";
+  posts = 0;
+  return { ...f, job, supplierItem, localItem };
+}
+
+async function verifyCombinedOrderDelivery() {
+  for (const supplier of ["canboso", "ventebot"] as const) {
+    const ok = await combinedFixture(supplier, "own");
+    const outcome = await processSupplierFulfillment(ok.job.id, ok.registry);
+    assert.equal(outcome.state, "DELIVERED", supplier + " combined-order line must be purchased");
+    assert.equal(posts, 1);
+    const delivered = await prisma.inventoryItem.findFirstOrThrow({
+      where: { orderItemId: ok.supplierItem.id },
+    });
+    assert.equal(delivered.orderItemId, ok.supplierItem.id);
+    assert.equal(
+      await prisma.siteSetting.count({ where: { key: "supplierAudit.overCap." + ok.job.id } }),
+      0,
+      "A debit within the line cap is not flagged",
+    );
+    assert.equal(
+      await prisma.inventoryItem.count({ where: { orderItemId: ok.localItem.id } }),
+      0,
+      "Supplier credential must not be attached to the local-stock line",
+    );
+  }
+  console.log("PASS: combined order delivers the linked supplier line");
+  for (const link of ["other-line", "foreign", "none"] as const) {
+    const bad = await combinedFixture("canboso", link);
+    const outcome = await processSupplierFulfillment(bad.job.id, bad.registry).catch(
+      (error: Error) => ({ state: "REJECTED:" + error.message }),
+    );
+    assert.notEqual(outcome.state, "DELIVERED", link + " must not purchase");
+    assert.equal(posts, 0, link + " must not call the supplier purchase endpoint");
+    assert.equal(
+      await prisma.inventoryItem.count({ where: { orderItem: { orderId: bad.order.id } } }),
+      0,
+    );
+  }
+  console.log("PASS: combined order rejects unlinked, foreign and non-supplier lines");
+}
+
+async function verifyStuckOnlineRefunds() {
+  const admin = await prisma.user.create({
+    data: {
+      name: "Synthetic admin",
+      email: randomUUID() + "@example.invalid",
+      passwordHash: "unused",
+      role: "ADMIN",
+    },
+  });
+  const expectBlocked = async (id: string, actor: string, code: string, label: string) => {
+    await assert.rejects(
+      refundManualSupplier(id, actor, "REF-" + label),
+      (error: Error & { code?: string }) => {
+        assert.equal(error.code, code, label);
+        return true;
+      },
+    );
+  };
+  const refundedLine = async (orderId: string) =>
+    prisma.orderItem.count({ where: { orderId, refundedAmount: { gt: 0 } } });
+
+  // An online combined order stuck in NO_CHARGE (the pre-fix failure) must be refundable.
+  // The adapter's pre-purchase rejection (here a price above the line cap) yields NO_CHARGE.
+  const stuck = await combinedFixture("canboso", "own");
+  price = "0.6";
+  assert.equal((await processSupplierFulfillment(stuck.job.id, stuck.registry)).state, "NO_CHARGE");
+  assert.equal(posts, 0);
+  const listed = await manualSupplierJobs(stuck.order.id);
+  assert.equal(listed.find((job) => job.id === stuck.job.id)?.refundable, true);
+  await expectBlocked(stuck.job.id, stuck.user.id, "FORBIDDEN", "buyer-denied");
+  assert.equal(
+    (await refundManualSupplier(stuck.job.id, admin.id, "REF-STUCK-1")).state,
+    "REFUNDED",
+  );
+  const line = await prisma.orderItem.findUniqueOrThrow({ where: { id: stuck.supplierItem.id } });
+  assert(line.refundedAmount.eq(line.lineTotal));
+  assert.equal(
+    (
+      await prisma.orderItem.findUniqueOrThrow({ where: { id: stuck.localItem.id } })
+    ).refundedAmount.toString(),
+    "0",
+    "Only the supplier line is refunded",
+  );
+  await expectBlocked(stuck.job.id, admin.id, "SUPPLIER_REFUND_UNAVAILABLE", "replay");
+
+  // A NO_CHARGE job whose wallet reservation is still held is not proven debit-free.
+  const held = await fixture();
+  await prisma.$transaction((tx) => reserveWallet(tx, held.job));
+  await prisma.supplierFulfillment.update({
+    where: { id: held.job.id },
+    data: { state: "NO_CHARGE" },
+  });
+  assert.equal((await manualSupplierJobs(held.order.id))[0]?.refundable, false);
+  await expectBlocked(held.job.id, admin.id, "SUPPLIER_DEBIT_UNRESOLVED", "held-wallet");
+  assert.equal(await refundedLine(held.order.id), 0);
+  await prisma.supplierWalletBudget.update({
+    where: { supplier: "canboso" },
+    data: { activeReference: null, remainingAmount: 2 },
+  });
+
+  // REVIEW raised before any purchase call (expired quote) is refundable.
+  const expired = await fixture();
+  await prisma.supplierFulfillment.update({
+    where: { id: expired.job.id },
+    data: { expiresAt: new Date(Date.now() - 1000) },
+  });
+  assert.equal(
+    (await processSupplierFulfillment(expired.job.id, expired.registry)).state,
+    "REVIEW",
+  );
+  assert.equal(posts, 0);
+  assert.equal(
+    (await refundManualSupplier(expired.job.id, admin.id, "REF-PRECHECK")).state,
+    "REFUNDED",
+  );
+
+  // REVIEW after a supplier debit, or legacy REVIEW without the pre-purchase marker, stays blocked.
+  for (const data of [
+    { state: "REVIEW", chargedCost: "0.5", supplierOrderId: "synthetic-debit" },
+    { state: "REVIEW" },
+  ]) {
+    const debited = await fixture();
+    await prisma.supplierFulfillment.update({ where: { id: debited.job.id }, data });
+    await expectBlocked(
+      debited.job.id,
+      admin.id,
+      "SUPPLIER_DEBIT_UNRESOLVED",
+      "review-" + Object.keys(data).length,
+    );
+    assert.equal(await refundedLine(debited.order.id), 0);
+  }
+  console.log(
+    "PASS: stuck online NO_CHARGE/pre-purchase REVIEW refunds; held wallet, debited and legacy REVIEW stay blocked",
+  );
+}
+
+async function verifyMarkupMigration() {
+  const sql = readFileSync(
+    path.join(__dirname, "../prisma/migrations/20261206000100_supplier_markup_40/migration.sql"),
+    "utf8",
+  );
+  const policy = (markupPercent: string) =>
+    JSON.stringify({
+      enabled: true,
+      rateSource: "MANUAL",
+      rates: { USD: "100000" },
+      markupPercent,
+      minimumProfitIrr: "0",
+      fixedCostIrr: "0",
+      ttlSeconds: 900,
+      updatedAt: new Date().toISOString(),
+    });
+  for (const [before, after] of [
+    ["30", "40"],
+    ["35", "35"],
+    ["40", "40"],
+  ]) {
+    await prisma.siteSetting.upsert({
+      where: { key: "suppliers.pricing" },
+      create: { key: "suppliers.pricing", value: policy(before) },
+      update: { value: policy(before) },
+    });
+    await prisma.$executeRawUnsafe(sql);
+    const saved = await prisma.siteSetting.findUniqueOrThrow({
+      where: { key: "suppliers.pricing" },
+    });
+    assert.equal(JSON.parse(saved.value).markupPercent, after, "markup " + before);
+    pricingSchema.parse(JSON.parse(saved.value));
+  }
+  console.log("PASS: markup migration raises only the old 30% default to 40%");
+}
+
+async function verifyPreferredSupplier() {
+  const saved = {
+    CANBOSO_API_KEY: process.env.CANBOSO_API_KEY,
+    VENTEBOT_API_KEY: process.env.VENTEBOT_API_KEY,
+  };
+  // Keep the per-supplier test catalogs: no live sync during selection.
+  delete process.env.CANBOSO_API_KEY;
+  delete process.env.VENTEBOT_API_KEY;
+  try {
+    const costs: Record<string, string> = {};
+    const catalogFor = async (supplier: "canboso" | "ventebot", cost: string) => {
+      price = cost;
+      const catalog = normalizeCatalog(supplier, rawCatalog(supplier));
+      await prisma.siteSetting.upsert({
+        where: { key: "suppliers.catalog." + supplier },
+        create: { key: "suppliers.catalog." + supplier, value: JSON.stringify(catalog) },
+        update: { value: JSON.stringify(catalog) },
+      });
+      costs[supplier] = cost;
+      return catalog.offers[0];
+    };
+    const stub = (supplier: string): SupplierAdapter => ({
+      capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true },
+      quote: async (input) => ({
+        quoteId: randomUUID(),
+        externalId: input.externalId,
+        quantity: 1,
+        currency: "USD",
+        cost: costs[supplier],
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      }),
+      purchase: async () => null,
+      lookup: async () => null,
+    });
+    const registry = new Map([
+      ["canboso", stub("canboso")],
+      ["ventebot", stub("ventebot")],
+    ]) as Parameters<typeof selectSupplierPurchase>[1];
+    await fixture("canboso"); // pricing policy, gateway and budgets
+    const cheap = await catalogFor("canboso", "0.5");
+    const pricey = await catalogFor("ventebot", "1.4");
+    const product = await prisma.product.create({
+      data: {
+        name: "Synthetic multi-source",
+        slug: randomUUID(),
+        type: "ACCOUNT",
+        description: "Synthetic only",
+        category: { create: { name: "Synthetic multi", slug: randomUUID() } },
+        plans: {
+          create: {
+            label: "Multi month",
+            price: 65000,
+            source: "SUPPLIER",
+            durationDays: 30,
+            variant,
+            supplierMappings: [cheap, pricey].map((offer) => ({
+              supplier: offer.supplier,
+              externalId: offer.externalId,
+              fingerprint: offer.fingerprint,
+              variantKey: variantKey(variant, 30),
+              automaticVerified: true,
+            })),
+          },
+        },
+      },
+      include: { plans: true },
+    });
+    const plan = { ...product.plans[0], productType: "ACCOUNT" as const };
+    const pick = async () => {
+      const selected = await selectSupplierPurchase(plan, registry);
+      return { supplier: selected.offer.supplier, price: selected.price.toString() };
+    };
+    const baseline = await pick();
+    assert.equal(baseline.supplier, "canboso", "Cheapest source by default");
+
+    const admin = await prisma.user.create({
+      data: {
+        name: "Pref admin",
+        email: randomUUID() + "@example.invalid",
+        passwordHash: "x",
+        role: "ADMIN",
+      },
+    });
+    const buyer = await prisma.user.create({
+      data: { name: "Pref buyer", email: randomUUID() + "@example.invalid", passwordHash: "x" },
+    });
+    const key = generateApiKey();
+    await prisma.apiKey.create({
+      data: { userId: admin.id, name: "fixture", prefix: key.prefix, keyHash: key.hash },
+    });
+    const app = createApp({ supplierAdapters: registry });
+    const url = `/admin/suppliers/plans/${product.plans[0].id}/preferred`;
+    const call = (method: "GET" | "POST", headers: Record<string, string>, payload?: unknown) =>
+      inject(app, { method, url, headers, payload });
+    const adminAuth = {
+      authorization: "Bearer " + signAccessToken({ sub: admin.id, role: "ADMIN", sv: 0 }),
+    };
+    const choose = { supplier: "ventebot", externalId: pricey.externalId };
+    assert.equal((await call("GET", {})).statusCode, 401);
+    assert.equal(
+      (
+        await call(
+          "POST",
+          {
+            authorization: "Bearer " + signAccessToken({ sub: buyer.id, role: "USER", sv: 0 }),
+          },
+          choose,
+        )
+      ).statusCode,
+      403,
+    );
+    assert.equal((await call("POST", { "x-api-key": key.raw }, choose)).statusCode, 403);
+    assert.equal((await call("POST", adminAuth, { ...choose, extra: 1 })).statusCode, 400);
+    assert.equal(
+      (await call("POST", adminAuth, { supplier: "ventebot", externalId: "999" })).statusCode,
+      404,
+    );
+    const listed = await call("GET", adminAuth);
+    assert.equal(listed.statusCode, 200);
+    assert.match(String(listed.headers["cache-control"]), /no-store/);
+    assert.equal(listed.json().sources.length, 2);
+    assert.equal(
+      listed.json().sources.find((s: { supplier: string }) => s.supplier === "ventebot").gap,
+      "0.9",
+    );
+    const set = await call("POST", adminAuth, choose);
+    assert.equal(set.statusCode, 200, set.body);
+    assert.deepEqual(set.json().preferred, choose);
+    assert.deepEqual(
+      await pick(),
+      { supplier: "ventebot", price: baseline.price },
+      "Preferred source is bought within the gap at the cheapest price",
+    );
+
+    // Gap above 1 USD: the preference cannot be set and an old one falls back to cheapest.
+    await catalogFor("ventebot", "1.6");
+    assert.equal((await call("POST", adminAuth, choose)).statusCode, 409);
+    assert.deepEqual(await pick(), baseline, "A preference beyond the gap falls back");
+    await catalogFor("ventebot", "1.4");
+    assert.equal((await pick()).supplier, "ventebot");
+    const cleared = await call("POST", adminAuth, { clear: true });
+    assert.equal(cleared.json().preferred, null);
+    assert.deepEqual(await pick(), baseline);
+    console.log(
+      "PASS: admin-preferred supplier within 1 USD, cheapest price kept, fallback and access denial",
+    );
+  } finally {
+    Object.assign(process.env, saved);
+  }
+}
+
 async function main() {
   assert.equal(liveSupplierRegistry().size, 0);
+  await verifyMarkupMigration();
+  await verifyPreferredSupplier();
+  await verifyCombinedOrderDelivery();
+  await verifyStuckOnlineRefunds();
   for (const supplier of ["canboso", "ventebot"] as const) {
     const f = await fixture(supplier);
     mode = "drift";
@@ -675,6 +1081,14 @@ async function main() {
       "Realized debit, including accepted drift, permanently reduces the budget",
     );
     assert.equal((await budget(supplier)).activeReference, null);
+    const overCap = await prisma.siteSetting.findUnique({
+      where: { key: "supplierAudit.overCap." + f.job.id },
+    });
+    assert(overCap, "A debit above the line cap must leave reconciliation evidence");
+    assert.deepEqual(
+      { charged: JSON.parse(overCap.value).charged, cap: JSON.parse(overCap.value).cap },
+      { charged: "1.2", cap: "0.5" },
+    );
     const stock = await prisma.inventoryItem.findFirstOrThrow({
       where: { orderItem: { orderId: f.order.id } },
     });
@@ -767,7 +1181,9 @@ async function main() {
   assert.equal((await budget()).remainingAmount.toString(), "0");
   await assert.rejects(checkout.create(first.user.id, secondQuote.id));
   assert.equal(
-    await prisma.order.count({ where: { supplierCheckoutQuotes: { some: { id: secondQuote.id } } } }),
+    await prisma.order.count({
+      where: { supplierCheckoutQuotes: { some: { id: secondQuote.id } } },
+    }),
     0,
   );
   const pending = await prisma.supplierFulfillment.findFirstOrThrow({

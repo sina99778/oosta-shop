@@ -4,15 +4,173 @@ import { createApp } from "../src/app";
 import { env } from "../src/config/env";
 import { prisma } from "../src/lib/prisma";
 import { signAccessToken } from "../src/lib/jwt";
-import { CART_LIFETIME, releaseExpiredCart } from "../src/modules/orders/cart-state";
+import { generateApiKey } from "../src/lib/apiKey";
+import {
+  CART_LIFETIME,
+  discountFor,
+  discountPercentFor,
+  releaseExpiredCart,
+} from "../src/modules/orders/cart-state";
+import { Prisma } from "@prisma/client";
 import { reconcileOnlineCartPayments } from "../src/modules/orders/cart-payment-recovery";
-import { deliverOrder, uploadReceipt } from "../src/modules/orders/orders.service";
+import {
+  deliverOrder,
+  handleDigipayCallback,
+  uploadReceipt,
+} from "../src/modules/orders/orders.service";
 import { getVisitStats } from "../src/modules/analytics/analytics.service";
+
+async function verifyPaidPendingResolution() {
+  const app = createApp();
+  const [buyer, admin] = await Promise.all(
+    ["USER", "ADMIN"].map((role) =>
+      prisma.user.create({
+        data: { name: "Pending " + role, passwordHash: "unused", role: role as "USER" | "ADMIN" },
+      }),
+    ),
+  );
+  const key = generateApiKey();
+  await prisma.apiKey.create({
+    data: { userId: admin.id, name: "fixture", prefix: key.prefix, keyHash: key.hash },
+  });
+  const product = await prisma.product.create({
+    data: {
+      name: "Pending stock",
+      slug: "pending-stock-" + Date.now(),
+      description: "Synthetic",
+      type: "ACCOUNT",
+      category: { create: { name: "Pending", slug: "pending-" + Date.now() } },
+      plans: { create: { label: "Month", price: 1000 } },
+    },
+    include: { plans: true },
+  });
+  const plan = product.plans[0];
+  const paidAt = new Date(Date.now() - 60000);
+  const pendingOrder = () =>
+    prisma.order.create({
+      data: {
+        userId: buyer.id,
+        totalAmount: 1000,
+        currency: "IRT",
+        paymentStatus: "PAID_PENDING_FULFILLMENT",
+        paymentProvider: "ZARINPAL",
+        paymentRefId: "synthetic-ref",
+        paidAt,
+        items: {
+          create: { productId: product.id, planId: plan.id, quantity: 1, unitPrice: 1000, lineTotal: 1000 },
+        },
+      },
+      include: { items: true },
+    });
+  const admin_ = { authorization: `Bearer ${signAccessToken({ sub: admin.id, role: "ADMIN" })}` };
+  const post = (url: string, payload: unknown, headers: Record<string, string> = admin_) =>
+    inject(app, { method: "POST", url, headers, payload });
+  const order = await pendingOrder();
+  const deliverUrl = `/admin/orders/${order.id}/deliver-pending`;
+  assert.equal((await post(deliverUrl, {}, {})).statusCode, 401);
+  assert.equal(
+    (await post(deliverUrl, {}, { authorization: `Bearer ${signAccessToken({ sub: buyer.id, role: "USER" })}` }))
+      .statusCode,
+    403,
+  );
+  assert.equal((await post(deliverUrl, {}, { "x-api-key": key.raw })).statusCode, 403);
+  assert.equal((await post(deliverUrl, { extra: true })).statusCode, 400);
+  const empty = await post(deliverUrl, {});
+  assert.equal(empty.statusCode, 409, empty.body);
+  assert.equal(empty.json().error.code, "OUT_OF_STOCK");
+  assert.equal(
+    (await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus,
+    "PAID_PENDING_FULFILLMENT",
+  );
+  const unit = await prisma.inventoryItem.create({
+    data: { productId: product.id, planId: plan.id, type: "ACCOUNT", accountEmail: "pending@example.invalid" },
+  });
+  const delivered = await post(deliverUrl, {});
+  assert.equal(delivered.statusCode, 200, delivered.body);
+  const after = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+  assert.equal(after.paymentStatus, "PAID");
+  assert.equal(after.paidAt?.getTime(), paidAt.getTime(), "Original payment time is kept");
+  const sold = await prisma.inventoryItem.findUniqueOrThrow({ where: { id: unit.id } });
+  assert.equal(sold.status, "SOLD");
+  assert.equal(sold.orderItemId, order.items[0].id);
+  assert.equal((await post(deliverUrl, {})).statusCode, 409, "Replay is rejected");
+
+  const refundable = await pendingOrder();
+  const held = await prisma.inventoryItem.create({
+    data: {
+      productId: product.id,
+      planId: plan.id,
+      type: "ACCOUNT",
+      status: "RESERVED",
+      orderItemId: refundable.items[0].id,
+    },
+  });
+  const refundUrl = `/admin/orders/${refundable.id}/refund-pending`;
+  assert.equal((await post(refundUrl, {})).statusCode, 400, "Refund needs a reference");
+  assert.equal((await post(refundUrl, { tracking: "REF-1" }, { "x-api-key": key.raw })).statusCode, 403);
+  const refunded = await post(refundUrl, { tracking: "REF-PENDING-1" });
+  assert.equal(refunded.statusCode, 200, refunded.body);
+  assert.equal(
+    (await prisma.order.findUniqueOrThrow({ where: { id: refundable.id } })).paymentStatus,
+    "REFUNDED",
+  );
+  assert.equal((await prisma.inventoryItem.findUniqueOrThrow({ where: { id: held.id } })).status, "AVAILABLE");
+  assert.equal((await post(refundUrl, { tracking: "REF-PENDING-2" })).statusCode, 409);
+  const supplierOrder = await pendingOrder();
+  await prisma.supplierFulfillment.create({
+    data: {
+      orderId: supplierOrder.id,
+      reference: "pending-supplier-" + supplierOrder.id,
+      supplier: "canboso",
+      externalId: "sku",
+      variantKey: "v",
+      fingerprint: "f",
+      quoteId: "q",
+      maximumCost: "1",
+      currency: "USD",
+      expiresAt: new Date(),
+      state: "REVIEW",
+    },
+  });
+  assert.equal(
+    (await post(`/admin/orders/${supplierOrder.id}/refund-pending`, { tracking: "REF-SUP-1" })).statusCode,
+    409,
+    "Supplier orders use the debit-aware supplier tools",
+  );
+  console.log("PASS: admin delivers or refunds paid internal orders awaiting fulfilment; denied and replayed actions are rejected");
+}
 
 async function main() {
   assert.equal(process.env.ISOLATED_REGRESSION_DB, "1");
   assert(!env.TELEGRAM_BOT_TOKEN);
   env.BLU_STOCK_CHECKOUT_ENABLED = false;
+  // Discount caps: large invoices and generous env codes cannot erase the margin.
+  delete process.env.OOSTA_DISCOUNT_MAX_IRR;
+  delete process.env.OOSTA_DISCOUNT_MAX_PERCENT;
+  process.env.OOSTA_DISCOUNT_CODES = "BIG90:90,SMALL10:10";
+  const asClient = prisma as unknown as Prisma.TransactionClient;
+  assert.equal(await discountPercentFor(asClient, "nobody", "BIG90"), 20, "env codes clamp to 20%");
+  assert.equal(await discountPercentFor(asClient, "nobody", "SMALL10"), 10);
+  await assert.rejects(discountPercentFor(asClient, "nobody", "big90"));
+  const d = (subtotal: string, percent: number, currency?: string) =>
+    discountFor(new Prisma.Decimal(subtotal), percent, currency).toString();
+  assert.equal(d("1000000", 15), "150000", "small invoices keep the full percent");
+  assert.equal(d("200000000", 15), "5000000", "IRR discount is capped at 5,000,000");
+  assert.equal(d("20000000", 15, "IRT"), "500000", "IRT cap is the same value in toman");
+  process.env.OOSTA_DISCOUNT_MAX_IRR = "2000000";
+  process.env.OOSTA_DISCOUNT_MAX_PERCENT = "5";
+  assert.equal(d("200000000", 15), "2000000");
+  assert.equal(await discountPercentFor(asClient, "nobody", "SMALL10"), 5);
+  for (const bad of ["0", "-1", "abc", "1.5"]) {
+    process.env.OOSTA_DISCOUNT_MAX_IRR = bad;
+    process.env.OOSTA_DISCOUNT_MAX_PERCENT = bad;
+    assert.equal(d("200000000", 15), "5000000", "invalid cap falls back to the default " + bad);
+    assert.equal(await discountPercentFor(asClient, "nobody", "BIG90"), 20);
+  }
+  delete process.env.OOSTA_DISCOUNT_MAX_IRR;
+  delete process.env.OOSTA_DISCOUNT_MAX_PERCENT;
+  console.log("PASS: discount percent and amount caps, with safe fallback for invalid config");
+  await verifyPaidPendingResolution();
   process.env.OOSTA_DISCOUNT_CODES = "CARTTEST:10";
   for (const [name, value] of Object.entries({
     cardEnabled: "true",
@@ -406,6 +564,7 @@ async function main() {
         });
       if (path.endsWith("/inquiry.json")) {
         inquiries++;
+        if (gatewayState === "OUTAGE") return new Response("", { status: 503 });
         if (gatewayState === "INVALID")
           return Response.json(
             { errors: { authority: ["Invalid authority.", "-54"] } },
@@ -560,6 +719,87 @@ async function main() {
     const previousInquiries = inquiries;
     await reconcileOnlineCartPayments(reviewCutoff);
     assert.equal(inquiries, previousInquiries, "manual reconciliation must stop automated inquiry");
+
+    // A customer cancel or retry must ask the gateway before releasing a held session.
+    const startFor = async () => {
+      const buyer = await prisma.user.create({
+        data: { name: "Synthetic gateway check buyer", passwordHash: "unused" },
+      });
+      await prisma.inventoryItem.create({
+        data: { productId: product.id, planId: onlinePlan.id, type: "LICENSE" },
+      });
+      const path = giftPath(getId(await add(onlinePlan.id, buyer)).id);
+      const invoice = (await call("POST", path + "/review", {}, buyer)).json().invoice;
+      const pay = () =>
+        call(
+          "POST",
+          path + "/pay",
+          {
+            method: "online",
+            subtotal: invoice.subtotal,
+            total: invoice.total,
+            revision: invoice.revision,
+          },
+          buyer,
+        );
+      const first = await pay();
+      assert.equal(first.statusCode, 201, first.body);
+      const orderId = first.json().order.id as string;
+      return {
+        buyer,
+        orderId,
+        pay,
+        cancel: (id = orderId) => call("POST", `/orders/${id}/cancel`, {}, buyer),
+        status: async (id = orderId) =>
+          (await prisma.order.findUniqueOrThrow({ where: { id } })).paymentStatus,
+      };
+    };
+    const paidElsewhere = await startFor();
+    gatewayState = "PAID";
+    const paidCancel = await paidElsewhere.cancel();
+    assert.equal(paidCancel.statusCode, 409, paidCancel.body);
+    assert.equal(paidCancel.json().error.code, "ORDER_ALREADY_PAID");
+    assert.equal(await paidElsewhere.status(), "PAID", "a paid session is delivered, not expired");
+    const inBank = await startFor();
+    gatewayState = "IN_BANK";
+    const inBankCancel = await inBank.cancel();
+    assert.equal(inBankCancel.statusCode, 409, inBankCancel.body);
+    assert.equal(inBankCancel.json().error.code, "PAYMENT_IN_PROGRESS");
+    assert.equal(await inBank.status(), "PENDING");
+    gatewayState = "OUTAGE";
+    const outageCancel = await inBank.cancel();
+    assert.equal(outageCancel.statusCode, 409, outageCancel.body);
+    assert.equal(outageCancel.json().error.code, "PAYMENT_UNCONFIRMED");
+    assert.equal(await inBank.status(), "PENDING");
+    gatewayState = "FAILED";
+    const failedCancel = await inBank.cancel();
+    assert.equal(failedCancel.statusCode, 200, failedCancel.body);
+    assert.equal(await inBank.status(), "EXPIRED");
+
+    // A gateway cancel (NOK) followed by an immediate retry starts a fresh session.
+    const retryAfterNok = await startFor();
+    const nokSession = await prisma.order.findUniqueOrThrow({
+      where: { id: retryAfterNok.orderId },
+    });
+    await call(
+      "POST",
+      "/payments/verify",
+      { authority: nokSession.paymentAuthority, status: "NOK" },
+      retryAfterNok.buyer,
+    );
+    assert.equal(await retryAfterNok.status(), "FAILED");
+    gatewayState = "IN_BANK";
+    const stillInBank = await retryAfterNok.pay();
+    assert.equal(stillInBank.statusCode, 409, stillInBank.body);
+    assert.equal(stillInBank.json().error.code, "PAYMENT_IN_PROGRESS");
+    gatewayState = "FAILED";
+    const freshSession = await retryAfterNok.pay();
+    assert.equal(freshSession.statusCode, 201, freshSession.body);
+    assert.notEqual(freshSession.json().order.id, retryAfterNok.orderId);
+    assert.equal(await retryAfterNok.status(), "EXPIRED");
+    console.log(
+      "PASS: cancel and retry ask the gateway first; paid, in-bank and unknown sessions are kept",
+    );
     console.log(
       "PASS: scoped online gateway outage, early confirmed cancellation, stock and gift release, expired session review and recovered payment without a callback",
     );
@@ -631,6 +871,21 @@ async function main() {
     user,
   );
   assert.equal(pending.json().error.code, "WELCOME_GIFT_PENDING");
+  // The legacy direct-order route cannot start gateway payments (no stock hold, no
+  // recovery); online payments go through the cart.
+  const ordersBefore = await prisma.order.count();
+  for (const method of [undefined, "online", "digipay"]) {
+    const legacy = await call(
+      "POST",
+      "/orders",
+      { items: [{ planId: losingPlan, quantity: 1 }], ...(method && { method }) },
+      user,
+    );
+    assert.equal(legacy.statusCode, 410, legacy.body);
+    assert.equal(legacy.json().error.code, "USE_CART_CHECKOUT");
+  }
+  assert.equal(await prisma.order.count(), ordersBefore);
+  console.log("PASS: legacy direct online orders are retired in favour of cart checkout");
   const receipt = await uploadReceipt(user.id, winning, proof, "123456");
   const approved = await call(
     "POST",
@@ -850,8 +1105,110 @@ async function main() {
     (await prisma.cartLine.findUniqueOrThrow({ where: { id: digipayLine.id } })).orderId,
     null,
   );
+  const reviewFlag = async (id: string) =>
+    (
+      (await prisma.order.findUniqueOrThrow({ where: { id } })).paymentMetadata as {
+        paymentReviewRequired?: boolean;
+        digipayTracking?: { trackingCode?: string };
+      } | null
+    ) ?? {};
+  assert.equal(
+    (await reviewFlag(staleDigipayOrder.id)).paymentReviewRequired,
+    true,
+    "an expired DigiPay session with a ticket must be flagged for the admin",
+  );
+  const ticketless = await prisma.order.create({
+    data: {
+      userId: digipayBuyer.id,
+      totalAmount: 2000000,
+      currency: "IRR",
+      paymentStatus: "PENDING",
+      paymentProvider: "DIGIPAY",
+    },
+  });
+  await releaseExpiredCart(new Date(Date.now() + 31 * 60_000));
+  assert.equal(
+    (await prisma.order.findUniqueOrThrow({ where: { id: ticketless.id } })).paymentStatus,
+    "EXPIRED",
+  );
+  assert.equal((await reviewFlag(ticketless.id)).paymentReviewRequired, undefined);
+
+  // A non-zero or failed DigiPay verify after a tracking code is not proof of no charge.
+  const digipayEnv = {
+    DIGIPAY_USERNAME: env.DIGIPAY_USERNAME,
+    DIGIPAY_PASSWORD: env.DIGIPAY_PASSWORD,
+    DIGIPAY_CLIENT_ID: env.DIGIPAY_CLIENT_ID,
+    DIGIPAY_CLIENT_SECRET: env.DIGIPAY_CLIENT_SECRET,
+  };
+  Object.assign(env, {
+    DIGIPAY_USERNAME: "synthetic",
+    DIGIPAY_PASSWORD: "synthetic",
+    DIGIPAY_CLIENT_ID: "synthetic",
+    DIGIPAY_CLIENT_SECRET: "synthetic",
+  });
+  const savedFetch = globalThis.fetch;
+  let verifyMode: "rejected" | "outage" = "rejected";
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    assert(url.startsWith(env.DIGIPAY_BASE_URL), url);
+    if (url.endsWith("/oauth/token"))
+      return Response.json({ access_token: "synthetic-token", expires_in: 3600 });
+    assert.match(url, /\/purchases\/verify\?type=0$/);
+    if (verifyMode === "outage") return new Response("", { status: 503 });
+    return Response.json({ result: { status: 9011, message: "synthetic" } });
+  };
+  try {
+    const callbackOrder = () =>
+      prisma.order.create({
+        data: {
+          userId: digipayBuyer.id,
+          totalAmount: 2000000,
+          currency: "IRR",
+          paymentStatus: "PENDING",
+          paymentProvider: "DIGIPAY",
+          paymentAuthority: "v2:digipay-" + Math.random().toString(36).slice(2),
+          paymentMetadata: { amountIrr: 2000000 },
+        },
+      });
+    const callback = (id: string, result = "SUCCESS") =>
+      handleDigipayCallback({
+        providerId: id,
+        trackingCode: "trk-" + id.slice(-6),
+        type: 0,
+        result,
+        supplierCheckout: {} as never,
+      });
+    const rejected = await callbackOrder();
+    assert.equal((await callback(rejected.id)).status, "failed");
+    assert.equal((await reviewFlag(rejected.id)).paymentReviewRequired, true);
+    assert.equal(
+      (await reviewFlag(rejected.id)).digipayTracking?.trackingCode,
+      "trk-" + rejected.id.slice(-6),
+    );
+    const cancelUnderReview = await call(
+      "POST",
+      `/orders/${rejected.id}/cancel`,
+      {},
+      digipayBuyer,
+    );
+    assert.equal(cancelUnderReview.statusCode, 409, cancelUnderReview.body);
+    assert.equal(cancelUnderReview.json().error.code, "PAYMENT_UNCONFIRMED");
+    verifyMode = "outage";
+    const outage = await callbackOrder();
+    await assert.rejects(callback(outage.id));
+    assert.equal((await reviewFlag(outage.id)).paymentReviewRequired, true);
+    const declined = await callbackOrder();
+    assert.equal((await callback(declined.id, "FAILURE")).status, "failed");
+    assert.equal((await reviewFlag(declined.id)).paymentReviewRequired, undefined);
+  } finally {
+    globalThis.fetch = savedFetch;
+    Object.assign(env, digipayEnv);
+  }
   console.log(
     "PASS: DigiPay pending-order cancel releases cart & fulfillment safely, rejects PAID orders, and auto-expires after 30m",
+  );
+  console.log(
+    "PASS: DigiPay sessions with a ticket or tracking code are flagged for admin review instead of silently expiring",
   );
 }
 

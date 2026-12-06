@@ -513,7 +513,7 @@ export async function getPricing(): Promise<Pricing | null> {
           enabled: true,
           rateSource: "NAVASAN_FREE",
           rates: {},
-          markupPercent: "30",
+          markupPercent: "40",
           minimumProfitIrr: "0",
           fixedCostIrr: "0",
           ttlSeconds: 60,

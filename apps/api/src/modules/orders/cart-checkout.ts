@@ -14,6 +14,7 @@ import { reserveBluInvoice } from "./blu-invoice";
 import { claimAvailableStock } from "./blu-stock";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { bluStockVerifierReady, getPaymentConfig } from "./orders.service";
+import { releaseFailedCartSession } from "./online-session";
 import { readVariant } from "../suppliers/variant";
 import { assertNoWelcomeCheckout, isWelcomeCode } from "./welcome-gift";
 import {
@@ -52,14 +53,17 @@ export async function createInternalCartOrder(
     (!gateway.cardEnabled || !/^\d{16}$/.test(gateway.cardNumber) || !gateway.cardHolder.trim())
   )
     throw new AppError(409, "METHOD_UNAVAILABLE", "Card payment is unavailable");
+  // A session the customer abandoned at the gateway (FAILED) is released for a fresh
+  // attempt only after the gateway confirms it was not paid.
+  if (method !== "card_to_card")
+    await releaseFailedCartSession(userId, [payment.lineId, ...(payment.extraIds ?? [])]);
   const created = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
     const user = await tx.user.findUnique({
       where: { id: userId },
       select: { role: true, phone: true },
     });
-    if (user?.role !== "USER")
-      throw new AppError(403, "FORBIDDEN", "Customer account required");
+    if (user?.role !== "USER") throw new AppError(403, "FORBIDDEN", "Customer account required");
     const resolvedCell =
       method === "digipay" ? normalizeIranCellNumber(cellNumber ?? user.phone) : null;
     if (method === "digipay" && !resolvedCell)
@@ -122,7 +126,7 @@ export async function createInternalCartOrder(
     const subtotal = items.reduce((sum, item) => sum.add(item.price), new Prisma.Decimal(0));
     if (cartRevision(items) !== payment.revision) throw cartChanged();
     await assertNoWelcomeCheckout(tx, userId);
-    const invoice = await checkedCartTotal(tx, userId, subtotal, payment);
+    const invoice = await checkedCartTotal(tx, userId, subtotal, payment, currency);
     const useBlu = gateway && env.BLU_STOCK_CHECKOUT_ENABLED && bluStockVerifierReady();
     const blu = useBlu ? await reserveBluInvoice(tx, gateway, invoice.total, currency) : null;
     const amount = blu?.totalAmount ?? invoice.total;

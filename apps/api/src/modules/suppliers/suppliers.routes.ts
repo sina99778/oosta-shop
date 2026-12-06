@@ -10,6 +10,11 @@ import type { SupplierCheckout } from "./checkout";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { AppError } from "../../utils/httpError";
 import {
+  preferredSupplierInput,
+  preferredSupplierSources,
+  setPreferredSupplier,
+} from "./preferred-supplier";
+import {
   manualSupplierJobs,
   manualSupplierPendingCount,
   recordSupplierFunding,
@@ -42,6 +47,28 @@ supplierAdminRouter.get(
   },
 );
 // Re-approving a changed offer puts it back on sale, so it needs a human admin session.
+const planParams = z.object({ planId: z.string().regex(/^[a-z0-9]{1,100}$/i) }).strict();
+supplierAdminRouter.use("/plans", (req, _res, next) => {
+  if (req.authMethod === "api-key")
+    throw new AppError(403, "FORBIDDEN", "Administrator session required");
+  next();
+});
+supplierAdminRouter.get(
+  "/plans/:planId/preferred",
+  validate({ params: planParams }),
+  async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(await preferredSupplierSources(req.params.planId as string));
+  },
+);
+supplierAdminRouter.post(
+  "/plans/:planId/preferred",
+  validate({ params: planParams, body: preferredSupplierInput }),
+  async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(await setPreferredSupplier(req.params.planId as string, req.user!.id, req.body));
+  },
+);
 supplierAdminRouter.use("/mapping-review", (req, _res, next) => {
   if (req.authMethod === "api-key")
     throw new AppError(403, "FORBIDDEN", "Administrator session required");

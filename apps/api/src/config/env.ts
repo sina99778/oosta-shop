@@ -73,6 +73,12 @@ const EnvSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   SUPPLIER_MANUAL_DELIVERY_HOURS: z.coerce.number().int().min(0).max(168).default(0),
+  // Test-only: lets the legacy smoke suite start gateway payments via POST /orders.
+  // Ignored in production; real online payments go through cart checkout.
+  LEGACY_DIRECT_ONLINE_ORDERS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   BLU_STOCK_CHECKOUT_ENABLED: z
     .enum(["true", "false"])
     .default("false")

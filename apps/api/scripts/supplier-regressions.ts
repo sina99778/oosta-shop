@@ -483,7 +483,7 @@ async function main() {
       { items: [{ planId: plan.id, quantity: 1 }] },
       buyerToken,
     );
-    assert.equal(buy.statusCode, 503, buy.body);
+    assert.equal(buy.statusCode, 410, buy.body);
     assert.equal(await prisma.order.count(), before);
     assert.equal(requests, 2);
     assert.equal(

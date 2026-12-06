@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type PaymentProvider } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
 import { lockOrder } from "../../lib/orderLock";
+import { notifyAdmin } from "../../bot";
 import { readVariant, variantKey } from "../suppliers/variant";
 import { settleWallet } from "../suppliers/wallet-budget";
 import { z } from "zod";
@@ -62,10 +63,23 @@ export async function discountPercentFor(
         key === code && !extra.length && /^(?:[1-9]|[1-8]\d|90)$/.test(rate ?? ""),
     );
   if (!percent) throw new AppError(400, "INVALID_DISCOUNT_CODE", "Discount code is invalid");
-  return Number(percent[1]);
+  return Math.min(Number(percent[1]), positiveSetting("OOSTA_DISCOUNT_MAX_PERCENT", 20, 90));
 }
-export function discountFor(subtotal: Prisma.Decimal, percent: number) {
-  return subtotal.mul(percent).div(100).floor();
+// Defaults keep a 30% supplier markup above cost; invalid settings fall back to them.
+function positiveSetting(name: string, fallback: number, max = Number.MAX_SAFE_INTEGER) {
+  const raw = process.env[name]?.trim();
+  return raw && /^[1-9]\d*$/.test(raw) && Number(raw) <= max ? Number(raw) : fallback;
+}
+export function discountFor(subtotal: Prisma.Decimal, percent: number, currency = "IRR") {
+  const discount = subtotal.mul(percent).div(100).floor();
+  const capIrr = positiveSetting("OOSTA_DISCOUNT_MAX_IRR", 5_000_000);
+  const cap =
+    currency === "IRR"
+      ? new Prisma.Decimal(capIrr)
+      : currency === "IRT"
+        ? new Prisma.Decimal(capIrr).div(10).floor()
+        : null;
+  return cap && discount.gt(cap) ? cap : discount;
 }
 export async function lockCartLine(tx: Prisma.TransactionClient, userId: string, id: string) {
   await tx.$queryRaw`SELECT id FROM cart_lines WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
@@ -106,7 +120,11 @@ async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]): Pr
 }
 
 // The session identity must still match after the network request.
-export async function expireOnlineCartOrder(id: string, authority: string | null) {
+export async function expireOnlineCartOrder(
+  id: string,
+  authority: string | null,
+  providers: PaymentProvider[] = ["ZARINPAL", "MANUAL"],
+) {
   const released = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, id);
     const order = await tx.order.findFirst({
@@ -116,7 +134,7 @@ export async function expireOnlineCartOrder(id: string, authority: string | null
         paidAt: null,
         paymentRefId: null,
         paymentStatus: { in: ["PENDING", "FAILED"] },
-        paymentProvider: { in: ["ZARINPAL", "MANUAL"] },
+        paymentProvider: { in: providers },
         paymentMetadata: { path: ["cartStockHeld"], equals: true },
         receipts: { none: {} },
       },
@@ -176,7 +194,9 @@ export async function releaseExpiredCart(now = new Date()) {
     for (const line of lines) {
       if (await releaseCartLine(tx, line.id)) changed = true;
     }
-    const orders = await tx.$queryRaw<{ id: string }[]>`SELECT o.id FROM orders o
+    const orders = await tx.$queryRaw<
+      { id: string; paymentProvider: string | null; paymentAuthority: string | null }[]
+    >`SELECT o.id, o."paymentProvider", o."paymentAuthority" FROM orders o
       WHERE o."paidAt" IS NULL AND (
         (o."paymentStatus" IN ('PENDING','FAILED')
           AND o."paymentMetadata"->'cartStockHeld' = 'true'::jsonb
@@ -216,9 +236,21 @@ export async function releaseExpiredCart(now = new Date()) {
     ) {
       changed = true;
     }
-    return changed;
+    // DigiPay has no inquiry call: a session that reached the gateway may still hold a
+    // charge, so it is expired for stock but flagged for the admin instead of silently.
+    const review = orders.filter((o) => o.paymentProvider === "DIGIPAY" && o.paymentAuthority);
+    if (review.length)
+      await tx.$executeRaw`UPDATE orders
+        SET "paymentMetadata" = COALESCE("paymentMetadata", '{}'::jsonb) || '{"paymentReviewRequired": true}'::jsonb
+        WHERE id IN (${Prisma.join(review.map((o) => o.id))})`;
+    return { changed, review: review.map((o) => o.id) };
   });
-  if (released) invalidateCatalogCache();
+  if (released.changed) invalidateCatalogCache();
+  for (const id of released.review)
+    await notifyAdmin(
+      `سفارش دیجی‌پی #${id.slice(-8)} بدون تأیید پرداخت منقضی شد. ` +
+        "وضعیت تراکنش را در پنل دیجی‌پی بررسی کنید و در صورت کسر وجه، آن را بازگردانید.",
+    ).catch(() => {});
 }
 
 export type CartPayment = {
@@ -298,8 +330,13 @@ export async function checkedCartTotal(
   userId: string,
   subtotal: Prisma.Decimal,
   payment: CartPayment,
+  currency = "IRR",
 ) {
-  const discount = discountFor(subtotal, await discountPercentFor(tx, userId, payment.code));
+  const discount = discountFor(
+    subtotal,
+    await discountPercentFor(tx, userId, payment.code),
+    currency,
+  );
   const total = subtotal.sub(discount);
   if (!subtotal.eq(payment.subtotal) || !total.eq(payment.total) || !total.gt(0))
     throw cartChanged();

@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Trace workspace dependencies from the monorepo root so the bundle is complete.
   outputFileTracingRoot: path.join(__dirname, "../../"),
+  poweredByHeader: false,
   async redirects() {
     return [
       ...Object.entries(PRODUCT_REDIRECTS).map(([from, to]) => ({
@@ -29,6 +30,8 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
+          // Same policy as the API; HTML was previously served without it.
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {
             key: "Content-Security-Policy",

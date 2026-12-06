@@ -491,7 +491,11 @@ Promise.resolve(config.headers?.())
     assert.equal(headers["x-frame-options"], "DENY");
     assert.equal(headers["x-content-type-options"], "nosniff");
     assert.match(headers["content-security-policy"] || "", /frame-ancestors 'none'/);
-    console.log("PASS: frontend responses block framing and MIME sniffing");
+    assert.equal(headers["strict-transport-security"], "max-age=31536000; includeSubDomains");
+    assert.equal(config.poweredByHeader, false, "HTML must not advertise the framework");
+    console.log(
+      "PASS: frontend responses block framing and MIME sniffing, enforce HSTS and hide X-Powered-By",
+    );
     require("./web-query-regressions.cjs");
   })
   .catch((error) => {

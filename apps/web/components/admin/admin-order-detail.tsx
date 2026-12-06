@@ -14,6 +14,7 @@ import type { AdminOrderDetail } from "@/lib/types";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
 import { AdminReceipts } from "./admin-receipts";
 import { ManualSupplierJobs } from "./manual-supplier-jobs";
+import { PendingFulfilmentActions } from "./pending-fulfilment-actions";
 import styles from "./admin.module.css";
 
 type DeliveryCode = {
@@ -89,6 +90,14 @@ export function AdminOrderDetailView({
                 dict={dict}
               />
             )}
+          {token && order.paymentStatus === "PAID_PENDING_FULFILLMENT" && (
+            <PendingFulfilmentActions
+              orderId={order.id}
+              token={token}
+              fa={fa}
+              onUpdated={refetch}
+            />
+          )}
           <ManualSupplierJobs
             key={order.id + ":" + order.paymentStatus}
             locale={locale}

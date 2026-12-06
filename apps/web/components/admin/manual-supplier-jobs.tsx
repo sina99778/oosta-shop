@@ -21,6 +21,7 @@ type Job = {
   maximumCost: string;
   remaining: string;
   usesLiveWallet?: boolean;
+  refundable?: boolean;
   currency: string;
   wallet?: { amount: string; currency: string } | null;
 };
@@ -208,25 +209,41 @@ function SupplierJob({
               {fa ? "خرید و تحویل" : "Purchase and deliver"}
             </Button>
           )}
-          <div className="flex flex-wrap items-end gap-2">
-            <label>
-              {fa ? "شمارهٔ پیگیری بازپرداخت انجام‌شده" : "Completed refund reference"}{" "}
-              <input
-                className="block rounded-lg border border-border bg-card p-2"
-                value={tracking}
-                onChange={(e) => setTracking(e.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <Button
-              variant="outline"
-              disabled={busy || tracking.trim().length < 4}
-              onClick={() => void act("refund", { tracking })}
-            >
-              {fa ? "ثبت بازپرداخت" : "Record refund"}
-            </Button>
-          </div>
         </>
+      )}
+      {job.state !== "AWAITING_FUNDS" && job.refundable && (
+        <p>
+          {fa
+            ? "خریدی از تأمین‌کننده انجام نشده است. پس از بازپرداخت به مشتری، شمارهٔ پیگیری را ثبت کنید."
+            : "No supplier purchase was made. Refund the customer, then record the reference."}
+        </p>
+      )}
+      {["NO_CHARGE", "REVIEW"].includes(job.state) && job.refundable === false && (
+        <p role="note">
+          {fa
+            ? "احتمال کسر از کیف پول تأمین‌کننده وجود دارد؛ پیش از بازپرداخت، سفارش را در پنل تأمین‌کننده بررسی کنید."
+            : "A supplier debit may exist; check the supplier panel before any refund."}
+        </p>
+      )}
+      {(job.refundable ?? job.state === "AWAITING_FUNDS") && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label>
+            {fa ? "شمارهٔ پیگیری بازپرداخت انجام‌شده" : "Completed refund reference"}{" "}
+            <input
+              className="block rounded-lg border border-border bg-card p-2"
+              value={tracking}
+              onChange={(e) => setTracking(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <Button
+            variant="outline"
+            disabled={busy || tracking.trim().length < 4}
+            onClick={() => void act("refund", { tracking })}
+          >
+            {fa ? "ثبت بازپرداخت" : "Record refund"}
+          </Button>
+        </div>
       )}
       {["SENDING", "PENDING", "UNCERTAIN"].includes(job.state) && (
         <Button variant="outline" disabled={busy} onClick={() => void act("reconcile", {})}>

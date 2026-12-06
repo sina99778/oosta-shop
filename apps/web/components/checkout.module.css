@@ -1101,3 +1101,10 @@
 :global(.dark) .page {
   --c-good-text: #4ade80;
 }
+
+/* Same footprint as a one-item cart (item card + summary), avoiding a load-time layout shift. */
+.pendingLayout {
+  min-height: 26rem;
+  border-radius: var(--radius-card, 1.25rem);
+  background: color-mix(in srgb, var(--c-card) 60%, transparent);
+}

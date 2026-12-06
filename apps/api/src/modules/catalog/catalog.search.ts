@@ -47,7 +47,77 @@ type SearchProduct = {
   exactMatch: number;
 };
 
-export function searchProducts(term: string, { category, featured }: ListProductsQuery) {
+function editDistance(a: string, b: string) {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++)
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+const compact = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/[\s‌-]+/g, "");
+
+// Fallback for misspellings ("chatgptt", "gemeni") once the exact search finds nothing.
+async function typoMatches(term: string, { category, featured }: ListProductsQuery) {
+  const needle = compact(term);
+  if (needle.length < 5 || needle.length > 40) return [];
+  const limit = needle.length >= 8 ? 2 : 1;
+  const products = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      ...(category ? { category: { slug: category } } : {}),
+      ...(featured ? { isFeatured: true } : {}),
+    },
+    select: { id: true, slug: true, name: true, createdAt: true, sortOrder: true },
+    take: 500,
+  });
+  const scored = products
+    .map((product) => {
+      const names = [
+        product.slug,
+        product.name,
+        ...product.slug.split("-"),
+        ...(aliases[product.slug] ?? []),
+      ];
+      const distance = Math.min(
+        ...names
+          .map(compact)
+          .filter(Boolean)
+          .map((name) => editDistance(needle, name)),
+      );
+      return { ...product, exactMatch: 0, distance };
+    })
+    .filter((product) => product.distance <= limit);
+  const best = Math.min(...scored.map((product) => product.distance));
+  return scored
+    .filter((product) => product.distance === best)
+    .sort(
+      (a, b) =>
+        b.sortOrder - a.sortOrder ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    )
+    .map(({ distance: _distance, name: _name, ...product }) => product);
+}
+
+export async function searchProducts(term: string, query: ListProductsQuery) {
+  const exact = await exactSearch(term, query);
+  return exact.length ? exact : typoMatches(term, query);
+}
+
+function exactSearch(term: string, { category, featured }: ListProductsQuery) {
   return prisma.$queryRaw<SearchProduct[]>`
     WITH search AS (SELECT ${normalize(Prisma.sql`${term}::text`)} AS term)
     SELECT p.id, p.slug, p."createdAt", p."sortOrder",

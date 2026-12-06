@@ -365,6 +365,11 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
         )}
       </div>
 
+      {/* Holds the cart's space while the session and cart load, so the footer does not jump. */}
+      {(authLoading || (loading && !data)) && (
+        <div className={styles.pendingLayout} aria-hidden="true" data-cart-pending />
+      )}
+
       {(signedInEmpty || guestEmpty) && <CartEmpty locale={locale} />}
 
       {!authLoading && !sessionError && !user && guestCart.length > 0 && (

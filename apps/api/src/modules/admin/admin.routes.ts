@@ -6,6 +6,11 @@ import { z } from "zod";
 import { AppError } from "../../utils/httpError";
 import { issuePrivateBluInvoice } from "../orders/blu-invoice";
 import { readBluPollStatus } from "../orders/blu-poll-status";
+import {
+  deliverPendingOrder,
+  refundPendingOrder,
+  refundTrackingSchema,
+} from "../orders/paid-pending-admin";
 import { authenticate, requireRole } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { uploadProductImage } from "../../middleware/upload";
@@ -136,6 +141,26 @@ adminRouter.get(
   "/orders/:id/delivery-codes",
   validate({ params: schemas.idParamSchema }),
   ctrl.getOrderDeliveryCodes,
+);
+
+// Paid internal orders that could not be delivered automatically (session only).
+const sessionOnly: import("express").RequestHandler = (req, _res, next) => {
+  if (req.authMethod === "api-key")
+    throw new AppError(403, "FORBIDDEN", "Administrator session required");
+  next();
+};
+adminRouter.post(
+  "/orders/:id/deliver-pending",
+  sessionOnly,
+  validate({ params: schemas.idParamSchema, body: z.object({}).strict() }),
+  async (req, res) => res.json(await deliverPendingOrder(String(req.params.id), req.user!.id)),
+);
+adminRouter.post(
+  "/orders/:id/refund-pending",
+  sessionOnly,
+  validate({ params: schemas.idParamSchema, body: refundTrackingSchema }),
+  async (req, res) =>
+    res.json(await refundPendingOrder(String(req.params.id), req.user!.id, req.body.tracking)),
 );
 
 // Card-to-card receipts (review queue + permanent history)

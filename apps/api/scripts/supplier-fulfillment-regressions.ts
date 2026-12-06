@@ -1457,6 +1457,22 @@ async function main() {
     "REFUNDED",
   );
   assert.equal(buys, 1);
+  const stockCategory = await prisma.category.findFirstOrThrow({
+    where: { products: { some: { id: m.product.id } } },
+  });
+  const inStockList = async () =>
+    (
+      await inject(manualApp, {
+        method: "GET",
+        url: "/products?" + new URLSearchParams({ category: stockCategory.slug, inStock: "true" }),
+      })
+    )
+      .json()
+      .items.map((item: { id: string }) => item.id);
+  assert(
+    (await inStockList()).includes(m.product.id),
+    "Buyable supplier stock is listed by the in-stock filter",
+  );
   const inquiryPlan = await prisma.productPlan.update({
     where: { id: m.product.plans[0].id },
     data: { supplierInquiryOnly: true },
@@ -1468,6 +1484,10 @@ async function main() {
   assert.equal(inquiryProduct.statusCode, 200);
   assert.equal(inquiryProduct.json().product.plans[0].availability, "SUPPLIER_STOCK");
   assert.equal(inquiryProduct.json().product.plans[0].supplierInquiryOnly, true);
+  assert(
+    !(await inStockList()).includes(m.product.id),
+    "Inquiry-only supplier stock must not appear under the in-stock filter",
+  );
   const inquiryCheckout = await call("/supplier-checkout/quotes", { planId: inquiryPlan.id });
   assert.equal(inquiryCheckout.statusCode, 409);
   assert.equal(inquiryCheckout.json().error.code, "SUPPLIER_INQUIRY_ONLY");

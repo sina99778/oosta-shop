@@ -613,6 +613,43 @@ async function deliverVerifiedOrder(
   return { status: "paid" as const, orderId: order.id };
 }
 
+async function recordDigipayTracking(orderId: string, trackingCode: string, type: number) {
+  await prisma.$transaction(async (tx) => {
+    await lockOrder(tx, orderId);
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    if (order.paidAt) return;
+    const metadata = (order.paymentMetadata as Prisma.JsonObject | null) ?? {};
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        paymentMetadata: {
+          ...metadata,
+          digipayTracking: { trackingCode: trackingCode.slice(0, 120), type },
+        },
+      },
+    });
+  });
+}
+
+async function flagDigipayReview(orderId: string, trackingCode: string) {
+  const flagged = await prisma.$transaction(async (tx) => {
+    await lockOrder(tx, orderId);
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    const metadata = (order.paymentMetadata as Prisma.JsonObject | null) ?? {};
+    if (order.paidAt || metadata.paymentReviewRequired === true) return false;
+    await tx.order.update({
+      where: { id: orderId },
+      data: { paymentMetadata: { ...metadata, paymentReviewRequired: true } },
+    });
+    return true;
+  });
+  if (flagged)
+    await notifyAdmin(
+      `تأیید پرداخت دیجی‌پی سفارش #${orderId.slice(-8)} انجام نشد ` +
+        `(کد پیگیری ${trackingCode.slice(0, 40)}). وضعیت را در پنل دیجی‌پی بررسی کنید.`,
+    ).catch(() => {});
+}
+
 export async function handleDigipayCallback(input: {
   providerId: string;
   trackingCode: string;
@@ -655,14 +692,25 @@ export async function handleDigipayCallback(input: {
         ? Math.round(Number(order.totalAmount) * 10)
         : Math.round(Number(order.totalAmount));
 
-  const verification = await verifyDigipayPurchase({
-    trackingCode: input.trackingCode,
-    providerId: order.id,
-    type: input.type,
-    expectedAmountIrr,
-  });
+  // From here a charge may exist: keep the tracking code, and treat a verify that is
+  // rejected or fails as "needs review", not as proof that nothing was charged.
+  await recordDigipayTracking(order.id, input.trackingCode, input.type);
+  let verification: Awaited<ReturnType<typeof verifyDigipayPurchase>>;
+  try {
+    verification = await verifyDigipayPurchase({
+      trackingCode: input.trackingCode,
+      providerId: order.id,
+      type: input.type,
+      expectedAmountIrr,
+    });
+  } catch (error) {
+    await flagDigipayReview(order.id, input.trackingCode);
+    throw error;
+  }
   if (!verification.verified) {
-    return recordVerificationFailure(order.id);
+    const outcome = await recordVerificationFailure(order.id);
+    if (outcome.status === "failed") await flagDigipayReview(order.id, input.trackingCode);
+    return outcome;
   }
 
   const outcome =

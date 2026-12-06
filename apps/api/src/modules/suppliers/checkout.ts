@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { lockOrder } from "../../lib/orderLock";
+import { PRECHECK_REVIEW } from "./manual-admin";
 import { authenticate } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError } from "../../utils/httpError";
@@ -1078,7 +1079,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           orderId: current.id,
           state: { in: closed ? ["AWAITING_PAYMENT", "NO_CHARGE"] : ["AWAITING_PAYMENT"] },
         },
-        data: { state: closed ? "REVIEW" : "READY" },
+        // A late payment reaches REVIEW before any supplier call, so it carries the
+        // pre-purchase marker that lets the admin record a refund safely.
+        data: closed
+          ? { state: "REVIEW", result: { reason: PRECHECK_REVIEW, latePayment: true } }
+          : { state: "READY" },
       });
       return closed;
     });

@@ -161,11 +161,11 @@ export async function HomeSections({
         <div className={styles.wrap}>
           <div className={styles.hero}>
             <figure className={styles.mascot}>
-              {/* The brand image ships in two pre-scaled sizes. */}
+              {/* The brand image ships in three pre-scaled sizes; 480w serves DPR 2 phones. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/brand/oosta-hero-v1-640.webp"
-                srcSet="/brand/oosta-hero-v2-320.webp 320w, /brand/oosta-hero-v1-640.webp 640w"
+                srcSet="/brand/oosta-hero-v2-320.webp 320w, /brand/oosta-hero-v1-480.webp 480w, /brand/oosta-hero-v1-640.webp 640w"
                 width={640}
                 height={640}
                 alt={

@@ -575,9 +575,10 @@ async function computePurchasableRankSets(
         continue;
       }
       const s = sourceStatus.get(plan.id);
-      if (s?.inStock) {
+      // Inquiry-only plans cannot be bought now, so they never count as "in stock".
+      if (s?.inStock && !plan.supplierInquiryOnly) {
         hasStock = true;
-        if (!plan.supplierInquiryOnly && s.checkoutEligible && s.availableStock > 0) {
+        if (s.checkoutEligible && s.availableStock > 0) {
           hasOnline = true;
         }
       }

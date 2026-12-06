@@ -149,7 +149,8 @@ async function main() {
     const smoke = run(
       process.execPath,
       [path.join(root, "node_modules/tsx/dist/cli.mjs"), "apps/api/scripts/smoke.ts"],
-      env,
+      // The smoke suite drives gateway verification through the legacy direct-order route.
+      { ...env, LEGACY_DIRECT_ONLINE_ORDERS: "true" },
     );
     console.log(smoke.slice(smoke.lastIndexOf("[PASS]")));
     console.log(

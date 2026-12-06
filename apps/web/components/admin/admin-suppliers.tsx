@@ -255,7 +255,7 @@ function PricingEditor({
       enabled: false,
       rateSource: "NAVASAN_FREE",
       rates: {},
-      markupPercent: "30",
+      markupPercent: "40",
       minimumProfitIrr: "0",
       fixedCostIrr: "0",
       ttlSeconds: 300,

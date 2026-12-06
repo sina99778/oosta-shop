@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { VariantFields } from "./variant-fields";
 import { SupplierMappingFields } from "./supplier-mapping-fields";
+import { PreferredSupplier } from "./preferred-supplier";
 import type { ProductVariant, SupplierMapping } from "@/lib/product-variant";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
@@ -246,6 +247,9 @@ export function PlanRow({
               token={token}
               fa={fa}
             />
+          )}
+          {source === "SUPPLIER" && plan.id && (
+            <PreferredSupplier planId={plan.id} token={token} fa={fa} />
           )}
           <label className="block text-sm">
             {fa ? "شرایط و ضوابط فعال‌سازی این پلن (اختیاری)" : "Plan activation terms (optional)"}

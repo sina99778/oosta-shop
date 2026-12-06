@@ -24,7 +24,8 @@ import { indicativePrice } from "./pricing";
 import { readVariant, variantKey } from "./variant";
 import { isWalletShortfall, manualUsesLiveWallet, reserveWallet, settleWallet } from "./wallet-budget";
 import { readManualSupplier } from "./manual-payment";
-import { requireAdminUser } from "./manual-admin";
+import { pickPreferred, readPreferredSupplier } from "./preferred-supplier";
+import { PRECHECK_REVIEW, requireAdminUser } from "./manual-admin";
 import { queueOrderEmail } from "../../lib/mailer";
 import { addOrderNotification } from "../orders/order-notifications";
 import { notifyAdmin } from "../../bot";
@@ -320,9 +321,16 @@ export async function selectSupplierPurchase(
       price: indicativePrice(quote.cost, quote.currency, resolved.policy),
     });
   }
-  const selected = locked
-    .filter((q) => q.expiry > Date.now() && (!maximumAmount || q.price.lte(maximumAmount)))
-    .sort((a, b) => a.price.cmp(b.price) || a.offer.supplier.localeCompare(b.offer.supplier))[0];
+  const live = locked
+    .filter((q) => q.expiry > Date.now())
+    .sort((a, b) => a.price.cmp(b.price) || a.offer.supplier.localeCompare(b.offer.supplier));
+  const cheapest = live.find((q) => !maximumAmount || q.price.lte(maximumAmount));
+  // An admin-preferred source is bought when it is within the allowed gap; the customer
+  // is still charged the cheapest source's price.
+  const selected = cheapest && {
+    ...pickPreferred(cheapest, live, await readPreferredSupplier(plan.id)),
+    price: cheapest.price,
+  };
   if (!selected)
     throw new AppError(
       503,
@@ -486,6 +494,23 @@ async function applyResult(id: string, reference: string, raw: unknown) {
         soldAt: new Date(),
       },
     });
+    // The debit already happened, so delivery proceeds; the overage is kept for reconciliation.
+    if (new Prisma.Decimal(result.amount).gt(job.maximumCost))
+      await tx.siteSetting.upsert({
+        where: { key: "supplierAudit.overCap." + id },
+        create: {
+          key: "supplierAudit.overCap." + id,
+          value: JSON.stringify({
+            orderId: job.orderId,
+            supplier: job.supplier,
+            supplierOrderId: result.supplierOrderId,
+            charged: result.amount,
+            cap: job.maximumCost.toString(),
+            currency: result.currency,
+          }),
+        },
+        update: {},
+      });
     const delivered = await tx.supplierFulfillment.update({
       where: { id },
       data: { ...data, state: "DELIVERED" },
@@ -508,6 +533,18 @@ async function applyResult(id: string, reference: string, raw: unknown) {
       updated.state,
       found.supplierOrderId,
     ).catch(() => {});
+  }
+  if (updated.state === "DELIVERED" && found.state !== "DELIVERED") {
+    const overCap = await prisma.siteSetting.findUnique({
+      where: { key: "supplierAudit.overCap." + id },
+    });
+    if (overCap) {
+      const info = JSON.parse(overCap.value) as { charged: string; cap: string; currency: string };
+      void notifyAdmin(
+        `⚠️ هزینهٔ تأمین بالاتر از سقف قلم: ${info.charged} ${info.currency} (سقف ${info.cap})
+سفارش #${found.orderId.slice(-8)} · ${found.supplier}`,
+      ).catch(() => {});
+    }
   }
   return updated;
 }
@@ -795,7 +832,11 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
     if (!valid) {
       await settleWallet(tx, job, "0");
       return {
-        job: await tx.supplierFulfillment.update({ where: { id }, data: { state: "REVIEW" } }),
+        // Marked so an admin can refund it: no purchase endpoint was called.
+        job: await tx.supplierFulfillment.update({
+          where: { id },
+          data: { state: "REVIEW", result: { reason: PRECHECK_REVIEW } },
+        }),
         send: false,
       };
     }

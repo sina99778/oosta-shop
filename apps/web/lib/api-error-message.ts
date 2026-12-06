@@ -52,6 +52,22 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "این سفارش دیگر قابل لغو نیست.",
     "This order can no longer be canceled.",
   ],
+  ORDER_ALREADY_PAID: [
+    "پرداخت این سفارش انجام شده است. وضعیت تحویل را در داشبورد ببین.",
+    "This order has already been paid. Check its delivery in your dashboard.",
+  ],
+  PAYMENT_IN_PROGRESS: [
+    "پرداخت این سفارش هنوز در درگاه باز است. چند دقیقه بعد دوباره تلاش کن.",
+    "This payment is still open at the gateway. Try again in a few minutes.",
+  ],
+  PAYMENT_UNCONFIRMED: [
+    "وضعیت پرداخت قبلی هنوز از درگاه تأیید نشده است. چند دقیقه بعد دوباره تلاش کن یا با پشتیبانی تماس بگیر.",
+    "The previous payment is not confirmed by the gateway yet. Try again shortly or contact support.",
+  ],
+  USE_CART_CHECKOUT: [
+    "پرداخت آنلاین فقط از مسیر سبد خرید انجام می‌شود.",
+    "Online payments are placed through the cart.",
+  ],
   CART_CHANGED: [
     "قیمت یا موجودی تغییر کرده است. گزینه را دوباره بررسی کن.",
     "Price or availability changed. Review the option again.",

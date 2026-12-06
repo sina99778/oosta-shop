@@ -332,7 +332,7 @@ cartRouter.post(
     const subtotal = items.reduce((total, item) => total.add(item.price), new Prisma.Decimal(0));
     if (subtotal.gte("10000000000"))
       throw new AppError(409, "INVOICE_LIMIT", "Split the invoice into smaller orders");
-    const discount = discountFor(subtotal, discountPercent);
+    const discount = discountFor(subtotal, discountPercent, currency);
     const grandTotal = subtotal.sub(discount);
     const netAmounts = allocateOrderAmounts(
       items.map((item) => item.price),

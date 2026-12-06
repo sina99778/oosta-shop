@@ -124,14 +124,16 @@ async function jobFor(reference: string, supplier: string, externalId: string) {
     where: { reference },
     include: { order: { include: { items: { include: { product: { select: { type: true } } } } } } },
   });
-  if (
-    !job ||
-    job.supplier !== supplier ||
-    job.externalId !== externalId ||
-    job.order.items.length !== 1
-  )
+  if (!job || job.supplier !== supplier || job.externalId !== externalId)
     throw new Error("Purchase unavailable");
-  return job;
+  // Combined checkout links each supplier job to its own line; legacy single-line orders have no link.
+  const item = job.orderItemId
+    ? job.order.items.find((entry) => entry.id === job.orderItemId)
+    : job.order.items.length === 1
+      ? job.order.items[0]
+      : undefined;
+  if (!item || item.quantity !== 1) throw new Error("Purchase unavailable");
+  return { ...job, item };
 }
 async function retain(reference: string, raw: unknown) {
   await prisma.supplierFulfillment.update({
@@ -338,7 +340,7 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
           job.quoteId !== input.quoteId
         )
           throw new Error("Purchase unavailable");
-        type = job.order.items[0].product.type;
+        type = job.item.product.type;
         inviteEmail = job.customerEmail?.trim() || null;
         const offer = await currentOffer(supplier, input.externalId);
         if (inviteEmail && (!emailInvite || !offer.requiresCustomerEmail))
@@ -482,7 +484,7 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
         return venteResult(
           row.order,
           { reference: input.reference, externalId: input.externalId },
-          job.order.items[0].product.type,
+          job.item.product.type,
         );
       } catch {
         return missing();
