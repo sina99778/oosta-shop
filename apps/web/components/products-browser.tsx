@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CatalogFilterDrawer } from "./catalog-filter-drawer";
+import { localizeCategoryName } from "@/lib/category-names";
 import { ProductSearchForm } from "./product-search-form";
 import { fetchJson } from "@/lib/seo";
 import { getSiteSettings, telegramSupportHref } from "@/lib/settings";
@@ -106,17 +107,6 @@ export async function ProductsBrowser({
     if (targetPage > 1) next.set("page", String(targetPage));
     return `/${locale}/products${next.size ? `?${next}` : ""}`;
   }
-  const categoryLabels: Record<string, string> = fa
-    ? {
-        "ai-accounts": "هوش مصنوعی",
-        "software-licenses": "نرم‌افزار و لایسنس",
-        "gift-cards": "گیفت‌کارت",
-      }
-    : {
-        "ai-accounts": "AI tools",
-        "software-licenses": "Software & licenses",
-        "gift-cards": "Gift cards",
-      };
   const filtered = Boolean(access || delivery || inStock || duration || maxPrice);
   const accessOptions: [string, string][] = [
     ["", fa ? "همه" : "Any"],
@@ -213,7 +203,7 @@ export async function ProductsBrowser({
                   href={catalogHref(c.slug)}
                   aria-current={category === c.slug ? "page" : undefined}
                 >
-                  <span>{categoryLabels[c.slug] ?? c.name}</span>
+                  <span>{localizeCategoryName(c.slug, c.name, locale)}</span>
                   {!term && (
                     <span className={styles.categoryCount}>
                       {c.productCount.toLocaleString(locale)}

@@ -20,7 +20,7 @@ import {
 import type { SupplierCheckout } from "../suppliers/checkout";
 import { getGatewayConfig, isOnlinePaymentBlocked } from "../../lib/gatewayConfig";
 import { lockOrder } from "../../lib/orderLock";
-import { notifyAdmin, notifySupplierReceipt } from "../../bot";
+import { notifyAdmin, notifyOrderCreated, notifyOrderReceipt } from "../../bot";
 import { readManualSupplier } from "../suppliers/manual-payment";
 import { readCartCard } from "./cart-state";
 import { assertNoWelcomeCheckout } from "./welcome-gift";
@@ -29,7 +29,7 @@ import { readBluInvoice, reserveBluInvoice } from "./blu-invoice";
 import { claimAvailableStock, releaseExpiredBluStock } from "./blu-stock";
 import { canDeliverPrivateBluStock } from "./blu-private-stock";
 import { renewalEstimate } from "./renewals";
-import { addOrderNotification } from "./order-notifications";
+import { queueOrderEmail } from "../../lib/mailer";
 import { recordStorefrontStep } from "../analytics/analytics.service";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 
@@ -137,7 +137,8 @@ async function serializeOrderDetail(order: OrderWithItems) {
         order.paymentStatus === "REFUNDED";
       const delivered =
         !itemRefunded &&
-        (paid || (order.paidAt !== null && item.fulfilledItems.some((unit) => unit.status === "SOLD")));
+        (paid ||
+          (order.paidAt !== null && item.fulfilledItems.some((unit) => unit.status === "SOLD")));
       const deliveryStatus = itemRefunded
         ? ("REFUNDED" as const)
         : delivered
@@ -361,6 +362,7 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
       return created;
     });
     if (holdBluStock) invalidateCatalogCache();
+    void notifyOrderCreated(order.id);
     const amount = Number(order.totalAmount);
     return {
       order: { id: order.id, totalAmount: amount, currency, paymentStatus: order.paymentStatus },
@@ -415,6 +417,7 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
       ...(payment.verificationContext ? { paymentMetadata: payment.verificationContext } : {}),
     },
   });
+  void notifyOrderCreated(order.id);
 
   return {
     order: {
@@ -428,7 +431,9 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
 }
 
 export async function deliverOrder(orderId: string, refId: string | null): Promise<boolean> {
-  const delivered = await prisma.$transaction((tx) => deliverOrderInTransaction(tx, orderId, refId));
+  const delivered = await prisma.$transaction((tx) =>
+    deliverOrderInTransaction(tx, orderId, refId),
+  );
   if (delivered) {
     invalidateCatalogCache();
     void recordStorefrontStep("payment_succeeded", "").catch(() => {});
@@ -476,7 +481,7 @@ export async function deliverOrderInTransaction(
     where: { id: orderId },
     data: { paymentStatus: "PAID", paidAt: new Date(), paymentRefId: refId },
   });
-  if (!privateStockQa) await addOrderNotification(tx, order.userId, orderId, "ORDER_DELIVERED");
+  if (!privateStockQa) await queueOrderEmail(tx, orderId, "ORDER_DELIVERED");
   if (privateStockQa)
     await tx.supplierQaAttempt.updateMany({
       where: { orderId, state: "AWAITING_PAYMENT" },
@@ -556,15 +561,26 @@ async function deliverVerifiedOrder(
       (order.paymentProvider === "ZARINPAL" || order.paymentProvider === "DIGIPAY") &&
       metadata?.cartStockHeld === true
     ) {
-      // A positively verified late charge must remain visible for reconciliation.
-      const saved = await prisma.order.updateMany({
-        where: { id: order.id, paymentStatus: "EXPIRED" },
-        data: {
-          paymentStatus: "PAID_PENDING_FULFILLMENT",
-          paymentRefId: refId,
-          paidAt: new Date(),
-          paymentMetadata: { ...metadata, lateCartPayment: true },
-        },
+      // A positively verified late charge must remain visible for reconciliation. Merge
+      // into the current metadata under the order lock: the caller's copy predates the
+      // DigiPay tracking code recorded during this callback.
+      const saved = await prisma.$transaction(async (tx) => {
+        await lockOrder(tx, order.id);
+        const current = await tx.order.findUniqueOrThrow({
+          where: { id: order.id },
+          select: { paymentStatus: true, paymentMetadata: true },
+        });
+        if (current.paymentStatus !== "EXPIRED") return { count: 0 };
+        const latest = (current.paymentMetadata as Prisma.JsonObject | null) ?? {};
+        return tx.order.updateMany({
+          where: { id: order.id, paymentStatus: "EXPIRED" },
+          data: {
+            paymentStatus: "PAID_PENDING_FULFILLMENT",
+            paymentRefId: refId,
+            paidAt: new Date(),
+            paymentMetadata: { ...latest, lateCartPayment: true },
+          },
+        });
       });
       if (saved.count) {
         void notifyAdmin(
@@ -643,8 +659,9 @@ async function flagDigipayReview(orderId: string, trackingCode: string) {
     });
     return true;
   });
+  // Fire and forget: a slow Telegram call must not hold the buyer's gateway redirect.
   if (flagged)
-    await notifyAdmin(
+    void notifyAdmin(
       `تأیید پرداخت دیجی‌پی سفارش #${orderId.slice(-8)} انجام نشد ` +
         `(کد پیگیری ${trackingCode.slice(0, 40)}). وضعیت را در پنل دیجی‌پی بررسی کنید.`,
     ).catch(() => {});
@@ -919,12 +936,10 @@ export async function uploadReceipt(
       ok: true,
       receiptId: receipt.id,
       paymentStatus: "PENDING_REVIEW" as const,
-      manual: !!manual,
     };
   });
-  const { manual, ...response } = saved;
-  if (manual) void notifySupplierReceipt(saved.receiptId, orderId);
-  return response;
+  void notifyOrderReceipt(saved.receiptId, orderId);
+  return saved;
 }
 
 // Public payment configuration the storefront uses to decide which methods to offer.

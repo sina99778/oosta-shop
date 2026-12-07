@@ -138,7 +138,10 @@ function SupplierJob({
   return (
     <div className="mt-4 space-y-3">
       <p>
-        {job.product} · {job.plan} · <bdi>{job.supplier}</bdi> · {job.state}
+        {job.product} · {job.plan} · <bdi>{job.supplier}</bdi> ·{" "}
+        {job.state === "AWAITING_STOCK"
+          ? fa ? "در انتظار موجودی یا قیمت قابل‌خرید" : "Waiting for stock or an eligible price"
+          : job.state}
       </p>
       <p>
         {fa ? "مبلغ سفارش" : "Order amount"} {formatPrice(Number(job.amount), "IRR", locale)} ·{" "}

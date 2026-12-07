@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatPrice } from "@/lib/format";
+import { localizeCategoryName } from "@/lib/category-names";
 import { productImageUrl } from "@/lib/api";
 import { availabilityOf, availabilityLabel } from "@/lib/product-availability";
 import type { Locale } from "@/lib/i18n";
@@ -39,13 +40,6 @@ export function ProductCard({
   const image = productImageUrl(product);
   const fa = locale === "fa";
   const availability = availabilityOf(product);
-  const categoryNames: Record<string, string> = fa
-    ? {
-        "ai-accounts": "هوش مصنوعی",
-        "software-licenses": "نرم‌افزار و لایسنس",
-        "gift-cards": "گیفت‌کارت",
-      }
-    : {};
   return (
     <Link
       href={{
@@ -68,6 +62,8 @@ export function ProductCard({
               <img
                 src={image}
                 alt=""
+                width={56}
+                height={56}
                 loading={priority ? "eager" : "lazy"}
                 decoding="async"
                 fetchPriority={priority ? "high" : "low"}
@@ -92,7 +88,7 @@ export function ProductCard({
           <bdi>{product.name}</bdi>
         </h3>
         <p className={styles.cardMeta}>
-          {categoryNames[product.category.slug] ?? product.category.name}
+          {localizeCategoryName(product.category.slug, product.category.name, locale)}
           {product.pricePlanId && product.priceDurationDays != null
             ? fa
               ? ` · ${product.priceDurationDays.toLocaleString("fa")} روز`

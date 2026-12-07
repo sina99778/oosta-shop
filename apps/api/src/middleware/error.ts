@@ -57,6 +57,17 @@ export function errorHandler(
       statusCode = 404;
       code = "NOT_FOUND";
       message = "Record not found";
+    } else if (err.code === "P2034") {
+      // Serialization failure or deadlock: retryable, and logged below for monitoring.
+      statusCode = 409;
+      code = "TRANSACTION_CONFLICT";
+      message = "The request conflicted with another update. Please retry.";
+      console.error(err);
+    } else if (err.code === "P2024" || err.code === "P2028") {
+      // Connection pool exhausted or interactive transaction timed out.
+      statusCode = 503;
+      code = "SERVICE_UNAVAILABLE";
+      message = "The service is temporarily busy. Please retry shortly.";
     } else {
       statusCode = 400;
       code = "DATABASE_ERROR";

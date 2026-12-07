@@ -508,6 +508,22 @@ async function main() {
     (await post("/supplier-checkout/orders", { quoteId: firm.id, amount: 1 })).statusCode,
     400,
   );
+  const soldOutAdapter = customer.registry.get("canboso2")!;
+  const quoteBeforeSellout = soldOutAdapter.quote;
+  const fallbackAdapter = customer.registry.get("ventebot")!;
+  const fallbackQuoteBeforeSellout = fallbackAdapter.quote;
+  soldOutAdapter.quote = async () => { throw Error("synthetic supplier sold out"); };
+  fallbackAdapter.quote = soldOutAdapter.quote;
+  try {
+    const soldOut = await post("/supplier-checkout/orders", { quoteId: firm.id });
+    assert.equal(soldOut.statusCode, 409, "a live sellout must block a previously issued invoice");
+    assert.equal(soldOut.json().error.code, "OUT_OF_STOCK");
+    assert.equal((await prisma.supplierCheckoutQuote.findUniqueOrThrow({ where: { id: firm.id } })).orderId, null);
+    assert.equal(buys, 0);
+  } finally {
+    soldOutAdapter.quote = quoteBeforeSellout;
+    fallbackAdapter.quote = fallbackQuoteBeforeSellout;
+  }
   const consumed = await Promise.all([
     post("/supplier-checkout/orders", { quoteId: firm.id }),
     post("/supplier-checkout/orders", { quoteId: firm.id }),
@@ -982,6 +998,73 @@ async function main() {
       .state,
     "REVIEW",
   );
+  const manualCredit = await createCard();
+  assert.equal(manualCredit.opened.statusCode, 201);
+  const creditOrder = await prisma.order.findUniqueOrThrow({ where: { id: manualCredit.opened.json().order.id } });
+  const creditReceipt = await uploadReceipt(card.user.id, creditOrder.id, {
+    buffer: Buffer.from("synthetic"), mimetype: "image/png",
+  }, "001234");
+  const creditDigest = createHash("sha256").update(creditOrder.id).digest("hex");
+  await prisma.bluBankObservation.create({ data: {
+    transactionDigest: creditDigest, trackingDigest: creditDigest,
+    invoiceKey: creditOrder.bluInvoiceKey!, occurredAt: new Date(),
+    matchedOrderId: creditOrder.id, reviewRequired: true,
+  } });
+  await assert.rejects(approveReceipt(creditReceipt.receiptId, {}, true));
+  await assert.rejects(approveReceipt(creditReceipt.receiptId, { confirmBankCredit: true, note: "Checked transaction in bank" }, false, card.user.id));
+  await assert.rejects(approveReceipt(creditReceipt.receiptId, { confirmBankCredit: true }, false, admin.id));
+  await approveReceipt(creditReceipt.receiptId, { confirmBankCredit: true, note: "Checked transaction in bank" }, false, admin.id);
+  assert.match((await prisma.receipt.findUniqueOrThrow({ where: { id: creditReceipt.receiptId } })).reviewerNote!, /^Blu manual review: /);
+  assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: creditOrder.id } })).paymentStatus, "PAID_PENDING_FULFILLMENT");
+  const delayedJob = await prisma.supplierFulfillment.findFirstOrThrow({
+    where: { orderId: creditOrder.id },
+  });
+  const vendor = delayedJob.supplier as SupplierId;
+  const vendorCatalog = catalog(vendor, delayedJob.maximumCost.toString(), delayedJob.fingerprint);
+  const setDelayedStock = async (stock: number, cost = delayedJob.maximumCost.toString()) => {
+    const next = { ...vendorCatalog, fetchedAt: new Date().toISOString() };
+    next.offers = next.offers.map((offer) => ({ ...offer, stock, cost }));
+    await prisma.siteSetting.update({
+      where: { key: "suppliers.catalog." + vendor },
+      data: { value: JSON.stringify(next) },
+    });
+  };
+  await prisma.supplierFulfillment.update({
+    where: { id: delayedJob.id },
+    data: { expiresAt: new Date(Date.now() - 300000) },
+  });
+  await setDelayedStock(0);
+  const beforeRestock = buys;
+  await cardApp.locals.supplierCheckout.sweep();
+  assert.deepEqual((await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id: delayedJob.id } })).result, { reason: "AWAITING_STOCK" });
+  assert.equal(buys, beforeRestock);
+  const makeRetryDue = () => prisma.supplierFulfillment.update({
+    where: { id: delayedJob.id },
+    data: { updatedAt: new Date(Date.now() - 120000) },
+  });
+  await makeRetryDue();
+  await setDelayedStock(5, delayedJob.maximumCost.add(1).toString());
+  await cardApp.locals.supplierCheckout.sweep();
+  assert.equal(buys, beforeRestock, "restock at a higher price must not spend");
+  await makeRetryDue();
+  await setDelayedStock(5);
+  const delayedAdapter = card.registry.get(vendor)!;
+  delayedAdapter.capabilities.walletExposure = true;
+  delayedAdapter.walletBalance = async () => ({ amount: "100", currency: "USD" });
+  await cardApp.locals.supplierCheckout.sweep();
+  assert.equal((await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id: delayedJob.id } })).state, "AWAITING_FUNDS");
+  assert.equal(buys, beforeRestock, "restock must respect the authorized wallet exposure");
+  delayedAdapter.capabilities.walletExposure = false;
+  await prisma.supplierFulfillment.update({
+    where: { id: delayedJob.id },
+    data: { state: "REVIEW", result: { reason: "AWAITING_STOCK" }, walletExposure: "9" },
+  });
+  await makeRetryDue();
+  await Promise.all([cardApp.locals.supplierCheckout.sweep(), cardApp.locals.supplierCheckout.sweep()]);
+  assert.equal(buys, beforeRestock + 1, "concurrent restock checks must buy once");
+  const deliveredAfterRestock = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id: delayedJob.id } });
+  assert.equal(deliveredAfterRestock.state, "DELIVERED");
+  assert.equal(deliveredAfterRestock.reference, delayedJob.reference);
   console.log(
     "PASS: customer HTTP quote binding/expiry, one payment session, verified-only purchase, callback/replay denial, vault delivery, restart lookup recovery, fair worker scheduling and signed Blu card settlement; empty production registry closed",
   );
@@ -1396,6 +1479,10 @@ async function main() {
   );
   assert.equal(await prisma.emailOutbox.count({ where: { orderId, kind: "ORDER_DELIVERED" } }), 1);
   await assert.rejects(refundManualSupplier(manualJob.id, manualAdmin.id, "123456"));
+  await prisma.emailOutbox.updateMany({
+    where: { orderId, kind: "ORDER_DELIVERED" },
+    data: { nextAt: new Date(0) },
+  });
   await sendNextOrderEmail(async () => {
     throw new Error("Synthetic SMTP failure");
   });
@@ -1499,6 +1586,36 @@ async function main() {
     "PASS: inquiry-only supplier stock remains visible without starting checkout or purchase",
   );
   Object.assign(env, { SUPPLIER_MANUAL_APPROVAL: false });
+  const automatic = await fixture();
+  const automaticJob = await job(automatic);
+  const automaticAdapter = automatic.registry.get("canboso2")!;
+  automaticAdapter.capabilities.walletExposure = true;
+  automaticAdapter.capabilities.autoLiveWallet = true;
+  let actualWallet = "3";
+  automaticAdapter.walletBalance = async () => ({ amount: actualWallet, currency: "USD" });
+  m.registry.set("canboso2", automaticAdapter);
+  await prisma.supplierWalletBudget.update({
+    where: { supplier: "canboso2" },
+    data: { enabled: true, remainingAmount: "1", activeReference: null },
+  });
+  assert.equal((await processSupplierFulfillment(automaticJob.id, automatic.registry)).state, "AWAITING_FUNDS");
+  const chargeData = "supplier_buy_" + automaticJob.id;
+  const chargeButton = () => messages.find((msg) => msg.chat_id === chatId &&
+    msg.reply_markup?.inline_keyboard.flat().some((b) => b.callback_data === chargeData && b.text === "شارژ کردم"));
+  for (let attempt = 0; attempt < 30 && !chargeButton(); attempt++) await delay(50);
+  assert(chargeButton(), "A paid automatic order with a real wallet shortfall must alert the admin with a charge button");
+  await tap(chargeData, chatId + 1);
+  await tap(chargeData);
+  assert.equal(buys, 0);
+  actualWallet = "12";
+  await Promise.all([tap(chargeData), tap(chargeData)]);
+  assert.equal(buys, 1, "The button must use the live wallet immediately and dispatch once");
+  assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: automatic.order.id } })).paymentStatus, "PAID");
+  assert.equal(
+    await prisma.emailOutbox.count({ where: { orderId: automatic.order.id, kind: "ORDER_DELIVERED" } }),
+    1,
+    "Automatic supplier delivery must queue one customer email even after concurrent retries",
+  );
   console.log(
     "PASS: unfunded manual checkout, admin-only receipt approval and purchase, Blu isolation, cost increase, funding idempotency, concurrent final delivery and email outbox",
   );

@@ -1381,13 +1381,24 @@
 }
 .receiptSide .receiptActions {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
 }
 .receiptSide .receiptActions > div {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+.receiptSide .receiptActions > div > button {
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  padding: 8px;
+}
+.receiptReviewHint {
+  color: var(--c-muted);
+  font-size: 0.75rem;
+  line-height: 1.65;
 }
 @media (min-width: 1100px) {
   .receipt[data-layout="review"] {
@@ -1572,6 +1583,7 @@
   width: 100%;
 }
 .receiptSide .filterField input {
+  min-width: 0;
   width: 100%;
 }
 

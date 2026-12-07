@@ -3,7 +3,7 @@ import { z } from "zod";
 import { env } from "../../config/env";
 import type { GatewayConfig } from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
-import { addOrderNotification } from "../orders/order-notifications";
+import { queueOrderEmail } from "../../lib/mailer";
 import { readVariant, variantKey } from "./variant";
 import { createHash } from "node:crypto";
 
@@ -133,7 +133,7 @@ export async function confirmManualSupplierPayment(
       where: { id: { in: internalItemIds }, status: "RESERVED" },
       data: { status: "SOLD", soldAt: new Date() },
     });
-    await addOrderNotification(tx, order.userId, order.id, "ORDER_DELIVERED", `${order.id}:internal`);
+    await queueOrderEmail(tx, order.id, "ORDER_DELIVERED", `${order.id}:internal`);
   }
   await tx.order.update({
     where: { id: order.id },

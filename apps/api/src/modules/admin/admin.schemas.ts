@@ -122,7 +122,7 @@ export const receiptsQuerySchema = z.object({
 });
 
 export const reviewReceiptSchema = z
-  .object({ note: z.string().trim().max(500).optional() })
+  .object({ note: z.string().trim().max(500).optional(), confirmBankCredit: z.literal(true).optional() })
   .optional()
   .transform((v) => v ?? {});
 

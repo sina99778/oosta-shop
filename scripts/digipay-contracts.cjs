@@ -31,6 +31,7 @@ async function main() {
 
   // 2. Local synthetic DigiPay UPG server (zero external network calls)
   let tokenCalls = 0;
+  let revokedFirstToken = false;
   let lastTicketHeaders = null;
   let lastTicketBody = null;
   let lastDeliverBody = null;
@@ -50,12 +51,21 @@ async function main() {
       assert(raw.includes("grant_type") && raw.includes("password"));
       assert(raw.includes("merchant-user") && raw.includes("merchant-pass"));
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ access_token: "dp-token-123", expires_in: 3600 }));
+      res.end(
+        JSON.stringify({
+          access_token: tokenCalls === 1 ? "dp-token-123" : "dp-token-fresh",
+          expires_in: 3600,
+        }),
+      );
       return;
     }
 
     if (req.method === "POST" && url.pathname === "/digipay/api/tickets/business") {
       assert.equal(url.searchParams.get("type"), "11");
+      if (revokedFirstToken && req.headers.authorization === "Bearer dp-token-123") {
+        res.writeHead(401).end();
+        return;
+      }
       lastTicketHeaders = req.headers;
       lastTicketBody = JSON.parse(raw);
       res.writeHead(200, { "content-type": "application/json" });
@@ -173,6 +183,23 @@ async function main() {
     assert.deepEqual(lastDeliverBody.products, ["ChatGPT Plus"]);
 
     console.log("PASS: DigiPay UPG normalization, OAuth token caching, ticket, verify and deliver");
+
+    // A token revoked before its cached expiry is replaced once, not reused for an hour.
+    revokedFirstToken = true;
+    const retried = await createDigipayTicket(
+      {
+        orderId: "ord_test_revoked",
+        amountIrr: 19389500,
+        cellNumber: "09999124378",
+        callbackUrl: "https://oostaai.store/api/payments/digipay/callback",
+        items: [{ productCode: "plan_1", brand: "ChatGPT Plus", count: 1 }],
+      },
+      cfg,
+    );
+    assert.equal(retried.ticket, "ticket-abc-999");
+    assert.equal(tokenCalls, 2, "A 401 refreshes the OAuth token exactly once");
+    assert.equal(lastTicketHeaders.authorization, "Bearer dp-token-fresh");
+    console.log("PASS: DigiPay drops a revoked OAuth token and retries once");
   } finally {
     server.close();
   }

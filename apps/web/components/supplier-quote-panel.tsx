@@ -229,7 +229,7 @@ export function SupplierQuotePanel({
                 : "This price is an estimate until the quote expires."}
           </p>
           {canBuyFirmQuote(quote, plan.id) &&
-            (quote.methods?.online || quote.methods?.cardToCard) && (
+            (quote.methods?.online || quote.methods?.digipay || quote.methods?.cardToCard) && (
               <Button type="button" onClick={addToCart} disabled={busy} className="mt-3 w-full">
                 {fa ? "افزودن به سبد خرید" : "Add to cart"}
               </Button>

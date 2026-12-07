@@ -738,6 +738,10 @@ async function main() {
     .order.items.find((i: { product: { name: string } }) => i.product.name === "ChatGPT Internal");
   assert.equal(intDetailItem.deliveryStatus, "DELIVERED");
   assert.equal(intDetailItem.credentials[0].licenseKey, "INT-KEY-COMBINED-1");
+  assert.equal(
+    await prisma.emailOutbox.count({ where: { orderId: mixedOrderId, kind: `ORDER_DELIVERED:${mixedOrderId}:internal` } }),
+    1,
+  );
 
   const mixedCanvaJob = await prisma.supplierFulfillment.findFirstOrThrow({
     where: { orderId: mixedOrderId },

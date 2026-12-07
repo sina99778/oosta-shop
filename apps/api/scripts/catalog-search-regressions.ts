@@ -70,6 +70,8 @@ async function main() {
     ["چت‌جی پی تي", chatgpt],
     ["chatgtp", chatgpt],
     ["chatgbt", chatgpt],
+    ["gork", grok],
+    ["cluade", claude],
     ["كلود", claude],
     ["كانوا", canva],
     ["نتفليكس", netflix],

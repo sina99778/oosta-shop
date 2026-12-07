@@ -93,6 +93,7 @@ export function HomeCompare({ locale, products }: { locale: Locale; products: Co
           id={`${tabsId}-panel`}
           role="tabpanel"
           aria-labelledby={products.length > 1 ? `${tabsId}-tab-${active}` : undefined}
+          className={styles.tableScroll}
         >
           <table className={styles.table}>
             <caption className="sr-only">
@@ -143,7 +144,7 @@ export function HomeCompare({ locale, products }: { locale: Locale; products: Co
                     <Link
                       prefetch={false}
                       href={row.href}
-                      className="oosta-button inline-flex h-9 items-center px-3.5 text-sm"
+                      className="oosta-button inline-flex min-h-11 items-center px-3.5 text-sm"
                       data-button-variant={row.plan.id === recommended ? "primary" : "outline"}
                     >
                       {choose}
@@ -183,7 +184,7 @@ export function HomeCompare({ locale, products }: { locale: Locale; products: Co
                   <Link
                     prefetch={false}
                     href={row.href}
-                    className="oosta-button inline-flex h-9 items-center px-3.5 text-sm"
+                    className="oosta-button inline-flex min-h-11 items-center px-3.5 text-sm"
                     data-button-variant={row.plan.id === recommended ? "primary" : "outline"}
                   >
                     {choose}

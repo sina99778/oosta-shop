@@ -258,6 +258,7 @@ export function Header({
           variant="outline"
           type="button"
           size="sm"
+          className="min-h-11"
           disabled={loggingOut}
           onClick={async () => {
             setLogoutError(null);

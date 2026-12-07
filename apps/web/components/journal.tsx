@@ -276,6 +276,9 @@ export function JournalArticle({
           src={assetUrl(`/blog-cover/${post.id}`)}
           alt={post.coverAlt ?? ""}
           className={styles.articleCover}
+          width={1600}
+          height={900}
+          fetchPriority="high"
           decoding="async"
         />
       )}

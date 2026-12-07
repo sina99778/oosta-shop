@@ -25,6 +25,8 @@ import { api, ApiError } from "../../web/lib/api";
 import { safeReturnPath } from "../../web/lib/navigation";
 import { createBackup, createEncryptedBackup, restoreFromFile } from "../src/lib/backup";
 import { env } from "../src/config/env";
+import { errorHandler } from "../src/middleware/error";
+import { Prisma } from "@prisma/client";
 
 async function main() {
   assert.equal(process.env.ISOLATED_REGRESSION_DB, "1", "Use the isolated test runner");
@@ -161,6 +163,38 @@ async function main() {
     }),
     1,
   );
+  const refundedLines = await prisma.orderItem.findMany({ where: { orderId: card.id } });
+  assert(refundedLines.length > 0);
+  for (const line of refundedLines) {
+    assert(line.refundedAmount.eq(line.lineTotal), "undo must record the refunded amount");
+    assert(line.refundedAt, "undo must record when the refund was made");
+  }
+  await assert.rejects(rejectReceipt(approved.id, {}), { code: "ALREADY_REVIEWED" });
+  const paidPending = await order("CARD_TO_CARD");
+  const paidPendingReceipt = await uploadReceipt(user.id, paidPending.id, mixedCaseFile);
+  await prisma.order.update({
+    where: { id: paidPending.id },
+    data: { paymentStatus: "PAID_PENDING_FULFILLMENT", paidAt: new Date() },
+  });
+  await prisma.receipt.update({
+    where: { id: paidPendingReceipt.receiptId },
+    data: { status: "APPROVED" },
+  });
+  await assert.rejects(rejectReceipt(paidPendingReceipt.receiptId, {}), {
+    code: "ORDER_NOT_REJECTABLE",
+  });
+  assert.equal(
+    (await prisma.receipt.findUniqueOrThrow({ where: { id: paidPendingReceipt.receiptId } }))
+      .status,
+    "APPROVED",
+  );
+  assert.equal(
+    (await prisma.order.findUniqueOrThrow({ where: { id: paidPending.id } })).paymentStatus,
+    "PAID_PENDING_FULFILLMENT",
+  );
+  console.log(
+    "PASS: receipt rejection records refunds, refuses replays and cannot rewrite paid-pending orders",
+  );
   await assert.rejects(deliverOrder(card.id, "retry"));
   const refunded = await getOrderDetail(user.id, card.id);
   assert.equal(refunded.cardToCard, null, "Closed orders must not return payment instructions");
@@ -173,6 +207,27 @@ async function main() {
     headers: { authorization: `Bearer ${forgedAdminRole}` },
   });
   assert.equal(forbidden.statusCode, 403, "Current database role must override a stale admin JWT");
+  const digipayReturn = await inject(app, {
+    method: "GET",
+    url: "/payments/digipay/callback",
+    remoteAddress: "203.0.113.42",
+  });
+  assert.equal(digipayReturn.statusCode, 303);
+  assert.match(String(digipayReturn.headers["cache-control"]), /private.*no-store/);
+  const beacons = [];
+  for (let i = 0; i < 121; i++)
+    beacons.push(
+      (
+        await inject(app, {
+          method: "POST",
+          url: "/track",
+          remoteAddress: "203.0.113.43",
+          payload: { path: "/fa" },
+        })
+      ).statusCode,
+    );
+  assert.equal(beacons.filter((code) => code === 204).length, 120);
+  assert.equal(beacons.at(-1), 429, "the analytics beacon has its own per-client budget");
   const inventoryAdmin = await prisma.user.create({
     data: { name: "Inventory admin fixture", passwordHash: "unused", role: "ADMIN" },
   });
@@ -374,6 +429,43 @@ async function main() {
   );
   assert(signal);
   globalThis.fetch = originalFetch;
+  // Pool exhaustion, transaction timeouts and write conflicts are server-side faults or
+  // retryable conflicts, not client mistakes.
+  const prismaStatus = (prismaCode: string) => {
+    let status = 0;
+    let body: { error: { code: string } } | undefined;
+    const res = {
+      status(value: number) {
+        status = value;
+        return res;
+      },
+      json(value: typeof body) {
+        body = value;
+        return res;
+      },
+    };
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      errorHandler(
+        new Prisma.PrismaClientKnownRequestError("synthetic", {
+          code: prismaCode,
+          clientVersion: "synthetic",
+        }),
+        {} as never,
+        res as never,
+        () => {},
+      );
+    } finally {
+      console.error = originalError;
+    }
+    return [status, body?.error.code];
+  };
+  assert.deepEqual(prismaStatus("P2024"), [503, "SERVICE_UNAVAILABLE"]);
+  assert.deepEqual(prismaStatus("P2028"), [503, "SERVICE_UNAVAILABLE"]);
+  assert.deepEqual(prismaStatus("P2034"), [409, "TRANSACTION_CONFLICT"]);
+  assert.deepEqual(prismaStatus("P2002"), [409, "CONFLICT"]);
+  assert.deepEqual(prismaStatus("P2003"), [400, "DATABASE_ERROR"]);
   console.log(
     "PASS: password, Persian phone, return paths, invalid JSON and request timeout contracts",
   );

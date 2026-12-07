@@ -9,6 +9,7 @@ import {
   type SupplierId,
 } from "./catalog";
 import type { SupplierAdapter, SupplierRegistry } from "./fulfillment";
+import { supplierDeliveryType } from "./variant";
 import { reservedWallet, walletAllowance } from "./wallet-budget";
 
 type LiveSupplier = "canboso" | "canboso2" | "ventebot";
@@ -122,7 +123,13 @@ function credential(line: string, type: "ACCOUNT" | "LICENSE" | "GIFTCARD") {
 async function jobFor(reference: string, supplier: string, externalId: string) {
   const job = await prisma.supplierFulfillment.findUnique({
     where: { reference },
-    include: { order: { include: { items: { include: { product: { select: { type: true } } } } } } },
+    include: {
+      order: {
+        include: {
+          items: { include: { product: { select: { type: true } }, plan: { select: { variant: true } } } },
+        },
+      },
+    },
   });
   if (!job || job.supplier !== supplier || job.externalId !== externalId)
     throw new Error("Purchase unavailable");
@@ -289,12 +296,13 @@ export function canbosoSlotResult(
     credential: canbosoSlotCredential(data.order.orderCode, customerEmail),
   };
 }
-export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
+export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): SupplierAdapter {
   const emailInvite = supplier === "canboso" || supplier === "canboso2";
   return {
     capabilities: {
       priceCeiling: false,
       walletExposure: true,
+      autoLiveWallet,
       idempotency: true,
       lookup: true,
       ...(emailInvite ? { emailInvite: true } : {}),
@@ -314,7 +322,8 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
         cost.lte(0) ||
         cost.gt(input.maximumCost) ||
         (!input.estimateWithoutWallet &&
-          (wallet.lt(cost) || wallet.gt(await walletAllowance(supplier, input.currency))))
+          (wallet.lt(cost) ||
+            (!autoLiveWallet && wallet.gt(await walletAllowance(supplier, input.currency)))))
       )
         throw new Error("Wallet unavailable");
       // Local customer price validity, not an upstream price lock.
@@ -340,7 +349,7 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
           job.quoteId !== input.quoteId
         )
           throw new Error("Purchase unavailable");
-        type = job.item.product.type;
+        type = supplierDeliveryType(supplier, job.item.product.type, job.item.plan.variant);
         inviteEmail = job.customerEmail?.trim() || null;
         const offer = await currentOffer(supplier, input.externalId);
         if (inviteEmail && (!emailInvite || !offer.requiresCustomerEmail))
@@ -484,7 +493,7 @@ export function walletAdapter(supplier: LiveSupplier): SupplierAdapter {
         return venteResult(
           row.order,
           { reference: input.reference, externalId: input.externalId },
-          job.item.product.type,
+          supplierDeliveryType(supplier, job.item.product.type, job.item.plan.variant),
         );
       } catch {
         return missing();
@@ -497,7 +506,7 @@ export function liveSupplierRegistry(): SupplierRegistry {
   if (process.env.OOSTA_SUPPLIER_WALLET_PURCHASES !== "true") return registry;
   for (const supplier of ["canboso", "canboso2", "ventebot"] as const) {
     if (process.env[supplierEndpoints[supplier].env]?.trim())
-      registry.set(supplier, walletAdapter(supplier));
+      registry.set(supplier, walletAdapter(supplier, true));
   }
   return registry;
 }

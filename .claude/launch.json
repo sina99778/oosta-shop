@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "storefront-preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/storefront-preview.cjs"
+      ],
+      "port": 3101
+    },
+    {
+      "name": "storefront-preview-account",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/storefront-preview.cjs",
+        "--signed-in"
+      ],
+      "port": 3101
+    },
+    {
+      "name": "storefront-preview-admin",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/storefront-preview.cjs",
+        "--admin"
+      ],
+      "port": 3101
+    }
+  ]
+}

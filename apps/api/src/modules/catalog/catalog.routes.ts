@@ -4,6 +4,7 @@
 import { Router } from "express";
 import { validate } from "../../middleware/validate";
 import { authenticate, requireRole } from "../../middleware/auth";
+import { createWriteRateLimiter } from "../../middleware/rateLimit";
 import {
   bestsellingQuery,
   compareProductsQuery,
@@ -39,6 +40,7 @@ catalogRouter.post(
   "/products/:id/reviews",
   authenticate,
   requireRole("USER"),
+  createWriteRateLimiter(10, 15 * 60 * 1000),
   validate({ params: reviewParamsSchema, body: submitReviewSchema }),
   submitReview,
 );

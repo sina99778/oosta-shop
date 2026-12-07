@@ -47,16 +47,23 @@ type SearchProduct = {
   exactMatch: number;
 };
 
+// Optimal string alignment distance: like Levenshtein, but swapping two neighbouring
+// letters ("gork" for "grok") counts as one edit.
 function editDistance(a: string, b: string) {
+  let before: number[] = [];
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
-    for (let j = 1; j <= b.length; j++)
+    for (let j = 1; j <= b.length; j++) {
       current[j] = Math.min(
         previous[j] + 1,
         current[j - 1] + 1,
         previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
       );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        current[j] = Math.min(current[j], before[j - 2] + 1);
+    }
+    before = previous;
     previous = current;
   }
   return previous[b.length];
@@ -72,7 +79,9 @@ const compact = (value: string) =>
 // Fallback for misspellings ("chatgptt", "gemeni") once the exact search finds nothing.
 async function typoMatches(term: string, { category, featured }: ListProductsQuery) {
   const needle = compact(term);
-  if (needle.length < 5 || needle.length > 40) return [];
+  // Four letters is enough for short brands ("gork", "clad"); one edit stays the limit
+  // below eight letters so short terms do not match unrelated products.
+  if (needle.length < 4 || needle.length > 40) return [];
   const limit = needle.length >= 8 ? 2 : 1;
   const products = await prisma.product.findMany({
     where: {

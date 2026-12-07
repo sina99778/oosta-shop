@@ -365,7 +365,7 @@ assert.equal(
     },
     "en",
   ).warranty,
-  "Login warranty",
+  "Oosta initial sign-in guarantee",
 );
 assert.equal(
   planTrustSummary(
@@ -385,12 +385,12 @@ assert.equal(
     },
     "fa",
   ).warranty,
-  "ضمانت لاگین",
+  "ضمانت لاگین اوستا",
 );
 assert.deepEqual(
   planTrustSummary({ durationDays: 90, quoteRequired: false, variant: null }, "fa"),
   {
-    warranty: "ضمانت مشخص نشده",
+    warranty: "ضمانت لاگین اوستا",
     delivery: "تحویل طبق مشخصات پلن",
     access: "۹۰ روز · نوع دسترسی مشخص نشده",
   },
@@ -582,7 +582,7 @@ assert.match(similarCards, /Manual delivery/);
 assert.doesNotMatch(similarList, /value="expensive"/);
 assert.match(similarList, /value="cheap"/);
 assert.match(quick, /(?:Individual|Team|Shared)/);
-assert.match(quick, /(?:Login warranty|days warranty)/);
+assert.match(quick, /(?:Oosta initial sign-in guarantee|days warranty)/);
 assert.doesNotMatch(complete, /text-3xl/);
 hydrated = true;
 const staleSelector = renderSelector([

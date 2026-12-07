@@ -5,6 +5,7 @@ import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
 import { authenticate, requireRole } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { createWriteRateLimiter } from "../../middleware/rateLimit";
 import { catalogs, matchingOffers } from "../suppliers/suppliers.service";
 
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
@@ -70,6 +71,7 @@ stockAlertsRouter.get(
 stockAlertsRouter.post(
   "/stock-alerts/:planId",
   ...customer,
+  createWriteRateLimiter(30, 15 * 60 * 1000),
   validate({ params: alertParams, body: alertInput }),
   async (req, res) => {
     const userId = req.user!.id;

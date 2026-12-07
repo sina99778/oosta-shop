@@ -88,8 +88,10 @@ export function isReviewedPremiKeyPlus(offer: Offer) {
   return (
     isReviewedPremiKeyBestSeller(offer) ||
     (offer.supplier === "canboso2" &&
-      offer.externalId === "6a7347f6b1446d1a93c12cdf" &&
-      offer.fingerprint === "4aa7403e67eac18477ea506ddbfd8210138c4c2b82caf7ff45ae323e4c29b3c2")
+      ((offer.externalId === "6a7347f6b1446d1a93c12cdf" &&
+        offer.fingerprint === "4aa7403e67eac18477ea506ddbfd8210138c4c2b82caf7ff45ae323e4c29b3c2") ||
+        (offer.externalId === "6b15545cbd48cd54f6cc6ec3" &&
+          offer.fingerprint === "72d700b9e3d44b75767b307c1e64733f3a95253c8018f08799799b2a47e407f4")))
   );
 }
 

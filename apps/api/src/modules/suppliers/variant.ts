@@ -55,6 +55,16 @@ function cacheSet<T>(cache: Map<string, T>, key: string, val: T): T {
   return val;
 }
 
+export function supplierDeliveryType(
+  supplier: string,
+  productType: "ACCOUNT" | "LICENSE" | "GIFTCARD",
+  variant: unknown,
+) {
+  return supplier === "ventebot" && productType === "ACCOUNT" && readVariant(variant)?.fulfillment === "CODE"
+    ? "LICENSE"
+    : productType;
+}
+
 export function readVariant(value: unknown): Variant | null {
   if (!value || typeof value !== "object") return null;
   const key = JSON.stringify(value);

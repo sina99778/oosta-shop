@@ -52,6 +52,7 @@ export function createApp(
       "/tickets",
       "/admin",
       "/payments/verify",
+      "/payments/digipay/callback",
       "/supplier-quotes",
       "/supplier-checkout",
       "/internal/blu-events",

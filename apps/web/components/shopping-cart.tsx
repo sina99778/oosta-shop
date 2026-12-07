@@ -11,6 +11,8 @@ import { cartReviewRecovery, isInvoiceExpired } from "@/lib/cart-review";
 import { useGuestCart } from "@/lib/guest-cart";
 import { trackStorefrontStep } from "@/lib/storefront-metrics";
 import { formatDate, formatPrice } from "@/lib/format";
+import { apiErrorMessage } from "@/lib/api-error-message";
+import { normalizeCellInput } from "@/lib/iran-phone";
 import { planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
 import type { CreateOrderResponse, PaymentMethod, WelcomeGift } from "@/lib/types";
@@ -152,10 +154,16 @@ function failure(error: unknown, fa: boolean) {
     return fa
       ? "برای این محصول دعوت‌نامه‌ای وارد کردن ایمیل اکانت الزامی است."
       : "Account email is required for this invitation plan.";
-  return fa
-    ? "عملیات انجام نشد. وضعیت سفارش را بررسی کن و دوباره تلاش کن."
-    : "The request failed. Check your orders before retrying.";
+  // Shared codes (network, rate limit, validation, payment state) keep their specific text.
+  return apiErrorMessage(
+    error,
+    fa ? "fa" : "en",
+    fa
+      ? "عملیات انجام نشد. وضعیت سفارش را بررسی کن و دوباره تلاش کن."
+      : "The request failed. Check your orders before retrying.",
+  );
 }
+const DISCOUNT_CODE = /^[A-Z0-9_-]{1,48}$/;
 export function ShoppingCart({ locale }: { locale: Locale }) {
   const fa = locale === "fa";
   const {
@@ -193,11 +201,16 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
     guestPayment?.digipay ? (fa ? "پرداخت اقساطی دیجی‌پی" : "DigiPay installment") : null,
     guestPayment?.cardToCard ? (fa ? "کارت‌به‌کارت" : "Card transfer") : null,
   ].filter((label): label is string => Boolean(label));
-  const guestSubtotal = (guestPreview?.items ?? []).reduce((sum, item) => {
+  // Only Rial/Toman prices can be summed; any other currency hides the estimate instead of
+  // adding foreign amounts as if they were Rial.
+  const guestSubtotal = (guestPreview?.items ?? []).reduce<number | null>((sum, item) => {
+    if (sum === null) return null;
     const val = item.amount ?? item.indicativePrice?.amount ?? null;
     if (val === null) return sum;
     const cur = item.amount !== null ? item.currency : (item.indicativePrice?.currency ?? item.currency);
-    return sum + (cur === "IRT" ? val * 10 : val);
+    if (cur === "IRT") return sum + val * 10;
+    if (cur === "IRR") return sum + val;
+    return null;
   }, 0);
   const [removing, setRemoving] = useState<string>();
   const [message, setMessage] = useState("");
@@ -388,7 +401,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                 <dt>{fa ? "تعداد اقلام" : "Items"}</dt>
                 <dd>{digits.format(guestCart.length)}</dd>
               </div>
-              {guestSubtotal > 0 && (
+              {guestSubtotal !== null && guestSubtotal > 0 && (
                 <div>
                   <dt>{fa ? "جمع کل اقلام" : "Estimated total"}</dt>
                   <dd>{renderLtrPrice(formatPrice(guestSubtotal, "IRR", locale))}</dd>
@@ -611,13 +624,18 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
     setChosen(next);
     trackStorefrontStep("payment_method_selected");
   }
-  const [cellNumber, setCellNumber] = useState("");
+  // null until the buyer edits the field, so clearing it does not refill the profile phone.
+  const [cellNumber, setCellNumber] = useState<string | null>(null);
   const [expiredAt, setExpiredAt] = useState<string | null>(null);
   const running = useRef(false);
   const path = "/cart/items/" + encodeURIComponent(id);
   const expired = Boolean(invoice && expiredAt === invoice.expiresAt);
   const recovery = message ? cartReviewRecovery(errorCode, Boolean(invoice)) : null;
-  const resolvedCell = (cellNumber || user?.phone || "").trim();
+  const resolvedCell = (cellNumber ?? user?.phone ?? "").trim();
+  const validCell = normalizeCellInput(resolvedCell);
+  const cellInvalid = cellNumber !== null && resolvedCell !== "" && !validCell;
+  const enteredCode = entered.trim().toUpperCase();
+  const codeInvalid = enteredCode !== "" && !DISCOUNT_CODE.test(enteredCode);
 
   useEffect(() => {
     let current = true;
@@ -745,7 +763,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
           revision: invoice.revision,
           extraIds,
           ...(applied ? { code: applied } : {}),
-          ...(method === "digipay" ? { cellNumber: resolvedCell } : {}),
+          ...(method === "digipay" ? { cellNumber: validCell ?? resolvedCell } : {}),
         },
         token,
       );
@@ -910,7 +928,8 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
               className={styles.discount}
               onSubmit={(e) => {
                 e.preventDefault();
-                void refresh(entered.trim().toUpperCase());
+                if (codeInvalid) return;
+                void refresh(enteredCode);
               }}
             >
               <label htmlFor="cart-discount">{fa ? "کد تخفیف" : "Discount code"}</label>
@@ -922,8 +941,13 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   disabled={busy}
                   maxLength={48}
                   dir="ltr"
+                  aria-invalid={codeInvalid || undefined}
                 />
-                <Button variant="outline" type="submit" disabled={busy || !entered.trim()}>
+                <Button
+                  variant="outline"
+                  type="submit"
+                  disabled={busy || !enteredCode || codeInvalid}
+                >
                   {fa ? "اعمال کد" : "Apply"}
                 </Button>
               </div>
@@ -1037,8 +1061,17 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       onChange={(e) => setCellNumber(e.target.value)}
                       disabled={busy}
                       maxLength={20}
+                      aria-invalid={cellInvalid || undefined}
+                      aria-describedby="digipay-cell-hint"
                     />
-                    <p className="text-xs leading-5 text-muted">
+                    {cellInvalid && (
+                      <p role="alert" className="text-xs text-danger">
+                        {fa
+                          ? "شماره موبایل معتبر نیست؛ مثال: 09123456789"
+                          : "This mobile number is not valid, e.g. 09123456789"}
+                      </p>
+                    )}
+                    <p id="digipay-cell-hint" className="text-xs leading-5 text-muted">
                       {fa
                         ? "شماره باید به فرمت 09xxxxxxxxx و متصل به کیف پول یا اعتبار دیجی‌پی شما باشد."
                         : "Enter an Iranian mobile number (09xxxxxxxxx) registered on DigiPay."}
@@ -1090,15 +1123,23 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
             )}
             <div className={styles.cta}>
               {method && (
-                <Button size="lg" disabled={busy || expired} onClick={() => void pay(method)}>
+                <Button
+                  size="lg"
+                  disabled={busy || expired || (method === "digipay" && !validCell)}
+                  onClick={() => void pay(method)}
+                >
                   <LockIcon size={16} />
                   {method === "online"
                     ? fa
                       ? "تأیید و پرداخت آنلاین"
                       : "Confirm and pay online"
-                    : fa
-                      ? "تأیید و کارت‌به‌کارت"
-                      : "Confirm and pay by card transfer"}
+                    : method === "digipay"
+                      ? fa
+                        ? "تأیید و پرداخت با دیجی‌پی"
+                        : "Confirm and pay with DigiPay"
+                      : fa
+                        ? "تأیید و کارت‌به‌کارت"
+                        : "Confirm and pay by card transfer"}
                 </Button>
               )}
               <Link

@@ -119,22 +119,29 @@ async function digipayPost<T>(
   override?: Partial<DigipayConfig>,
 ): Promise<T> {
   const cfg = runtimeConfig(override);
-  const token = await getDigipayToken(cfg);
-  let response: Response;
-  try {
-    response = await fetch(`${cfg.baseUrl}${path}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json; charset=UTF-8",
-        Agent: "WEB",
-        "Digipay-Version": DIGIPAY_VERSION,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch {
-    throw new AppError(502, "PAYMENT_GATEWAY_ERROR", "DigiPay request failed or timed out");
+  const send = async (token: string) => {
+    try {
+      return await fetch(`${cfg.baseUrl}${path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json; charset=UTF-8",
+          Agent: "WEB",
+          "Digipay-Version": DIGIPAY_VERSION,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new AppError(502, "PAYMENT_GATEWAY_ERROR", "DigiPay request failed or timed out");
+    }
+  };
+  let response = await send(await getDigipayToken(cfg));
+  if (response.status === 401) {
+    // A token revoked before its expiry would otherwise fail every payment for up to an
+    // hour; drop it and retry once with a fresh token.
+    tokenCache.delete(`${cfg.baseUrl}|${cfg.clientId}|${cfg.username}`);
+    response = await send(await getDigipayToken(cfg));
   }
   if (!response.ok) {
     throw new AppError(502, "PAYMENT_GATEWAY_ERROR", `DigiPay returned HTTP ${response.status}`);

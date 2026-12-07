@@ -153,11 +153,15 @@ function warrantyLabel(
   fa: boolean,
   loginText: { fa: string; en: string },
 ): string {
-  if (warranty.kind === "NONE") return fa ? "ضمانت لاگین" : "Login warranty";
+  if (warranty.kind === "NONE") return oostaLoginWarrantyLabel(fa);
   const days = `${warranty.days.toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "روز ضمانت" : "days warranty"}`;
   if (warranty.coverage === "FULL") return `${days} · ${fa ? "پوشش کامل" : "Full coverage"}`;
   if (warranty.coverage === "LOGIN") return `${days} · ${fa ? loginText.fa : loginText.en}`;
   return days;
+}
+
+export function oostaLoginWarrantyLabel(fa: boolean): string {
+  return fa ? "ضمانت لاگین اوستا" : "Oosta initial sign-in guarantee";
 }
 
 /** Build scannable warranty, delivery, and access rows for the buy box. */
@@ -178,9 +182,7 @@ export function planTrustSummary(
   const warranty = variant
     ? (variant.warranty.kind === "NONE" ? statedWarrantyLabel(plan.label, fa) : null) ??
       warrantyLabel(variant.warranty, fa, { fa: "فقط مشکل ورود", en: "Login issues only" })
-    : fa
-      ? "ضمانت مشخص نشده"
-      : "Warranty unspecified";
+    : oostaLoginWarrantyLabel(fa);
 
   const baseDelivery = variant
     ? `${fulfillmentLabels[variant.fulfillment][lang]} · ${deliveryLabel(variant.delivery, fa)}`

@@ -8,7 +8,6 @@ import { AppError } from "../../utils/httpError";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { requireAdminUser } from "../suppliers/manual-admin";
 import { claimAvailableStock } from "./blu-stock";
-import { addOrderNotification } from "./order-notifications";
 
 // Paid internal-stock orders that could not be delivered automatically (stock ran out,
 // a payment confirmed after the invoice expired, or a cancel raced a payment) need an
@@ -72,7 +71,7 @@ export async function deliverPendingOrder(orderId: string, adminId: string) {
     }
     // paidAt and the gateway reference stay as recorded at payment time.
     await tx.order.update({ where: { id: orderId }, data: { paymentStatus: "PAID" } });
-    await addOrderNotification(tx, order.userId, orderId, "ORDER_DELIVERED");
+    await queueOrderEmail(tx, orderId, "ORDER_DELIVERED");
     await audit(tx, { action: "deliver-pending", orderId, adminId });
   });
   invalidateCatalogCache();

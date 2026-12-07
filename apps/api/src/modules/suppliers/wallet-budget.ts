@@ -35,9 +35,10 @@ export async function reserveWallet(
   if (!budget?.enabled || budget.currency !== job.currency) throw blocked();
   if (job.walletExposure) {
     if (budget.activeReference !== job.reference) throw blocked();
-    return job;
+    if (!liveBalance) return job;
+  } else if (budget.activeReference) {
+    throw blocked();
   }
-  if (budget.activeReference) throw blocked();
   const exposure = liveBalance ?? budget.remainingAmount;
   if (exposure.lt(job.maximumCost))
     throw new AppError(503, "SUPPLIER_WALLET_UNAVAILABLE", "Authorized supplier wallet is unavailable", {
@@ -47,8 +48,13 @@ export async function reserveWallet(
     });
   // The budget row must be zero while reserved. Save the original capped balance separately.
   if (liveBalance)
-    await tx.siteSetting.create({
-      data: { key: liveReservationKey(job.reference), value: budget.remainingAmount.toString() },
+    await tx.siteSetting.upsert({
+      where: { key: liveReservationKey(job.reference) },
+      create: {
+        key: liveReservationKey(job.reference),
+        value: (job.walletExposure ?? budget.remainingAmount).toString(),
+      },
+      update: {},
     });
   const reserved = await tx.supplierFulfillment.update({
     where: { id: job.id },

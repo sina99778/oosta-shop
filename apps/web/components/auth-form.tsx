@@ -157,6 +157,22 @@ export function AuthForm({
             requesting={submitting}
             onVerified={finish}
           />
+          {/* Checkout does not depend on the recovery email; a slow or filtered code must
+              not trap a buyer who signed up to finish a purchase. */}
+          <button
+            type="button"
+            className="oosta-button inline-flex min-h-11 w-full items-center justify-center px-5"
+            data-button-variant="ghost"
+            onClick={finish}
+          >
+            {destination.includes("/cart")
+              ? fa
+                ? "فعلاً رد شو و به سبد خرید برو"
+                : "Skip for now and go to cart"
+              : fa
+                ? "فعلاً رد شو؛ بعداً از پروفایل تأیید می‌کنم"
+                : "Skip for now; verify later from my profile"}
+          </button>
         </div>
       ) : (
         <form method="post" onSubmit={onSubmit} className="mt-6 space-y-3">

@@ -191,7 +191,8 @@ async function run(client) {
       if (receipt.matchSource === "structured") evidence.matched++;
       if (receipt.matchSource === "description") evidence.descriptionMatches++;
       if (receipt.matchSource === "reference") evidence.referenceEvidenceMatches++;
-      if (receipt.matchSource) selected = { id, detail };
+      if (receipt.matchSource || (publish && ids.length === 1 && !receipt.structured && !receipt.labeledTracking && !receipt.labeledReference))
+        selected = { id, detail };
     }
     console.log("BLU_DEPOSIT_DIAGNOSTICS " + JSON.stringify({ ...counts, ...evidence }));
     const { matched, descriptionMatches, referenceEvidenceMatches } = evidence;
@@ -213,6 +214,8 @@ async function run(client) {
         { iban, cardNumber, amountIrr, reference },
         privateKey,
         readFileSync(join(process.env.CREDENTIALS_DIRECTORY, "tracking-key")),
+        new Date(),
+        ids.length === 1,
       );
       if (!signed) {
         console.log("BLU_EVENT_NOT_SENT");

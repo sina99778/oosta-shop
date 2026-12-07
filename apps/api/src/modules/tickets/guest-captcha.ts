@@ -34,6 +34,8 @@ async function captchaImage(answer: string) {
   return (await sharp(Buffer.from(svg)).png().toBuffer()).toString("base64");
 }
 
+const PER_IP_LIMIT = 5;
+
 export function createGuestCaptcha(makeAnswer = () => String(randomInt(100000, 1000000))) {
   const challenges = new Map<string, { expires: number; ip: string; answer: string }>();
   return {
@@ -43,6 +45,11 @@ export function createGuestCaptcha(makeAnswer = () => String(randomInt(100000, 1
         if (challenge.expires > now) break;
         challenges.delete(id);
       }
+      // Each address keeps at most five live challenges (its oldest is replaced), so a
+      // handful of addresses cannot fill the shared store and lock out every guest.
+      const own = [...challenges].filter(([, challenge]) => challenge.ip === ip);
+      for (const [id] of own.slice(0, Math.max(0, own.length - (PER_IP_LIMIT - 1))))
+        challenges.delete(id);
       if (challenges.size >= 5000)
         throw new AppError(503, "CAPTCHA_UNAVAILABLE", "Try again later");
       const id = randomBytes(18).toString("base64url");

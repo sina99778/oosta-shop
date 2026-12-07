@@ -324,12 +324,14 @@ function cachedRead<T>(
   if (existing) return existing as Promise<T>;
   const promise = loader()
     .then((value) => {
-      if (store.size >= 100) store.clear();
-      store.set(key, { expiresAt: Date.now() + ttlMs, value });
+      if (inFlight.get(key) === promise) {
+        if (store.size >= 100) store.clear();
+        store.set(key, { expiresAt: Date.now() + ttlMs, value });
+      }
       return value;
     })
     .finally(() => {
-      inFlight.delete(key);
+      if (inFlight.get(key) === promise) inFlight.delete(key);
     });
   inFlight.set(key, promise);
   return promise;
@@ -604,16 +606,18 @@ async function purchasableRankSets(
   if (inflight) return inflight;
   const promise = computePurchasableRankSets(where, matchingPlans)
     .then((sets) => {
-      if (purchasableCache.size >= 50) purchasableCache.clear();
       const frozen: PurchasableRankSets = {
         inStockIds: Object.freeze([...sets.inStockIds]),
         onlineIds: Object.freeze([...sets.onlineIds]),
       };
-      purchasableCache.set(key, { expiresAt: Date.now() + PURCHASABLE_CACHE_TTL_MS, sets: frozen });
+      if (purchasableInFlight.get(key) === promise) {
+        if (purchasableCache.size >= 50) purchasableCache.clear();
+        purchasableCache.set(key, { expiresAt: Date.now() + PURCHASABLE_CACHE_TTL_MS, sets: frozen });
+      }
       return frozen;
     })
     .finally(() => {
-      purchasableInFlight.delete(key);
+      if (purchasableInFlight.get(key) === promise) purchasableInFlight.delete(key);
     });
   purchasableInFlight.set(key, promise);
   return promise;
@@ -1041,6 +1045,12 @@ export function invalidateCatalogCache() {
   productDetailCache.clear();
   compareCache.clear();
   purchasableCache.clear();
+  categoriesInFlight.clear();
+  bestsellingInFlight.clear();
+  listProductsInFlight.clear();
+  productDetailInFlight.clear();
+  compareInFlight.clear();
+  purchasableInFlight.clear();
 }
 
 export async function getProductImage(id: string) {

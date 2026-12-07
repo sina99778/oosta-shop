@@ -27,6 +27,13 @@ export async function requireManualAdmin(tx: Pick<Prisma.TransactionClient, "use
 }
 
 export const PRECHECK_REVIEW = "PRECHECK_REVIEW";
+export const AWAITING_STOCK = "AWAITING_STOCK";
+
+export function isAwaitingSupplierStock(job: { state: string; result: Prisma.JsonValue }) {
+  const { state, result } = job;
+  return state === "REVIEW" && !!result && typeof result === "object" &&
+    !Array.isArray(result) && result.reason === AWAITING_STOCK;
+}
 type RefundJob = {
   reference: string;
   supplier: string;
@@ -125,6 +132,7 @@ export async function manualSupplierJobs(orderId?: string, id?: string) {
       const held = budgets.find((budget) => budget.supplier === job.supplier)?.activeReference;
       return {
         ...job,
+        state: isAwaitingSupplierStock({ ...job, result }) ? AWAITING_STOCK : job.state,
         refundable:
           order.paymentStatus === "PAID_PENDING_FULFILLMENT" &&
           !!line &&

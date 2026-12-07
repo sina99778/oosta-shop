@@ -111,6 +111,14 @@ const stateFor = (fetchedAt, offer) =>
     stockNow,
   );
 assert.equal(stateFor(stockNow, reviewedOffer).offers.length, 1);
+const restockedPremiKeyPlus = {
+  ...reviewedOffer,
+  externalId: "6b15545cbd48cd54f6cc6ec3",
+  fingerprint: "72d700b9e3d44b75767b307c1e64733f3a95253c8018f08799799b2a47e407f4",
+  flags: [],
+};
+assert.equal(matchReviewed(restockedPremiKeyPlus).length, 1);
+assert.equal(matchReviewed({ ...restockedPremiKeyPlus, fingerprint: reviewedFingerprint }).length, 0);
 assert.equal(stateFor(stockNow, { ...reviewedOffer, stock: 0 }).stockUnconfirmed, false);
 assert.equal(stateFor(stockNow - 60000, { ...reviewedOffer, stock: 0 }).stockUnconfirmed, true);
 assert.equal(
@@ -172,6 +180,25 @@ assert.equal(
 assert.deepEqual(relistedMappings([priorMapping], priorRelist, currentRelist), [
   { ...priorMapping, externalId: "222", fingerprint: currentRelist.offers[0].fingerprint },
 ]);
+const oldListingRetained = relistCatalog(
+  { ...relistFixture, stock: 0 },
+  { ...relistFixture, id: 222, stock: 3 },
+);
+const { supplierDeliveryType } = require("../apps/api/src/modules/suppliers/variant.ts");
+assert.equal(supplierDeliveryType("ventebot", "ACCOUNT", { ...normalized, fulfillment: "CODE" }), "LICENSE");
+assert.equal(supplierDeliveryType("ventebot", "ACCOUNT", { ...normalized, fulfillment: "ACCOUNT" }), "ACCOUNT");
+assert.equal(supplierDeliveryType("canboso2", "ACCOUNT", { ...normalized, fulfillment: "CODE" }), "ACCOUNT");
+assert.deepEqual(relistedMappings([priorMapping], priorRelist, oldListingRetained), [
+  { ...priorMapping, externalId: "222", fingerprint: currentRelist.offers[0].fingerprint },
+]);
+assert.deepEqual(
+  relistedMappings(
+    [priorMapping],
+    priorRelist,
+    relistCatalog({ ...relistFixture, stock: 0 }, { ...relistFixture, id: 222, stock: 0 }),
+  ),
+  [],
+);
 for (const replacement of [
   relistCatalog(relistFixture, { ...relistFixture, id: 222 }),
   relistCatalog({ ...relistFixture, id: 222 }, { ...relistFixture, id: 333 }),

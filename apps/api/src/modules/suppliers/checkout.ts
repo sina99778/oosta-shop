@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { lockOrder } from "../../lib/orderLock";
-import { PRECHECK_REVIEW } from "./manual-admin";
+import { AWAITING_STOCK, PRECHECK_REVIEW } from "./manual-admin";
 import { authenticate } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError } from "../../utils/httpError";
@@ -20,7 +20,7 @@ import { readBluInvoice, reserveBluInvoice } from "../orders/blu-invoice";
 import { supplierCardReady } from "./card-checkout";
 import { manualSupplierCardReady, readManualSupplier } from "./manual-payment";
 import { assertNoWelcomeCheckout, isWelcomeCode } from "../orders/welcome-gift";
-import { notifyAdmin } from "../../bot";
+import { notifyAdmin, notifyOrderCreated } from "../../bot";
 import {
   processSupplierFulfillment,
   dispatchManualSupplier,
@@ -111,8 +111,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     const autoSupported =
       variant?.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment);
     const inviteSupported = variant?.fulfillment === "INVITE";
-    if (!variant || (!autoSupported && !inviteSupported))
-      throw unavailable();
+    if (!variant || (!autoSupported && !inviteSupported)) throw unavailable();
     const gateway = await getGatewayConfig();
     const manualSupplier = manualSupplierCardReady(gateway);
     const selected = await selectSupplierPurchase(
@@ -135,8 +134,12 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
       if (
-        (await tx.user.findFirst({ where: { id: userId, suspendedAt: null }, select: { role: true } }))?.role !==
-        "USER"
+        (
+          await tx.user.findFirst({
+            where: { id: userId, suspendedAt: null },
+            select: { role: true },
+          })
+        )?.role !== "USER"
       )
         throw new AppError(403, "FORBIDDEN", "Customer account required");
       const open = await tx.supplierCheckoutQuote.count({
@@ -232,32 +235,47 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
   ) {
     if (!available) throw unavailable();
     if (method === "digipay" && !isDigipayEnabled()) throw unavailable();
-    if (cart) {
-      const pending = await prisma.supplierCheckoutQuote.findFirst({
-        where: { id: quoteId, userId },
-        include: { plan: { include: { product: { select: { type: true } } } } },
+    const pending = await prisma.supplierCheckoutQuote.findFirst({
+      where: { id: quoteId, userId },
+      include: {
+        plan: { include: { product: { select: { type: true, isActive: true } } } },
+        user: { select: { role: true, suspendedAt: true } },
+      },
+    });
+    if (!pending) {
+      if (cart) throw expired();
+      throw new AppError(404, "NOT_FOUND", "Quote not found");
+    }
+    if (cart && pending.expiresAt <= new Date()) throw expired();
+    if (pending.user.role !== "USER" || pending.user.suspendedAt)
+      throw new AppError(403, "FORBIDDEN", "Customer account required");
+    if (pending.plan.supplierInquiryOnly)
+      throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
+    if (!pending.orderId) {
+      if (pending.expiresAt <= new Date() || !pending.plan.isActive || !pending.plan.product.isActive)
+        throw expired();
+      const original = selectionSchema.parse(pending.selection);
+      const fresh = await selectSupplierPurchase(
+        { ...pending.plan, productType: pending.plan.product.type },
+        registry,
+        undefined,
+        true,
+      ).catch((error: unknown) => {
+        if (cart) throw cartChanged();
+        if (!(error instanceof AppError)) throw error;
+        if (error.code === "SUPPLIER_PURCHASE_UNSUPPORTED")
+          throw new AppError(409, "OUT_OF_STOCK", "Supplier stock is no longer available");
+        throw error;
       });
-      if (!pending || pending.expiresAt <= new Date()) throw expired();
-      if (!pending.orderId) {
-        const original = selectionSchema.parse(pending.selection);
-        const fresh = await selectSupplierPurchase(
-          { ...pending.plan, productType: pending.plan.product.type },
-          registry,
-          undefined,
-          true,
-        ).catch(() => {
-          throw cartChanged();
-        });
-        if (
-          fresh.price.gt(pending.amount) ||
-          fresh.offer.supplier !== original.supplier ||
-          fresh.offer.externalId !== original.externalId ||
-          fresh.offer.fingerprint !== original.fingerprint ||
-          fresh.quote.currency !== original.currency ||
-          new Prisma.Decimal(fresh.quote.cost).gt(original.maximumCost)
-        )
-          throw cartChanged();
-      }
+      if (
+        fresh.price.gt(pending.amount) ||
+        fresh.offer.supplier !== original.supplier ||
+        fresh.offer.externalId !== original.externalId ||
+        fresh.offer.fingerprint !== original.fingerprint ||
+        fresh.quote.currency !== original.currency ||
+        new Prisma.Decimal(fresh.quote.cost).gt(original.maximumCost)
+      )
+        throw cart ? cartChanged() : expired();
     }
     const provider = method === "online" ? await getPaymentProvider() : null;
     const gateway = method === "card_to_card" ? await getGatewayConfig() : null;
@@ -439,9 +457,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
                 : {
                     purpose: "SUPPLIER_CHECKOUT",
                     quoteId: q.id,
-                    ...(method === "digipay"
-                      ? { digipay: true, amountIrr: Number(amount) }
-                      : {}),
+                    ...(method === "digipay" ? { digipay: true, amountIrr: Number(amount) } : {}),
                   },
           items: {
             create: {
@@ -482,7 +498,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       });
       if (cart)
         await tx.cartLine.update({ where: { id: cart.lineId }, data: { orderId: order.id } });
-      if (adapter.capabilities.walletExposure && !manual) {
+      if (adapter.capabilities.walletExposure && !adapter.capabilities.autoLiveWallet && !manual) {
         try {
           await reserveWallet(tx, job);
         } catch (error) {
@@ -492,32 +508,13 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       return {
         id: order.id,
         created: true,
-        manual,
-        supplier: selected.supplier,
-        cost: selected.maximumCost,
-        currency: selected.currency,
-        amount: q.amount.toString(),
         product: q.plan.product.name,
         plan: q.plan.label,
         planId: q.planId,
         cellNumber: resolvedCell,
       };
     });
-    if (reserved.created && reserved.manual)
-      void prisma.supplierWalletBudget
-        .findUnique({ where: { supplier: reserved.supplier }, select: { remainingAmount: true } })
-        .then((budget) =>
-          notifyAdmin(
-            [
-              "سفارش تأمین‌کننده " + reserved.id.slice(-8),
-              reserved.product + " · " + reserved.plan,
-              new Prisma.Decimal(reserved.amount).div(10).toString() + " تومان",
-              `تأمین ${reserved.supplier} · ${reserved.cost} ${reserved.currency}`,
-              `بودجهٔ باقیمانده ${budget?.remainingAmount.toString() ?? "0"} ${reserved.currency}`,
-            ].join("\n"),
-          ),
-        )
-        .catch(() => {});
+    if (reserved.created && method === "card_to_card") void notifyOrderCreated(reserved.id);
     if (!reserved.created || method === "card_to_card")
       return { started: reserved.created, body: await response(reserved.id) };
     if (!provider && method !== "digipay") throw unavailable();
@@ -569,7 +566,9 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           paymentMetadata: {
             purpose: "SUPPLIER_CHECKOUT",
             quoteId,
-            ...(method === "digipay" ? { digipay: true, amountIrr: Number(order.totalAmount) } : {}),
+            ...(method === "digipay"
+              ? { digipay: true, amountIrr: Number(order.totalAmount) }
+              : {}),
             redirectUrl: payment.redirectUrl,
             verificationContext: (payment.verificationContext ?? null) as Prisma.InputJsonValue,
           },
@@ -583,6 +582,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         "Payment could not be initialized; no supplier purchase was sent",
       );
     }
+    void notifyOrderCreated(order.id);
     return { started: true, body: await response(order.id) };
   }
 
@@ -600,11 +600,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         "Combined supplier checkout supports card-to-card payment only",
       );
     const gateway = await getGatewayConfig();
-    if (
-      !gateway.cardEnabled ||
-      !/^\d{16}$/.test(gateway.cardNumber) ||
-      !gateway.cardHolder.trim()
-    )
+    if (!gateway.cardEnabled || !/^\d{16}$/.test(gateway.cardNumber) || !gateway.cardHolder.trim())
       throw new AppError(409, "METHOD_UNAVAILABLE", "Card payment is unavailable");
     const ids = [payment.lineId, ...(payment.extraIds ?? [])].sort();
     if (ids.length < 2) throw cartChanged();
@@ -614,7 +610,9 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       include: { plan: { include: { product: { select: { type: true } } } } },
     });
     if (preLines.length !== ids.length) throw cartChanged();
-    const alreadyOrdered = preLines.every((line) => line.orderId && line.orderId === preLines[0].orderId);
+    const alreadyOrdered = preLines.every(
+      (line) => line.orderId && line.orderId === preLines[0].orderId,
+    );
     if (!alreadyOrdered) {
       const supplierLines = preLines.filter((line) => line.plan.source === "SUPPLIER");
       const supplierLineIdSet = new Set(supplierLines.map((line) => line.id));
@@ -668,7 +666,9 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       const existingOrderId = carts[0].orderId;
       if (existingOrderId) {
         if (carts.some((line) => line.orderId !== existingOrderId)) throw cartChanged();
-        const existing = await tx.order.findFirstOrThrow({ where: { id: existingOrderId, userId } });
+        const existing = await tx.order.findFirstOrThrow({
+          where: { id: existingOrderId, userId },
+        });
         const meta = existing.paymentMetadata as Prisma.JsonObject | null;
         if (
           JSON.stringify(meta?.cartLineIds) !== JSON.stringify(ids) ||
@@ -728,7 +728,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
             const q = quoteRows.find((candidate) => candidate.id === quoteIds[line.id]);
             const variant = readVariant(plan.variant);
             const autoSupported =
-              variant?.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment);
+              variant?.delivery === "AUTOMATIC" &&
+              ["ACCOUNT", "CODE"].includes(variant.fulfillment);
             const inviteSupported = variant?.fulfillment === "INVITE";
             if (
               !q ||
@@ -948,7 +949,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       await tx.cartLine.updateMany({ where: { id: { in: ids } }, data: { orderId: order.id } });
       if (!manual && createdJobs.length === 1) {
         const adapter = registry.get(createdJobs[0].supplier as (typeof supplierIds)[number]);
-        if (adapter?.capabilities.walletExposure) {
+        if (adapter?.capabilities.walletExposure && !adapter.capabilities.autoLiveWallet) {
           try {
             await reserveWallet(tx, createdJobs[0]);
           } catch (error) {
@@ -959,37 +960,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       return {
         id: order.id,
         created: true as const,
-        manual,
-        amount: invoice.total.toString(),
-        supplierItems: supplierItems.map((item) => ({
-          supplier: item.selected!.supplier,
-          cost: item.selected!.maximumCost,
-          currency: item.selected!.currency,
-          product: item.plan.product.name,
-          plan: item.plan.label,
-        })),
       };
     });
     if (reserved.created) invalidateCatalogCache();
 
-    if (reserved.created && reserved.manual && reserved.supplierItems) {
-      const firstSupplier = reserved.supplierItems[0];
-      void prisma.supplierWalletBudget
-        .findUnique({ where: { supplier: firstSupplier.supplier }, select: { remainingAmount: true } })
-        .then((budget) =>
-          notifyAdmin(
-            [
-              "سفارش ترکیبی سبد " + reserved.id.slice(-8),
-              ...reserved.supplierItems!.map(
-                (item) => `${item.product} · ${item.plan} (${item.supplier} · ${item.cost} ${item.currency})`,
-              ),
-              new Prisma.Decimal(reserved.amount!).div(10).toString() + " تومان",
-              `بودجهٔ باقیمانده ${budget?.remainingAmount.toString() ?? "0"} ${firstSupplier.currency}`,
-            ].join("\n"),
-          ),
-        )
-        .catch(() => {});
-    }
+    if (reserved.created) void notifyOrderCreated(reserved.id);
 
     return { started: reserved.created, body: await response(reserved.id) };
   }
@@ -1255,7 +1230,9 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         paymentProvider: "MANUAL",
         paymentStatus: { in: ["PENDING", "FAILED"] },
         supplierCheckoutQuotes: { some: {} },
-        supplierFulfillments: { some: { state: "AWAITING_PAYMENT", expiresAt: { lte: new Date() } } },
+        supplierFulfillments: {
+          some: { state: "AWAITING_PAYMENT", expiresAt: { lte: new Date() } },
+        },
       },
       select: { id: true, paymentAuthority: true },
       orderBy: { createdAt: "asc" },
@@ -1277,6 +1254,46 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       take: 5,
     });
     for (const orderId of new Set(jobs.map((job) => job.orderId))) await recover(orderId);
+    const stockRetryAt = new Date(Date.now() - 60000);
+    const autoWalletSuppliers = [...registry.entries()]
+      .filter(([, adapter]) => adapter.capabilities.autoLiveWallet)
+      .map(([supplier]) => supplier);
+    const waitingForStock: Prisma.SupplierFulfillmentWhereInput = {
+      OR: [
+        { state: "REVIEW", result: { path: ["reason"], equals: AWAITING_STOCK } },
+        {
+          state: "AWAITING_FUNDS",
+          supplier: { in: autoWalletSuppliers },
+          walletExposure: null,
+          chargedCost: null,
+          supplierOrderId: null,
+          result: { equals: Prisma.DbNull },
+        },
+      ],
+      updatedAt: { lte: stockRetryAt },
+      order: {
+        paymentStatus: "PAID_PENDING_FULFILLMENT",
+        paidAt: { not: null },
+        supplierCheckoutQuotes: { some: {} },
+      },
+    };
+    const stockJobs = await prisma.supplierFulfillment.findMany({
+      where: waitingForStock,
+      select: { id: true },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: 5,
+    });
+    for (const { id } of stockJobs) {
+      try {
+        const claimed = await prisma.supplierFulfillment.updateMany({
+          where: { id, ...waitingForStock },
+          data: { updatedAt: new Date() },
+        });
+        if (claimed.count) await processSupplierFulfillment(id, registry);
+      } catch {
+        console.error("[supplier-checkout] stock recovery pending", id);
+      }
+    }
     return jobs.length;
   }
   function start() {

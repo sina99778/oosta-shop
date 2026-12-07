@@ -135,6 +135,18 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "You’ve reached the receipt upload limit. Contact support.",
   ],
   ORDER_CLOSED: ["مهلت پرداخت این سفارش تمام شده است.", "This order’s payment window has expired."],
+  ORDER_NOT_REJECTABLE: [
+    "این سفارش دیگر قابل رد نیست؛ از بخش تحویل یا بازپرداخت سفارش اقدام کن.",
+    "This order can no longer be rejected; use the order's delivery or refund action.",
+  ],
+  TRANSACTION_CONFLICT: [
+    "هم‌زمان تغییر دیگری ثبت شد. چند لحظه بعد دوباره تلاش کن.",
+    "Another update happened at the same time. Please try again in a moment.",
+  ],
+  SERVICE_UNAVAILABLE: [
+    "سرویس موقتاً شلوغ است. چند لحظه بعد دوباره تلاش کن.",
+    "The service is busy right now. Please try again in a moment.",
+  ],
   ALREADY_REVIEWED: [
     "رسید قبلاً بررسی شده است. وضعیت سفارش را ببین.",
     "The receipt was already reviewed. Check your order status.",

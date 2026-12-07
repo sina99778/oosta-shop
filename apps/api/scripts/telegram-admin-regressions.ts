@@ -4,11 +4,12 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startBot } from "../src/bot";
+import { notifyOrderCreated, startBot } from "../src/bot";
 import { env } from "../src/config/env";
 import { prisma } from "../src/lib/prisma";
 import { inject } from "light-my-request";
 import { createApp } from "../src/app";
+import { uploadReceipt } from "../src/modules/orders/orders.service";
 
 async function main() {
   assert.equal(process.env.ISOLATED_REGRESSION_DB, "1");
@@ -17,6 +18,7 @@ async function main() {
   const callApi = Telegram.prototype.callApi;
   const originalFetch = globalThis.fetch;
   const replies: string[] = [];
+  const receiptAlerts: string[] = [];
   const generatedFiles: { chat_id: number; document: { source: Buffer; filename: string } }[] = [];
   let failImageDelivery = false;
   const admin = 917000001;
@@ -32,6 +34,9 @@ async function main() {
         generatedFiles.push(file);
         return { message_id: 700, date: 1, chat: { id: admin, type: "private" } };
       }
+      receiptAlerts.push(
+        JSON.stringify({ chat: file.chat_id, caption: (payload as { caption?: string }).caption }),
+      );
       return true;
     }
     if (
@@ -214,7 +219,20 @@ async function main() {
       },
     });
     const id = randomUUID();
-    const plan = await prisma.productPlan.findFirstOrThrow({
+    const category = await prisma.category.create({
+      data: { name: "Telegram fixture", slug: randomUUID() },
+    });
+    const product = await prisma.product.create({
+      data: {
+        name: "Telegram fixture",
+        slug: randomUUID(),
+        description: "Synthetic",
+        type: "ACCOUNT",
+        categoryId: category.id,
+      },
+    });
+    const plan = await prisma.productPlan.create({
+      data: { productId: product.id, label: "Fixture plan", price: 10040 },
       include: { product: { select: { name: true } } },
     });
     await prisma.order.create({
@@ -248,6 +266,36 @@ async function main() {
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lPkAAAAASUVORK5CYII=",
       "base64",
     );
+    const pending = await prisma.order.create({
+      data: {
+        userId: buyer.id,
+        paymentProvider: "CARD_TO_CARD",
+        totalAmount: 10040,
+        supplierFulfillments: {
+          create: {
+            reference: randomUUID(),
+            supplier: "ventebot",
+            externalId: "31",
+            variantKey: "fixture",
+            fingerprint: "fixture",
+            quoteId: "fixture",
+            maximumCost: "1.75",
+            currency: "USD",
+            expiresAt: new Date(Date.now() + 60_000),
+            state: "AWAITING_PAYMENT",
+          },
+        },
+      },
+    });
+    await notifyOrderCreated(pending.id);
+    assert.match(replies.at(-1) ?? "", /سفارش جدید.*StoreBat.*31/s);
+    assert(!replies.at(-1)?.includes("private-order-fixture"));
+    await uploadReceipt(buyer.id, pending.id, { buffer: png, mimetype: "image/png" }, "123456");
+    for (let attempt = 0; !receiptAlerts.length && attempt < 30; attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(receiptAlerts.length, 1, "A non-manual card receipt must reach Telegram");
+    assert.match(receiptAlerts[0], /StoreBat.*31/);
+    assert(!receiptAlerts[0].includes("private-order-fixture"));
     let imageRequests = 0;
     let generationFails = false;
     globalThis.fetch = async (input, init) => {

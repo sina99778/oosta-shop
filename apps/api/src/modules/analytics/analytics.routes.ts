@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { recordVisit, recordStorefrontStep, storefrontSteps } from "./analytics.service";
+import { createWriteRateLimiter } from "../../middleware/rateLimit";
 
 const trackSchema = z.union([
   z.object({ path: z.string().min(1).max(500) }),
@@ -11,7 +12,8 @@ const trackSchema = z.union([
 export const analyticsRouter = Router();
 
 // Public, fire-and-forget page-view beacon (the web app calls this per view).
-analyticsRouter.post("/track", async (req: Request, res: Response) => {
+// Page views plus funnel steps: generous for real browsing, bounded for scripts.
+analyticsRouter.post("/track", createWriteRateLimiter(120), async (req: Request, res: Response) => {
   const parsed = trackSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(204).end();

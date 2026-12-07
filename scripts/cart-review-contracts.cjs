@@ -191,13 +191,13 @@ assert.match(
 );
 assert.match(
   productView,
-  /pollStock[\s\S]*api\.get<ProductPricesPatch>\(\s*`\/products\/\$\{encodeURIComponent\(slug\)\}\/prices`\s*,?\s*\)/,
-  "ProductDetailView must poll lightweight /prices instead of router.refresh() for Gemini stock alerts",
+  /initialProduct\.plans\.some\(\(option\) => option\.source === "SUPPLIER"\)[\s\S]*Math\.min\(30000, untilExpiry\)/,
+  "ProductDetailView must refresh all supplier products within 30 seconds, including sold-out plans",
 );
 assert.match(
   productView,
-  /setTimeout\(scheduleRefresh,\s*3000\)/,
-  "ProductDetailView must retry unchanged or failed price refreshes after 3000ms",
+  /Math\.max\(3000, earliestExpiry[\s\S]*finally\s*\{\s*running = false;\s*scheduleRefresh\(\)/,
+  "ProductDetailView must space price retries and keep refreshing after a failure",
 );
 assert.match(productView, /visibilitychange/);
 

@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { notifyOrderCreated } from "../../bot";
 import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { getGatewayConfig } from "../../lib/gatewayConfig";
@@ -169,7 +170,11 @@ export async function createInternalCartOrder(
         totalAmount: amount,
         currency,
         paymentStatus: "PENDING",
-        paymentProvider: gateway ? "CARD_TO_CARD" : method === "digipay" ? "DIGIPAY" : provider!.name,
+        paymentProvider: gateway
+          ? "CARD_TO_CARD"
+          : method === "digipay"
+            ? "DIGIPAY"
+            : provider!.name,
         paymentMetadata: {
           ...metadata,
           ...(method === "digipay" && amountIrr ? { digipay: true, amountIrr } : {}),
@@ -236,7 +241,10 @@ export async function createInternalCartOrder(
     currency: row.currency,
     paymentStatus: row.paymentStatus,
   };
-  if (!provider && method !== "digipay") return { started: created.start, body: { order } };
+  if (!provider && method !== "digipay") {
+    if (created.start) void notifyOrderCreated(order.id);
+    return { started: created.start, body: { order } };
+  }
   const metadata = row.paymentMetadata as Prisma.JsonObject;
   if (!created.start) {
     if (row.paymentStatus === "PAID") return { started: false, body: { order } };
@@ -281,7 +289,7 @@ export async function createInternalCartOrder(
     }
   } catch (error) {
     // No authority or redirect has been handed to the buyer.
-    await expireOnlineCartOrder(order.id, null);
+    await expireOnlineCartOrder(order.id, null, ["ZARINPAL", "MANUAL", "DIGIPAY"]);
     throw error;
   }
   const saved = await prisma.order.updateMany({
@@ -297,5 +305,6 @@ export async function createInternalCartOrder(
   });
   if (saved.count !== 1)
     throw new AppError(409, "PAYMENT_WINDOW_CLOSED", "The payment session has expired");
+  void notifyOrderCreated(order.id);
   return { started: true, body: { order, payment: { redirectUrl: paymentSession.redirectUrl } } };
 }

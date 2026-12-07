@@ -248,6 +248,10 @@ async function main() {
     data: { verifiedRecoveryEmail: null },
   });
   const sent: { to: string; subject: string; text: string }[] = [];
+  await prisma.emailOutbox.updateMany({
+    where: { id: { in: jobs.map(({ id }) => id) } },
+    data: { nextAt: new Date(0) },
+  });
   for (let i = 0; i < jobs.length; i++) {
     await sendNextOrderEmail(async (message) => void sent.push(message));
   }

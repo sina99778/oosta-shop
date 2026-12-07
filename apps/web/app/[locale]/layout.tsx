@@ -4,6 +4,7 @@ import { TITLE_SUFFIX } from "@/lib/site-brand";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import Script from "next/script";
 import { getDictionary } from "./dictionaries";
@@ -56,6 +57,12 @@ export async function generateMetadata({
       type: "website",
       images: [DEFAULT_SHARE_IMAGE],
     },
+    twitter: {
+      card: "summary_large_image",
+      title: dict.meta.title,
+      description: dict.meta.description,
+      images: [DEFAULT_SHARE_IMAGE],
+    },
   };
 }
 
@@ -74,6 +81,9 @@ export default async function LocaleLayout({
   if (!isLocale(locale)) notFound();
 
   const dict = await getDictionary(locale);
+  // Set by proxy.ts for the per-request CSP; reading it keeps every page dynamic so the
+  // nonce can be applied to framework scripts.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const fontClass = locale === "fa" ? "font-fa" : "font-sans";
 
   // Runtime overrides set by the admin / AI agent (theme colors + announcement).
@@ -94,6 +104,7 @@ export default async function LocaleLayout({
         <Script
           id="oosta-theme-init"
           strategy="beforeInteractive"
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `try{document.documentElement.classList.toggle('dark',localStorage.getItem('theme')==='dark')}catch(e){document.documentElement.classList.remove('dark')}`,
           }}
@@ -104,7 +115,7 @@ export default async function LocaleLayout({
             {locale === "fa" ? "رفتن به محتوای اصلی" : "Skip to main content"}
           </a>
           <Track />
-          <GoogleAnalytics />
+          <GoogleAnalytics nonce={nonce} />
           {announcement ? (
             <div className="oosta-announcement bg-brand-gradient px-4 py-2 text-center text-sm font-medium text-white">
               {announcement}

@@ -25,7 +25,7 @@ import {
 import { lockOrder } from "../../lib/orderLock";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { readBluInvoice } from "../orders/blu-invoice";
-import { matchesBluReceipt } from "../orders/blu-events";
+import { bluManualNotePrefix, isBluManualCandidate, matchesBluReceipt } from "../orders/blu-events";
 import { generateSeo, isAiEnabled } from "../../lib/gemini";
 import { generateApiKey } from "../../lib/apiKey";
 import type {
@@ -657,7 +657,7 @@ export async function getOrderDeliveryCodes(id: string) {
 const receiptUserSelect = { id: true, name: true, email: true, phone: true } as const;
 const receiptOrderInclude = {
   user: { select: receiptUserSelect },
-  bluBankClaim: { select: { trackingDigest: true, reviewRequired: true } },
+  bluBankClaim: { select: { trackingDigest: true, reviewRequired: true, transactionDigest: true } },
 } satisfies Prisma.OrderInclude;
 
 type ReceiptWithOrder = Prisma.ReceiptGetPayload<{
@@ -681,7 +681,9 @@ function serializeReceipt(r: ReceiptWithOrder) {
     createdAt: r.createdAt,
     reviewedAt: r.reviewedAt,
     bankEvidence: stockInvoice
-      ? claim?.reviewRequired
+      ? bankInvoice?.supplierCheckout && isBluManualCandidate(claim)
+        ? "manual"
+        : claim?.reviewRequired
         ? "review"
         : matchesBluReceipt(r.reference, claim)
           ? "matched"
@@ -774,13 +776,18 @@ export async function approveReceipt(
       throw new AppError(409, "ALREADY_PAID", "This order is already paid and delivered");
     }
     const invoice = readBluInvoice(receipt.order.paymentMetadata);
+    let manualBankReview = false;
     if (readManualSupplier(receipt.order.paymentMetadata)) {
       if (automatic)
         throw new AppError(409, "SUPPLIER_MANUAL_APPROVAL_REQUIRED", "Manual approval required");
       await requireManualAdmin(tx, adminId ?? "");
       await confirmManualSupplierPayment(tx, receipt);
     } else if (invoice?.supplierCheckout) {
-      await confirmSupplierCardPayment(tx, receipt, automatic);
+      manualBankReview = await confirmSupplierCardPayment(tx, receipt, automatic, {
+        adminId,
+        confirmed: input.confirmBankCredit,
+        note: input.note,
+      });
     } else {
       if (invoice?.stockHeld || automatic) {
         const claim = await tx.bluBankObservation.findUnique({
@@ -856,7 +863,9 @@ export async function approveReceipt(
           ? invoice?.supplierCheckout
             ? "Automatic Blu approval: signed deposit and receipt matched; supplier fulfillment queued."
             : "Automatic Blu approval: signed deposit and receipt matched; reserved stock delivered."
-          : (input.note ?? null),
+          : manualBankReview
+            ? bluManualNotePrefix + adminId + " · " + input.note
+            : (input.note ?? null),
       },
     });
   });
@@ -877,7 +886,7 @@ export async function approveReceipt(
 // A disclosed credential must never re-enter available stock, even after refund.
 export async function rejectReceipt(id: string, input: ReviewReceiptInput, adminId?: string) {
   const initial = await loadReceiptForReview(id);
-  await prisma.$transaction(async (tx) => {
+  const releasedStock = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, initial.orderId);
     const receipt = await tx.receipt.findUniqueOrThrow({ where: { id }, include: { order: true } });
     if (readManualSupplier(receipt.order.paymentMetadata)) {
@@ -890,7 +899,7 @@ export async function rejectReceipt(id: string, input: ReviewReceiptInput, admin
       });
       if (transitioned.count < 1)
         throw new AppError(409, "ALREADY_REVIEWED", "Order already reviewed");
-      await tx.inventoryItem.updateMany({
+      const released = await tx.inventoryItem.updateMany({
         where: { status: "RESERVED", orderItem: { orderId: receipt.orderId } },
         data: { status: "AVAILABLE", orderItemId: null },
       });
@@ -911,9 +920,16 @@ export async function rejectReceipt(id: string, input: ReviewReceiptInput, admin
         data: { paymentStatus: "REJECTED" },
       });
       await queueOrderEmail(tx, receipt.orderId, "ORDER_REJECTED", id);
-      return;
+      return released.count > 0;
     }
+    if (receipt.status === "REJECTED")
+      throw new AppError(409, "ALREADY_REVIEWED", "This receipt was already rejected");
     const undo = receipt.status === "APPROVED" && receipt.order.paymentStatus === "PAID";
+    // An approved receipt is only reversible for a delivered card sale. Approved receipts on
+    // orders awaiting fulfilment, expired or refunded have their own admin flows; a stale
+    // pending receipt can still be rejected without touching the order.
+    if (!undo && receipt.status !== "PENDING")
+      throw new AppError(409, "ORDER_NOT_REJECTABLE", "This order can no longer be rejected");
     await tx.receipt.update({
       where: { id },
       data: {
@@ -927,7 +943,17 @@ export async function rejectReceipt(id: string, input: ReviewReceiptInput, admin
         where: { id: receipt.orderId },
         data: { paymentStatus: "REFUNDED" },
       });
-      await addOrderNotification(tx, receipt.order.userId, receipt.orderId, "ORDER_REFUNDED", id);
+      const refundedAt = new Date();
+      const lines = await tx.orderItem.findMany({
+        where: { orderId: receipt.orderId },
+        select: { id: true, lineTotal: true },
+      });
+      for (const line of lines)
+        await tx.orderItem.update({
+          where: { id: line.id },
+          data: { refundedAmount: line.lineTotal, refundedAt },
+        });
+      await queueOrderEmail(tx, receipt.orderId, "ORDER_REFUNDED", id);
     } else if (["PENDING", "PENDING_REVIEW", "REJECTED"].includes(receipt.order.paymentStatus)) {
       const pending = await tx.receipt.count({
         where: { orderId: receipt.orderId, status: "PENDING" },
@@ -941,7 +967,9 @@ export async function rejectReceipt(id: string, input: ReviewReceiptInput, admin
       if (!pending)
         await addOrderNotification(tx, receipt.order.userId, receipt.orderId, "ORDER_REJECTED", id);
     }
+    return false;
   });
+  if (releasedStock) invalidateCatalogCache();
   return serializeReceipt(await loadReceiptForReview(id));
 }
 

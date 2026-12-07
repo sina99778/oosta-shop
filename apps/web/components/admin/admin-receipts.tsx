@@ -187,6 +187,8 @@ function ReceiptRow({
 
   const who = r.order.user.email ?? r.order.user.phone ?? r.order.user.name;
   const bankBlocked = r.bankEvidence === "waiting" || r.bankEvidence === "review";
+  const manualBankReview = r.bankEvidence === "manual";
+  const reviewHintId = `receipt-review-${r.id}`;
   const orderClosed = ["PAID", "REFUNDED", "EXPIRED"].includes(r.order.paymentStatus);
 
   async function toggleImage() {
@@ -218,7 +220,10 @@ function ReceiptRow({
     try {
       await api.post(
         `/admin/receipts/${r.id}/${action}`,
-        { note: note.trim() || undefined },
+        {
+          note: note.trim() || undefined,
+          ...(manualBankReview && action === "approve" ? { confirmBankCredit: true } : {}),
+        },
         token,
       );
       onReviewed();
@@ -281,7 +286,11 @@ function ReceiptRow({
             {r.bankEvidence && (
               <p className={styles.bankEvidence} data-blocked={bankBlocked}>
                 <span aria-hidden="true" />
-                {t.bluEvidence[r.bankEvidence]}
+                {r.bankEvidence === "manual"
+                  ? fa
+                    ? "واریز بانکی پیدا شد · شمارهٔ مرجع در بلو ثبت نشده"
+                    : "Bank credit found · bank reference unavailable"
+                  : t.bluEvidence[r.bankEvidence]}
               </p>
             )}
           </div>
@@ -339,16 +348,44 @@ function ReceiptRow({
         {r.status === "PENDING" && (
           <div className={styles.receiptActions}>
             <label className={styles.filterField}>
-              <span>{t.reviewNote}</span>
-              <Input value={note} onChange={(e) => setNote(e.target.value)} />
+              <span>
+                {manualBankReview
+                  ? fa
+                    ? "یادداشت بررسی"
+                    : "Review note"
+                  : t.reviewNote}
+              </span>
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={500}
+                aria-describedby={manualBankReview ? reviewHintId : undefined}
+              />
+              {manualBankReview && (
+                <span id={reviewHintId} className={styles.receiptReviewHint}>
+                  {fa ? "برای تأیید دستی، دست‌کم ۸ نویسه بنویس." : "Enter at least 8 characters to confirm manually."}
+                </span>
+              )}
             </label>
             <div>
               <Button
                 type="button"
                 onClick={() => review("approve")}
-                disabled={busy || bankBlocked || orderClosed}
+                disabled={
+                  busy || bankBlocked || orderClosed || (manualBankReview && note.trim().length < 8)
+                }
               >
-                {busy ? <Spinner /> : t.approve}
+                {busy ? (
+                  <Spinner />
+                ) : manualBankReview ? (
+                  fa ? (
+                    "تأیید دستی"
+                  ) : (
+                    "Confirm manually"
+                  )
+                ) : (
+                  t.approve
+                )}
               </Button>
               <Button
                 type="button"

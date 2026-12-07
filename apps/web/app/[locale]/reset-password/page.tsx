@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { isLocale } from "@/lib/i18n";
+import { PRIVATE_PAGE_METADATA } from "@/lib/page-metadata";
 import { PasswordRecoveryForm } from "@/components/password-recovery-form";
 import { getDictionary } from "../dictionaries";
 
 export const dynamic = "force-dynamic";
+// No canonical or Open Graph inherited from the home page layout.
 export const metadata: Metadata = {
-  robots: { index: false, follow: false },
+  ...PRIVATE_PAGE_METADATA,
   referrer: "no-referrer",
 };
 

@@ -35,7 +35,13 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {
             key: "Content-Security-Policy",
+            // Baseline for every response; localized HTML also gets the full nonce-based
+            // policy from proxy.ts (browsers enforce the intersection).
             value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+          },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
           },
         ],
       },

@@ -303,6 +303,7 @@ async function refreshCatalog(id: SupplierId): Promise<Catalog> {
   const catalog = await fetchCatalog(id);
   const value = JSON.stringify(catalog);
   const pendingAlerts: string[] = [];
+  let catalogChanged = false;
   const saved = await prisma.$transaction(async (tx) => {
     const [lock] = await tx.$queryRaw<
       { locked: boolean }[]
@@ -322,9 +323,14 @@ async function refreshCatalog(id: SupplierId): Promise<Catalog> {
       }
     }
     await tx.siteSetting.upsert({ where, create: { key, value }, update: { value } });
-    catalogsCache = null;
+    catalogChanged = !previous || JSON.stringify(previous.offers) !== JSON.stringify(catalog.offers);
     return catalog;
   });
+  if (saved === catalog) catalogsCache = null;
+  if (catalogChanged) {
+    const { invalidateCatalogCache } = await import("../catalog/catalog.service");
+    invalidateCatalogCache();
+  }
   if (pendingAlerts.length) {
     const header = `⚠️ تغییر پیشنهاد تأمین‌کننده (${supplierEndpoints[id].label}) — نیازمند بازبینی mapping:`;
     void notifyAdmin(`${header}\n${pendingAlerts.slice(0, 8).join("\n")}`).catch(() => {});
@@ -335,11 +341,15 @@ async function refreshCatalog(id: SupplierId): Promise<Catalog> {
 function relistIndex(catalog: Catalog) {
   const byId = new Map<string, Offer>();
   const byKey = new Map<string, Offer | null>();
+  const inStockByKey = new Map<string, Offer | null>();
   for (const offer of catalog.offers) {
     byId.set(offer.externalId, offer);
     if (offer.relistKey) byKey.set(offer.relistKey, byKey.has(offer.relistKey) ? null : offer);
+    if (offer.relistKey && (offer.stock ?? 0) > 0) {
+      inStockByKey.set(offer.relistKey, inStockByKey.has(offer.relistKey) ? null : offer);
+    }
   }
-  return { byId, byKey };
+  return { byId, byKey, inStockByKey };
 }
 
 function knownRelistKey(mapping: Mapping, index: ReturnType<typeof relistIndex>) {
@@ -366,14 +376,15 @@ export function relistedMappings(
     mappings.filter((m) => m.supplier === current.supplier).map((m) => m.externalId),
   );
   return mappings.flatMap((mapping) => {
+    const currentOffer = fresh.byId.get(mapping.externalId);
     if (
       mapping.supplier !== current.supplier ||
       mapping.automaticVerified ||
-      fresh.byId.has(mapping.externalId)
+      (currentOffer && (currentOffer.stock !== 0 || currentOffer.fingerprint !== mapping.fingerprint))
     )
       return [];
     const key = old.byId.has(mapping.externalId) ? knownRelistKey(mapping, old) : mapping.relistKey;
-    const next = key && fresh.byKey.get(key);
+    const next = key && fresh.inStockByKey.get(key);
     if (
       !next ||
       next.flags.length ||

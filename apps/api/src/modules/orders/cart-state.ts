@@ -71,11 +71,16 @@ function positiveSetting(name: string, fallback: number, max = Number.MAX_SAFE_I
   return raw && /^[1-9]\d*$/.test(raw) && Number(raw) <= max ? Number(raw) : fallback;
 }
 export function discountFor(subtotal: Prisma.Decimal, percent: number, currency = "IRR") {
-  const discount = subtotal.mul(percent).div(100).floor();
+  // Rial discounts are whole toman (multiples of 10 rial) so a Rial invoice converted
+  // for an IRT gateway stays an integer amount.
+  const discount =
+    currency === "IRR"
+      ? subtotal.mul(percent).div(1000).floor().mul(10)
+      : subtotal.mul(percent).div(100).floor();
   const capIrr = positiveSetting("OOSTA_DISCOUNT_MAX_IRR", 5_000_000);
   const cap =
     currency === "IRR"
-      ? new Prisma.Decimal(capIrr)
+      ? new Prisma.Decimal(capIrr).div(10).floor().mul(10)
       : currency === "IRT"
         ? new Prisma.Decimal(capIrr).div(10).floor()
         : null;

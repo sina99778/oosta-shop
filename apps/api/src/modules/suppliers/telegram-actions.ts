@@ -116,7 +116,7 @@ export function registerSupplierTelegram(
     } else if (!blocked || shortfall?.gt(0)) {
       rows.unshift([
         Markup.button.callback(
-          shortfall?.gt(0) ? "شارژ کردم، بررسی و خرید" : "خرید و تحویل",
+          shortfall?.gt(0) ? "شارژ کردم" : "خرید و تحویل",
           "supplier_buy_" + id,
         ),
       ]);
@@ -234,11 +234,16 @@ export function registerSupplierTelegram(
     }
   });
 
-  return async (orderId: string) => {
+  return async (orderId: string, fulfillmentId?: string) => {
     const actor = actorId();
-    const snapshot = await manualSupplierWalletSnapshot({ orderId }, actor, registry());
-    if (snapshot.state !== "AWAITING_FUNDS") return;
+    const snapshot = await manualSupplierWalletSnapshot(
+      fulfillmentId ? { id: fulfillmentId } : { orderId },
+      actor,
+      registry(),
+    );
+    if (snapshot.orderId !== orderId || snapshot.state !== "AWAITING_FUNDS") return false;
     const { text, markup } = card(snapshot, actor);
     await bot.telegram.sendMessage(chatId, text, markup);
+    return true;
   };
 }

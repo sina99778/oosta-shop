@@ -38,10 +38,11 @@ import { getGatewayConfig, maskCard, patchGatewayConfig } from "./lib/gatewayCon
 import { readBluPollStatus } from "./modules/orders/blu-poll-status";
 import type { SupplierRegistry } from "./modules/suppliers/fulfillment";
 import { liveSupplierRegistry } from "./modules/suppliers/live-adapters";
+import { supplierEndpoints, type SupplierId } from "./modules/suppliers/catalog";
 import { registerSupplierTelegram } from "./modules/suppliers/telegram-actions";
 
 let bot: Telegraf | undefined;
-let sendPaidSupplierCard: ((orderId: string) => Promise<void>) | undefined;
+let sendPaidSupplierCard: ReturnType<typeof registerSupplierTelegram> | undefined;
 let backupTimer: ReturnType<typeof setInterval> | undefined;
 let backupInProgress = false;
 
@@ -266,7 +267,10 @@ async function sendReceipts(chatId: number, status: "PENDING" | undefined): Prom
       : `🗂 ${fmtAmount(items.length)} رسید اخیر`,
   );
   for (const r of items) {
-    const caption = receiptCaption(r);
+    const details = await orderAlertDetails(r.order.id).catch(() => null);
+    const caption = details
+      ? ["🧾 رسید سفارش", ...details].join("\n").slice(0, 1000)
+      : receiptCaption(r);
     const buttons =
       r.status === "PENDING"
         ? Markup.inlineKeyboard([
@@ -369,11 +373,10 @@ async function ordersMessage(): Promise<string> {
 async function ticketsMessage(): Promise<string> {
   const { items, openCount } = await listTickets({ status: "OPEN", page: 1, pageSize: 10 });
   if (items.length === 0) return "🎫 تیکت بازی وجود ندارد. ✅";
-  const lines = items.map(
-    (t) =>
-      t.user
-        ? `• #${t.id.slice(-8)} — ${t.subject}\n  از ${t.user.name} · ${t.messageCount} پیام`
-        : `• #${t.id.slice(-8)} — تیکت مهمان · پاسخ از پنل سایت`,
+  const lines = items.map((t) =>
+    t.user
+      ? `• #${t.id.slice(-8)} — ${t.subject}\n  از ${t.user.name} · ${t.messageCount} پیام`
+      : `• #${t.id.slice(-8)} — تیکت مهمان · پاسخ از پنل سایت`,
   );
   const header =
     openCount > items.length
@@ -446,18 +449,93 @@ ${bold("شمارهٔ موبایل:")} ${user.phone ? code(user.phone) : "ثبت 
 ${bold("زمان ثبت‌نام (تهران):")} ${signupTime.format(user.createdAt)}`);
 }
 
-export async function notifySupplierReceipt(receiptId: string, orderId: string) {
+async function orderAlertDetails(orderId: string) {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: {
+      paymentProvider: true,
+      totalAmount: true,
+      currency: true,
+      items: {
+        orderBy: { id: "asc" },
+        take: 10,
+        select: {
+          id: true,
+          product: { select: { name: true } },
+          plan: { select: { label: true } },
+        },
+      },
+      supplierFulfillments: {
+        orderBy: { id: "asc" },
+        take: 10,
+        select: {
+          orderItemId: true,
+          supplier: true,
+          externalId: true,
+          maximumCost: true,
+          currency: true,
+        },
+      },
+    },
+  });
+  if (!order) return null;
+  const clean = (value: string) =>
+    value
+      .replace(/[\s\u202a-\u202e\u2066-\u2069]+/g, " ")
+      .trim()
+      .slice(0, 85);
+  const provider = {
+    CARD_TO_CARD: "کارت‌به‌کارت",
+    ZARINPAL: "زرین‌پال",
+    DIGIPAY: "دیجی‌پی",
+      STRIPE: "استرایپ",
+    MANUAL: "پرداخت دستی",
+  }[order.paymentProvider ?? "MANUAL"];
+  const items = order.items.map(
+    (item) => `• ${clean(item.product.name)} · ${clean(item.plan.label)}`,
+  );
+  const suppliers = order.supplierFulfillments.map((job) => {
+    const label =
+      job.supplier === "ventebot"
+        ? "StoreBat"
+        : (supplierEndpoints[job.supplier as SupplierId]?.label ?? clean(job.supplier));
+    const item = order.items.find((candidate) => candidate.id === job.orderItemId);
+    return `تأمین: ${label} · کد ${clean(job.externalId)} · ${job.maximumCost.toString()} ${job.currency}${item ? " · " + clean(item.plan.label) : ""}`;
+  });
+  return [
+    `#${orderId.slice(-8)} · ${provider ?? "پرداخت"} · ${fmtAmount(Number(order.totalAmount) / (order.currency === "IRR" ? 10 : 1))} ${["IRR", "IRT"].includes(order.currency) ? "تومان" : order.currency}`,
+    ...suppliers,
+    ...items,
+    new URL(`/fa/admin/orders/${encodeURIComponent(orderId)}`, env.WEB_BASE_URL).href,
+  ];
+}
+
+export async function notifyOrderCreated(orderId: string) {
+  if (!bot || !env.TELEGRAM_ADMIN_ID) return;
+  try {
+    const details = await orderAlertDetails(orderId);
+    if (details) await notifyAdmin(["🧾 سفارش جدید · در انتظار پرداخت", ...details].join("\n"));
+  } catch {
+    console.error("[telegram] order notification failed");
+  }
+}
+
+export async function notifyOrderReceipt(receiptId: string, orderId: string) {
   const chatId = env.TELEGRAM_ADMIN_ID;
   if (!bot || !chatId) return;
+  const details = await orderAlertDetails(orderId).catch(() => null);
+  const caption = [
+    "📥 رسید ثبت شد · نیازمند بررسی",
+    ...(details ?? ["#" + orderId.slice(-8)]),
+  ].join("\n");
+  const buttons = Markup.inlineKeyboard([
+    [
+      Markup.button.callback("تأیید رسید", "rcp_ok_" + receiptId),
+      Markup.button.callback("رد رسید", "rcp_no_" + receiptId),
+    ],
+  ]);
   try {
     const { data, mimeType } = await getReceiptImage(receiptId);
-    const caption = "رسید سفارش تأمین‌کننده " + orderId.slice(-8);
-    const buttons = Markup.inlineKeyboard([
-      [
-        Markup.button.callback("تأیید رسید", "rcp_ok_" + receiptId),
-        Markup.button.callback("رد رسید", "rcp_no_" + receiptId),
-      ],
-    ]);
     await bot.telegram.sendDocument(
       chatId,
       {
@@ -469,18 +547,21 @@ export async function notifySupplierReceipt(receiptId: string, orderId: string) 
               ? "receipt.png"
               : "receipt.jpg",
       },
-      { caption, ...buttons },
+      { caption: caption.slice(0, 1000), ...buttons },
     );
   } catch {
-    console.error("[telegram] supplier receipt notification failed");
+    await bot.telegram.sendMessage(chatId, caption, buttons).catch(() => {
+      console.error("[telegram] receipt notification failed");
+    });
   }
 }
 
-export async function notifyPaidSupplierOrder(orderId: string) {
+export async function notifyPaidSupplierOrder(orderId: string, fulfillmentId?: string) {
   try {
-    await sendPaidSupplierCard?.(orderId);
+    return (await sendPaidSupplierCard?.(orderId, fulfillmentId)) ?? false;
   } catch {
     console.error("[telegram] paid supplier notification failed");
+    return false;
   }
 }
 
@@ -832,9 +913,12 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
       }
       lastGenerated = { image };
       clearTimeout(forgetGenerated);
-      forgetGenerated = setTimeout(() => {
-        lastGenerated = undefined;
-      }, 10 * 60 * 1000).unref();
+      forgetGenerated = setTimeout(
+        () => {
+          lastGenerated = undefined;
+        },
+        10 * 60 * 1000,
+      ).unref();
       await sendLastGenerated(ctx);
     } catch (error) {
       await ctx.reply(error instanceof Error ? error.message : String(error));

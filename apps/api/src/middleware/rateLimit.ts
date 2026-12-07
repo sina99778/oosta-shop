@@ -118,3 +118,21 @@ export const authRateLimiter = createAuthRateLimiter();
 export const loginRateLimiter = createLoginRateLimiter();
 export const loginIpRateLimiter = createLoginIpRateLimiter();
 export const signupRateLimiter = createSignupRateLimiter();
+
+// Per-route write budget on top of the global limiter: keyed by account when signed in,
+// otherwise by address, so one client cannot flood a public write endpoint.
+export function createWriteRateLimiter(limit: number, windowMs = 60 * 1000) {
+  return rateLimit({
+    windowMs,
+    limit,
+    keyGenerator: (req) => {
+      const userId = (req as Request & { user?: { id?: string } }).user?.id;
+      return userId ? `user:${userId}` : ipKeyGenerator(req.ip || "unknown");
+    },
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: {
+      error: { code: "RATE_LIMITED", message: "Too many requests, please slow down." },
+    },
+  });
+}

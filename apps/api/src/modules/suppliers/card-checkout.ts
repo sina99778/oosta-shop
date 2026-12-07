@@ -4,8 +4,8 @@ import { env } from "../../config/env";
 import type { GatewayConfig } from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
 import { readBluInvoice } from "../orders/blu-invoice";
-import { matchesBluReceipt } from "../orders/blu-events";
-import { addOrderNotification } from "../orders/order-notifications";
+import { isBluManualCandidate, matchesBluReceipt } from "../orders/blu-events";
+import { queueOrderEmail } from "../../lib/mailer";
 import { readVariant, variantKey } from "./variant";
 
 export function supplierCardReady(gateway: GatewayConfig) {
@@ -36,6 +36,7 @@ export async function confirmSupplierCardPayment(
   tx: Prisma.TransactionClient,
   receipt: Pick<Receipt, "id" | "reference" | "orderId"> & { order: Order },
   automatic: boolean,
+  manualReview?: { adminId?: string; confirmed?: boolean; note?: string },
 ) {
   const order = receipt.order,
     invoice = readBluInvoice(order.paymentMetadata);
@@ -53,6 +54,9 @@ export async function confirmSupplierCardPayment(
     }),
   ]);
   const combined = !!invoice?.combinedCart;
+  const manual = isBluManualCandidate(claim) && !automatic && manualReview?.confirmed === true &&
+    (manualReview.note?.trim().length ?? 0) >= 8 && !!manualReview.adminId &&
+    !!(await tx.user.findFirst({ where: { id: manualReview.adminId, role: "ADMIN", suspendedAt: null }, select: { id: true } }));
   const allocated = items.reduce((sum, item) => sum.add(item.lineTotal), new Prisma.Decimal(0));
   const invalidBase =
     !invoice?.supplierCheckout ||
@@ -74,7 +78,7 @@ export async function confirmSupplierCardPayment(
     order.bluInvoiceKey !== invoice.iban + ":" + invoice.amountIrr ||
     !order.totalAmount.eq(invoice.amountIrr) ||
     !order.totalAmount.add(invoice.discount).eq(invoice.baseAmount) ||
-    !matchesBluReceipt(receipt.reference, claim) ||
+    (!manual && !matchesBluReceipt(receipt.reference, claim)) ||
     !claim ||
     claim.invoiceKey !== order.bluInvoiceKey ||
     claim.occurredAt < order.createdAt ||
@@ -152,7 +156,7 @@ export async function confirmSupplierCardPayment(
       where: { id: { in: internalItemIds }, status: "RESERVED" },
       data: { status: "SOLD", soldAt: new Date() },
     });
-    await addOrderNotification(tx, order.userId, order.id, "ORDER_DELIVERED", `${order.id}:internal`);
+    await queueOrderEmail(tx, order.id, "ORDER_DELIVERED", `${order.id}:internal`);
   }
   await tx.order.update({
     where: { id: order.id },
@@ -166,4 +170,5 @@ export async function confirmSupplierCardPayment(
     where: { id: { in: jobs.map((job) => job.id) }, state: "AWAITING_PAYMENT" },
     data: { state: "READY" },
   });
+  return manual;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { localizeCategoryName } from "@/lib/category-names";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
@@ -208,30 +209,6 @@ export function ProductDetailView({
             availabilityOf(option) === "OUT_OF_STOCK",
         )
       : undefined;
-  const refreshGeminiStock = Boolean(waitingGeminiPlus);
-  useEffect(() => {
-    if (!refreshGeminiStock) return;
-    let active = true;
-    const pollStock = async () => {
-      if (document.visibilityState !== "visible") return;
-      try {
-        const fresh = await api.get<ProductPricesPatch>(
-          `/products/${encodeURIComponent(slug)}/prices`,
-        );
-        if (!active || !fresh?.plans) return;
-        setLiveProduct({ base: initialProduct, value: mergeLivePrices(initialProduct, fresh) });
-      } catch {
-        // Retry on the next 30s tick.
-      }
-    };
-    const timer = window.setInterval(() => {
-      void pollStock();
-    }, 30000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [slug, refreshGeminiStock, initialProduct]);
   const localeFa = locale === "fa";
   const trustSummary = plan
     ? planTrustSummary(plan, locale, { cardToCard: Boolean(payment?.cardToCard) })
@@ -268,18 +245,22 @@ export function ProductDetailView({
   const viewedSlug = useRef<string | null>(null);
 
   const earliestExpiry = minPriceExpiry(product);
+  const refreshSupplierStock = initialProduct.plans.some((option) => option.source === "SUPPLIER");
 
   useEffect(() => {
-    if (!Number.isFinite(earliestExpiry)) return;
+    if (!refreshSupplierStock && !Number.isFinite(earliestExpiry)) return;
     let active = true;
+    let running = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleRefresh = () => {
+    const scheduleRefresh = (immediately = false) => {
       if (timer) clearTimeout(timer);
-      if (document.visibilityState !== "visible") return;
-      const delay = earliestExpiry - Date.now() - 5000;
+      if (!active || running || document.visibilityState !== "visible") return;
+      const untilExpiry = Math.max(3000, earliestExpiry - Date.now() - 5000);
+      const delay = refreshSupplierStock ? Math.min(30000, untilExpiry) : untilExpiry;
       timer = setTimeout(
         async () => {
           if (!active || document.visibilityState !== "visible") return;
+          running = true;
           try {
             const fresh = await api.get<ProductPricesPatch>(
               `/products/${encodeURIComponent(slug)}/prices`,
@@ -287,27 +268,25 @@ export function ProductDetailView({
             if (!active || !fresh?.plans) return;
             const merged = mergeLivePrices(initialProduct, fresh);
             setLiveProduct({ base: initialProduct, value: merged });
-            const nextExpiry = minPriceExpiry(merged);
-            if (nextExpiry === earliestExpiry && nextExpiry - Date.now() <= 5000) {
-              timer = setTimeout(scheduleRefresh, 3000);
-            }
           } catch {
-            if (active && document.visibilityState === "visible") {
-              timer = setTimeout(scheduleRefresh, 3000);
-            }
+            // Retry while the page is visible.
+          } finally {
+            running = false;
+            scheduleRefresh();
           }
         },
-        Math.max(0, delay),
+        immediately ? 0 : delay,
       );
     };
+    const onVisibilityChange = () => scheduleRefresh(true);
     scheduleRefresh();
-    document.addEventListener("visibilitychange", scheduleRefresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       active = false;
       if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", scheduleRefresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [slug, earliestExpiry, initialProduct]);
+  }, [slug, earliestExpiry, initialProduct, refreshSupplierStock]);
 
   useEffect(() => {
     if (viewedSlug.current === slug) return;
@@ -346,6 +325,10 @@ export function ProductDetailView({
             ? "ایمیل معتبر برای دریافت دعوت‌نامه وارد کن."
             : "Enter a valid email address for your invite.",
         );
+        // The mobile buy bar can be far from the field; bring it into view.
+        const field = document.getElementById("invite-email");
+        field?.scrollIntoView({ block: "center", behavior: "smooth" });
+        field?.focus({ preventScroll: true });
         return;
       }
       customerEmail = trimmed;
@@ -463,7 +446,7 @@ export function ProductDetailView({
           href={`/${locale}/products?category=${product.category.slug}`}
           className="hover:text-foreground"
         >
-          {product.category.name}
+          {localizeCategoryName(product.category.slug, product.category.name, locale)}
         </Link>
         <span aria-hidden="true">/</span>
         <span className="text-foreground" aria-current="page">
@@ -533,7 +516,7 @@ export function ProductDetailView({
                   onClick={() => setActiveImage(i)}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt="" />
+                  <img src={src} alt="" width={88} height={88} loading="lazy" decoding="async" />
                 </button>
               ))}
             </div>

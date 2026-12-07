@@ -157,6 +157,9 @@ async function main() {
   assert.equal(d("1000000", 15), "150000", "small invoices keep the full percent");
   assert.equal(d("200000000", 15), "5000000", "IRR discount is capped at 5,000,000");
   assert.equal(d("20000000", 15, "IRT"), "500000", "IRT cap is the same value in toman");
+  // Rial discounts stay whole toman so IRT gateways never get a fractional amount.
+  assert.equal(d("500050", 15), "75000", "IRR discount rounds down to a multiple of 10 rial");
+  assert.equal(d("500050", 15, "IRT"), "75007", "IRT discount keeps toman precision");
   process.env.OOSTA_DISCOUNT_MAX_IRR = "2000000";
   process.env.OOSTA_DISCOUNT_MAX_PERCENT = "5";
   assert.equal(d("200000000", 15), "2000000");
@@ -993,6 +996,77 @@ async function main() {
     "PASS: cart_invoice_reviewed counts repeated successful reviews and cart_payment_started counts new order starts without double-counting retries",
   );
 
+  // A DigiPay ticket failure must release the held stock and cart line immediately,
+  // like a Zarinpal initialization failure, instead of blocking retries for 30 minutes.
+  {
+    const ticketBuyer = await prisma.user.create({
+      data: { name: "Digipay ticket failure", passwordHash: "unused", phone: "09120000000" },
+    });
+    const ticketPlan = await prisma.productPlan.create({
+      data: { productId: product.id, label: "Synthetic digipay ticket", price: 2000000 },
+    });
+    const ticketUnit = await prisma.inventoryItem.create({
+      data: { productId: product.id, planId: ticketPlan.id, type: "LICENSE" },
+    });
+    const ticketLine = getId(await add(ticketPlan.id, ticketBuyer));
+    const ticketPath = "/cart/items/" + ticketLine.id;
+    const savedTicketEnv = {
+      DIGIPAY_ENABLED: env.DIGIPAY_ENABLED,
+      DIGIPAY_USERNAME: env.DIGIPAY_USERNAME,
+      DIGIPAY_PASSWORD: env.DIGIPAY_PASSWORD,
+      DIGIPAY_CLIENT_ID: env.DIGIPAY_CLIENT_ID,
+      DIGIPAY_CLIENT_SECRET: env.DIGIPAY_CLIENT_SECRET,
+    };
+    Object.assign(env, {
+      DIGIPAY_ENABLED: true,
+      DIGIPAY_USERNAME: "synthetic",
+      DIGIPAY_PASSWORD: "synthetic",
+      DIGIPAY_CLIENT_ID: "synthetic-ticket",
+      DIGIPAY_CLIENT_SECRET: "synthetic",
+    });
+    const savedTicketFetch = globalThis.fetch;
+    let ticketRequests = 0;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      assert(url.startsWith(env.DIGIPAY_BASE_URL), url);
+      if (url.endsWith("/oauth/token"))
+        return Response.json({ access_token: "synthetic-token", expires_in: 3600 });
+      ticketRequests += 1;
+      return new Response("", { status: 500 });
+    };
+    try {
+      const ticketReview = await call("POST", ticketPath + "/review", {}, ticketBuyer);
+      assert.equal(ticketReview.statusCode, 200, ticketReview.body);
+      const ticketInvoice = ticketReview.json().invoice;
+      const ticketPay = {
+        method: "digipay",
+        subtotal: ticketInvoice.subtotal,
+        total: ticketInvoice.total,
+        revision: ticketInvoice.revision,
+      };
+      const failedTicket = await call("POST", ticketPath + "/pay", ticketPay, ticketBuyer);
+      assert.equal(failedTicket.statusCode, 502, failedTicket.body);
+      assert.equal(ticketRequests, 1);
+      assert.equal(
+        (await prisma.inventoryItem.findUniqueOrThrow({ where: { id: ticketUnit.id } })).status,
+        "AVAILABLE",
+      );
+      assert.equal(
+        (await prisma.cartLine.findUniqueOrThrow({ where: { id: ticketLine.id } })).orderId,
+        null,
+      );
+      const retryTicket = await call("POST", ticketPath + "/pay", ticketPay, ticketBuyer);
+      assert.equal(retryTicket.statusCode, 502, retryTicket.body);
+      assert.notEqual(retryTicket.json().error.code, "PAYMENT_INITIALIZING");
+    } finally {
+      globalThis.fetch = savedTicketFetch;
+      Object.assign(env, savedTicketEnv);
+    }
+    console.log(
+      "PASS: a failed DigiPay ticket request releases stock and the cart line so the buyer can retry at once",
+    );
+  }
+
   // DigiPay pending-order cancel + 30-minute abandoned online expiry
   const digipayBuyer = await prisma.user.create({
     data: { name: "Digipay cancel test", passwordHash: "unused" },
@@ -1147,14 +1221,25 @@ async function main() {
     DIGIPAY_CLIENT_SECRET: "synthetic",
   });
   const savedFetch = globalThis.fetch;
-  let verifyMode: "rejected" | "outage" = "rejected";
-  globalThis.fetch = async (input) => {
+  let verifyMode: "rejected" | "outage" | "ok" = "rejected";
+  globalThis.fetch = async (input, init) => {
     const url = String(input);
     assert(url.startsWith(env.DIGIPAY_BASE_URL), url);
     if (url.endsWith("/oauth/token"))
       return Response.json({ access_token: "synthetic-token", expires_in: 3600 });
+    if (url.includes("/purchases/deliver"))
+      return Response.json({ result: { status: 0, message: "synthetic" } });
     assert.match(url, /\/purchases\/verify\?type=0$/);
     if (verifyMode === "outage") return new Response("", { status: 503 });
+    if (verifyMode === "ok") {
+      const body = JSON.parse(String(init?.body));
+      return Response.json({
+        result: { status: 0, message: "synthetic" },
+        providerId: body.providerId,
+        trackingCode: body.trackingCode,
+        amount: 2000000,
+      });
+    }
     return Response.json({ result: { status: 9011, message: "synthetic" } });
   };
   try {
@@ -1200,6 +1285,28 @@ async function main() {
     const declined = await callbackOrder();
     assert.equal((await callback(declined.id, "FAILURE")).status, "failed");
     assert.equal((await reviewFlag(declined.id)).paymentReviewRequired, undefined);
+    // A verified charge on an expired cart order keeps its DigiPay tracking code.
+    verifyMode = "ok";
+    const late = await prisma.order.create({
+      data: {
+        userId: digipayBuyer.id,
+        totalAmount: 2000000,
+        currency: "IRR",
+        paymentStatus: "EXPIRED",
+        paymentProvider: "DIGIPAY",
+        paymentAuthority: "v2:digipay-late-" + Math.random().toString(36).slice(2),
+        paymentMetadata: { amountIrr: 2000000, cartStockHeld: true },
+      },
+    });
+    assert.equal((await callback(late.id)).status, "pending");
+    const lateOrder = await prisma.order.findUniqueOrThrow({ where: { id: late.id } });
+    assert.equal(lateOrder.paymentStatus, "PAID_PENDING_FULFILLMENT");
+    const lateMeta = lateOrder.paymentMetadata as {
+      lateCartPayment?: boolean;
+      digipayTracking?: { trackingCode?: string };
+    };
+    assert.equal(lateMeta.lateCartPayment, true);
+    assert.equal(lateMeta.digipayTracking?.trackingCode, "trk-" + late.id.slice(-6));
   } finally {
     globalThis.fetch = savedFetch;
     Object.assign(env, digipayEnv);

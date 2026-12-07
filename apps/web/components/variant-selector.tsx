@@ -9,6 +9,7 @@ import {
   plansByAvailability,
 } from "@/lib/product-availability";
 import {
+  oostaLoginWarrantyLabel,
   planDisplayLabel,
   planOptionValue,
   planTrustSummary,
@@ -116,6 +117,18 @@ export function VariantSelector({
     availableShown.length === 0 ||
     outOfStockShown.some((p) => p.id === value);
   const visibleShown = outOfStockExpanded ? shown : availableShown;
+  // Keep price and the buy button visible while filtering: keep the current plan when it
+  // still matches, otherwise pick the first in-stock match (plans are availability-sorted).
+  function planForFilters(next: Partial<Record<Facet, string>>): string | null {
+    const current = deduped.find((p) => p.id === value);
+    if (current && matches(current, next)) return current.id;
+    const candidates = deduped.filter((p) => matches(p, next));
+    return (
+      candidates.find((p) => availabilityOf(p) !== "OUT_OF_STOCK")?.id ??
+      candidates[0]?.id ??
+      null
+    );
+  }
   function price(plan: PlanDetail) {
     const availability = availabilityOf(plan);
     if (plan.source === "SUPPLIER" || plan.quoteRequired) {
@@ -154,9 +167,7 @@ export function VariantSelector({
           : `${Number(val).toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "روز" : "days"}`;
     if (f === "warranty")
       return val === "NONE"
-        ? fa
-          ? "ضمانت لاگین"
-          : "Login warranty"
+        ? oostaLoginWarrantyLabel(fa)
         : `${Number(val.split(":")[1]).toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "روز" : "days"} · ${val.startsWith("FULL:") ? (fa ? "پوشش کامل" : "Full coverage") : fa ? "مشکل ورود" : "Login only"}`;
     const translated: Record<string, string> = {
       ACCOUNT: fa ? "اکانت آماده" : "Ready account",
@@ -257,8 +268,9 @@ export function VariantSelector({
                     <select
                       value={filters[f] ?? ""}
                       onChange={(e) => {
-                        setFilters({ ...filters, [f]: e.target.value });
-                        onChange(null);
+                        const next = { ...filters, [f]: e.target.value };
+                        setFilters(next);
+                        onChange(planForFilters(next));
                       }}
                       className="h-11 w-full rounded-xl border border-border bg-card px-3 text-foreground"
                     >
@@ -282,7 +294,7 @@ export function VariantSelector({
               className="min-h-11 text-sm text-primary underline underline-offset-4"
               onClick={() => {
                 setFilters({});
-                onChange(null);
+                onChange(planForFilters({}));
               }}
             >
               {fa ? "پاک کردن فیلترها" : "Clear filters"}

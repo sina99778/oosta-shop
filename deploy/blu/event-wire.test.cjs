@@ -21,6 +21,36 @@ test("signs only a scoped, exact bank credit without including raw identifiers",
   const detail = { 15: "نام مشتری: PRIVATE-NAME\nشماره پیگیری: ۰۰۱۲۳۴" };
   const now = new Date("2026-11-13T01:00:00.000Z");
   const trackingKey = Buffer.alloc(32, 7);
+  const noReference = { 15: "واریز بانکی" };
+  const transfer = { ...row, 3: { 2: "واریز" } };
+  assert.equal(
+    signBankObservation(transfer, noReference, invoice, keys.privateKey, trackingKey, now),
+    null,
+  );
+  const review = signBankObservation(
+    transfer,
+    noReference,
+    invoice,
+    keys.privateKey,
+    trackingKey,
+    now,
+    true,
+  );
+  assert(review, "A unique deposit with no bank reference can be signed for manual review");
+  assert.equal(JSON.parse(review.body).receiptIdentifierType, "UNREFERENCED");
+  assert.equal(JSON.parse(review.body).trackingDigest, JSON.parse(review.body).transactionDigest);
+  assert.equal(
+    signBankObservation(
+      transfer,
+      { 15: "شماره پیگیری: ۹۹۹۹۹" },
+      invoice,
+      keys.privateKey,
+      trackingKey,
+      now,
+      true,
+    ),
+    null,
+  );
   const args = [detail, invoice, keys.privateKey, trackingKey, now];
   const signed = signBankObservation(row, ...args);
   assert(signed);

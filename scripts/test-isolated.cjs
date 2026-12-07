@@ -93,7 +93,27 @@ async function main() {
         env,
       ),
     );
-    const focusedScript = process.argv.includes("--mapping-review-only")
+    // The migrated database must match schema.prisma exactly (no missing index/column).
+    run(
+      process.execPath,
+      [
+        path.join(root, "node_modules/prisma/build/index.js"),
+        "migrate",
+        "diff",
+        "--from-url",
+        env.DATABASE_URL,
+        "--to-schema-datamodel",
+        path.join(root, "apps/api/prisma/schema.prisma"),
+        "--exit-code",
+      ],
+      env,
+    );
+    console.log("PASS: migrations match schema.prisma");
+    const focusedScript = process.argv.includes("--core-regressions-only")
+      ? "regressions"
+      : process.argv.includes("--telegram-admin-only")
+      ? "telegram-admin-regressions"
+      : process.argv.includes("--mapping-review-only")
       ? "mapping-review-regressions"
       : process.argv.includes("--password-reset-only")
       ? "password-reset-regressions"

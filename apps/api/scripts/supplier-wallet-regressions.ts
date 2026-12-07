@@ -1060,8 +1060,46 @@ async function verifyPreferredSupplier() {
   }
 }
 
+async function verifyAutomaticLiveWallet() {
+  const f = await fixture("canboso2");
+  const registry = new Map([["canboso2", walletAdapter("canboso2", true)]] as const);
+  await prisma.supplierWalletBudget.update({
+    where: { supplier: "canboso2" },
+    data: { remainingAmount: "0.16" },
+  });
+  wallet = "6.38";
+  const attempts = await Promise.all([
+    processSupplierFulfillment(f.job.id, registry),
+    processSupplierFulfillment(f.job.id, registry),
+  ]);
+  assert(attempts.some((result) => result.state === "DELIVERED"));
+  assert.equal(posts, 1, "live balance should fund exactly one purchase despite a lower stored allowance");
+  assert.equal((await budget("canboso2")).remainingAmount.toString(), "0.16");
+  assert.equal((await budget("canboso2")).activeReference, null);
+
+  const low = await fixture("canboso2");
+  const checkout = createSupplierCheckout(registry);
+  const quote = await checkout.quote(low.user.id, low.product.plans[0].id);
+  await prisma.supplierCheckoutQuote.update({
+    where: { id: quote.id },
+    data: { orderId: low.order.id },
+  });
+  wallet = "0.10";
+  assert.equal((await processSupplierFulfillment(low.job.id, registry)).state, "AWAITING_FUNDS");
+  assert.equal(posts, 0, "a genuinely underfunded wallet must not be charged");
+  await prisma.supplierFulfillment.update({
+    where: { id: low.job.id },
+    data: { updatedAt: new Date(Date.now() - 120_000) },
+  });
+  wallet = "6.38";
+  await checkout.sweep();
+  assert.equal((await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id: low.job.id } })).state, "DELIVERED");
+  assert.equal(posts, 1, "a paid order should resume after the supplier wallet is funded");
+}
+
 async function main() {
   assert.equal(liveSupplierRegistry().size, 0);
+  await verifyAutomaticLiveWallet();
   await verifyMarkupMigration();
   await verifyPreferredSupplier();
   await verifyCombinedOrderDelivery();

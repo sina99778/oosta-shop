@@ -360,8 +360,8 @@ async function main() {
       en: ["locked until the invoice expires", "final invoice", "Guest cart", "24 hours"],
     },
     "return-policy": {
-      fa: ["ضمانت کامل", "ضمانت فقط مشکل ورود", "بدون ضمانت", "بازگشت وجه"],
-      en: ["Full coverage", "Login issues only", "No warranty", "Refunds"],
+      fa: ["ضمانت کامل", "ضمانت فقط مشکل ورود", "ضمانت لاگین اوستا", "اولین ورود یا فعال‌سازی", "بازگشت وجه"],
+      en: ["Full coverage", "Login issues only", "Oosta initial sign-in guarantee", "first sign-in or activation", "Refunds"],
     },
     "privacy-policy": {
       fa: ["اعلان موجودی به ایمیل حساب", "بازنشانی رمز", "آمار بازدید", "گوگل آنالیتیکس"],

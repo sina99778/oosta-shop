@@ -421,6 +421,7 @@ model InventoryItem {
   @@index([status])
   @@index([orderItemId])
   @@index([cartLineId])
+  @@index([planId, status, createdAt])
   @@map("inventory_items")
 }
 
@@ -439,6 +440,7 @@ model CartLine {
   inventory  InventoryItem[]
   @@unique([userId, planId])
   @@index([expiresAt])
+  @@index([orderId])
   @@map("cart_lines")
 }
 
@@ -476,6 +478,8 @@ model Order {
 
   @@index([userId])
   @@index([paymentStatus])
+  @@index([userId, createdAt])
+  @@index([paymentStatus, createdAt])
   @@map("orders")
 }
 
@@ -504,6 +508,8 @@ model OrderItem {
   createdAt DateTime @default(now())
 
   @@index([orderId])
+  @@index([productId])
+  @@index([planId])
   @@map("order_items")
 }
 
@@ -629,6 +635,8 @@ model SupplierFulfillment {
 
   @@unique([supplier, supplierOrderId])
   @@index([orderId])
+  @@index([state, updatedAt])
+  @@index([state, expiresAt])
   @@map("supplier_fulfillments")
 }
 

@@ -170,7 +170,7 @@
 .shortcuts a {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   padding-inline: 0.85rem;
   border-radius: 999px;
   border: 1px solid #41576c;
@@ -388,13 +388,14 @@
 }
 .tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.25rem;
   border-radius: 0.85rem;
   background: rgb(255 255 255 / 6%);
 }
 .tabs button {
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: 1rem;
   border-radius: 0.6rem;
   color: #dce8ee;
@@ -405,6 +406,12 @@
 .tabs button[aria-selected="true"] {
   background: var(--mint);
   color: #102b28;
+}
+/* Narrow screens scroll the comparison instead of the section clipping it. */
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 .table {
   width: 100%;

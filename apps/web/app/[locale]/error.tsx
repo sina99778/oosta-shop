@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import styles from "@/components/status-page.module.css";
 
-export default function StoreError({ reset }: { reset: () => void }) {
+export default function StoreError({ retry }: { error: unknown; retry: () => void }) {
   const { locale } = useParams();
   const fa = locale !== "en";
   return (
@@ -29,7 +29,7 @@ export default function StoreError({ reset }: { reset: () => void }) {
           ? "ارتباط با فروشگاه برقرار نشد. لطفاً دوباره تلاش کنید؛ اگر ادامه داشت به پشتیبانی خبر بده."
           : "The store is temporarily unavailable. Please try again, and tell support if it keeps happening."}
       </p>
-      <Button onClick={reset}>{fa ? "تلاش دوباره" : "Try again"}</Button>
+      <Button onClick={() => retry()}>{fa ? "تلاش دوباره" : "Try again"}</Button>
     </section>
   );
 }

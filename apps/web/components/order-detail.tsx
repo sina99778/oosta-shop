@@ -49,7 +49,9 @@ export function OrderDetail({
       </Container>
     );
   }
-  if (error || data?.order.id !== orderId) {
+  // A transient refetch error must not hide an order (and its delivered credentials)
+  // that already loaded; show the retry inline instead.
+  if (data?.order.id !== orderId) {
     return (
       <AccountFrame locale={locale} title={d.orderNo} section="orders">
         {error?.status === 404 ? (
@@ -124,6 +126,7 @@ export function OrderDetail({
         </Link>
       }
     >
+      {error && <QueryError message={dict.common.somethingWrong} onRetry={refetch} />}
       <div className={styles.columns}>
         <div className={styles.stack}>
           {order.isSupplierQa && (

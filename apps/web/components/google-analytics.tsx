@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-export function GoogleAnalytics() {
+export function GoogleAnalytics({ nonce }: { nonce?: string }) {
   const id = parseGaMeasurementId(process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID);
   const pathname = usePathname();
   const configured = useRef(false);
@@ -55,6 +55,7 @@ export function GoogleAnalytics() {
       src={`https://www.googletagmanager.com/gtag/js?id=${id}`}
       strategy="afterInteractive"
       referrerPolicy="no-referrer"
+      nonce={nonce}
     />
   );
 }

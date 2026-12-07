@@ -332,6 +332,9 @@ a.read:hover {
 .articleCover {
   display: block;
   width: 100%;
+  height: auto;
+  /* Reserve the box before the cover loads (no layout shift). */
+  aspect-ratio: 16 / 9;
   max-height: 32rem;
   margin-block-start: clamp(1.25rem, 3vw, 2rem);
   border-radius: var(--radius-card, 1.25rem);

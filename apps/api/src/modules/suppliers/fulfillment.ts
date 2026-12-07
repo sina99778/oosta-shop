@@ -6,7 +6,7 @@ import { prisma } from "../../lib/prisma";
 import { lockOrder } from "../../lib/orderLock";
 import { env } from "../../config/env";
 import { readBluInvoice } from "../orders/blu-invoice";
-import { matchesBluReceipt } from "../orders/blu-events";
+import { bluManualNotePrefix, isBluManualCandidate, matchesBluReceipt } from "../orders/blu-events";
 import { AppError } from "../../utils/httpError";
 import {
   catalogs,
@@ -21,14 +21,13 @@ import { supplierEndpoints } from "./catalog";
 import { readMappings } from "./variant";
 import { quotePricing } from "./fx.service";
 import { indicativePrice } from "./pricing";
-import { readVariant, variantKey } from "./variant";
-import { isWalletShortfall, manualUsesLiveWallet, reserveWallet, settleWallet } from "./wallet-budget";
+import { readVariant, supplierDeliveryType, variantKey } from "./variant";
+import { isWalletShortfall, manualUsesLiveWallet, reserveWallet, settleWallet, walletAllowance } from "./wallet-budget";
 import { readManualSupplier } from "./manual-payment";
 import { pickPreferred, readPreferredSupplier } from "./preferred-supplier";
-import { PRECHECK_REVIEW, requireAdminUser } from "./manual-admin";
+import { AWAITING_STOCK, isAwaitingSupplierStock, PRECHECK_REVIEW, requireAdminUser } from "./manual-admin";
 import { queueOrderEmail } from "../../lib/mailer";
-import { addOrderNotification } from "../orders/order-notifications";
-import { notifyAdmin } from "../../bot";
+import { notifyAdmin, notifyPaidSupplierOrder } from "../../bot";
 
 type PurchaseInput = {
   reference: string;
@@ -46,6 +45,7 @@ export type SupplierAdapter = {
   capabilities: {
     priceCeiling: boolean;
     walletExposure?: boolean;
+    autoLiveWallet?: boolean;
     idempotency: boolean;
     lookup: boolean;
     emailInvite?: boolean;
@@ -140,6 +140,7 @@ async function eligible(
     where: { id: orderId },
     include: {
       user: { select: { role: true } },
+      supplierCheckoutQuotes: { select: { id: true }, take: 1 },
       items: {
         include: {
           plan: true,
@@ -173,7 +174,7 @@ async function eligible(
     const claim = await tx.bluBankObservation.findUnique({ where: { matchedOrderId: order.id } });
     const approved = await tx.receipt.findMany({
       where: { orderId: order.id, status: "APPROVED" },
-      select: { reference: true },
+      select: { id: true, reference: true, reviewerNote: true },
     });
     if (
       !invoice?.supplierCheckout ||
@@ -188,7 +189,8 @@ async function eligible(
       claim.invoiceKey !== order.bluInvoiceKey ||
       claim.occurredAt < order.createdAt ||
       claim.occurredAt.getTime() >= Date.parse(invoice.expiresAt) ||
-      !approved.some((r) => matchesBluReceipt(r.reference, claim))
+      !approved.some((r) => matchesBluReceipt(r.reference, claim) ||
+        (isBluManualCandidate(claim) && order.paymentRefId === "card:" + r.id && r.reviewerNote?.startsWith(bluManualNotePrefix)))
     )
       throw denied();
   }
@@ -209,6 +211,7 @@ async function eligible(
   if (
     !item ||
     item.quantity !== 1 ||
+    item.refundedAmount.gt(0) ||
     item.fulfilledItems.length ||
     !item.product.isActive ||
     !item.plan.isActive ||
@@ -464,7 +467,9 @@ async function applyResult(id: string, reference: string, raw: unknown) {
     }
     if (
       current.signature !== job.variantKey ||
-      (result.state === "COMPLETE" && result.credential.type !== current.item.product.type)
+      (result.state === "COMPLETE" &&
+        result.credential.type !==
+          supplierDeliveryType(job.supplier, current.item.product.type, current.item.plan.variant))
     )
       return summary(
         await tx.supplierFulfillment.update({ where: { id }, data: { ...data, state: "REVIEW" } }),
@@ -517,9 +522,7 @@ async function applyResult(id: string, reference: string, raw: unknown) {
     });
     await syncOrderStatusAfterItemResolution(tx, job.orderId);
     const eventId = current.order.items.length > 1 ? id : job.orderId;
-    if (readManualSupplier(current.order.paymentMetadata))
-      await queueOrderEmail(tx, job.orderId, "ORDER_DELIVERED", eventId);
-    else await addOrderNotification(tx, current.order.userId, job.orderId, "ORDER_DELIVERED", eventId);
+    await queueOrderEmail(tx, job.orderId, "ORDER_DELIVERED", eventId);
     return summary(delivered);
   });
   if (
@@ -564,6 +567,7 @@ async function notifySupplierFulfillmentState(
   state: string,
   fallbackCode: string | null,
 ) {
+  if (state === "AWAITING_FUNDS" && (await notifyPaidSupplierOrder(orderId, fulfillmentId))) return;
   const [order, latest] = await Promise.all([
     prisma.order.findUnique({
       where: { id: orderId },
@@ -665,6 +669,7 @@ export async function manualSupplierWalletSnapshot(
   if ((!isManual || !env.SUPPLIER_MANUAL_APPROVAL) && !isPaidHybrid) throw denied();
   const item = job.orderItem ?? job.order.items[0];
   const approved = job.approvedCost ?? job.maximumCost;
+  const adapter = registry.get(job.supplier as SupplierId);
   const fields = {
     id: job.id,
     orderId: job.orderId,
@@ -675,9 +680,9 @@ export async function manualSupplierWalletSnapshot(
     product: item?.product.name ?? "",
     plan: item?.plan.label ?? "",
     approved,
-    usesLiveWallet: manualUsesLiveWallet(job.supplier),
+    usesLiveWallet:
+      manualUsesLiveWallet(job.supplier) || (!isManual && adapter?.capabilities.autoLiveWallet === true),
   };
-  const adapter = registry.get(job.supplier as SupplierId);
   if (job.state !== "AWAITING_FUNDS")
     return { ...fields, cost: null, wallet: null, budget: null, shortfall: null, blocked: null };
   const [quote, rawWallet, budget] = await Promise.all([
@@ -717,7 +722,10 @@ export async function dispatchManualSupplier(
   confirmation?: { reference: string; currency: string },
 ) {
   await requireAdminUser(prisma, adminId);
-  const job = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id } });
+  const job = await prisma.supplierFulfillment.findUniqueOrThrow({
+    where: { id },
+    include: { order: { select: { paymentMetadata: true } } },
+  });
   if (
     confirmation &&
     (job.reference !== confirmation.reference || job.currency !== confirmation.currency)
@@ -734,7 +742,10 @@ export async function dispatchManualSupplier(
       cost: cost.toString(),
       currency: job.currency,
     });
-  const usesLiveWallet = adapter.capabilities.walletExposure && manualUsesLiveWallet(job.supplier);
+  const usesLiveWallet =
+    adapter.capabilities.walletExposure &&
+    (manualUsesLiveWallet(job.supplier) ||
+      (adapter.capabilities.autoLiveWallet && !readManualSupplier(job.order.paymentMetadata)));
   const liveBalance = usesLiveWallet
     ? walletAmount(await adapter.walletBalance?.().catch(() => null), job.currency)
     : null;
@@ -787,12 +798,111 @@ export async function dispatchManualSupplier(
   return processSupplierFulfillment(id, registry);
 }
 
-export async function processSupplierFulfillment(id: string, registry: Registry = live) {
-  const found = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id } });
-  const supplier = found.supplier as SupplierId;
+async function renewStockQuote(job: SupplierFulfillment, registry: Registry) {
+  const current = await eligible(prisma, job.orderId, job.orderItemId);
   if (
+    current.signature !== job.variantKey ||
+    !current.order.supplierCheckoutQuotes.length ||
+    readManualSupplier(current.order.paymentMetadata)
+  )
+    throw denied();
+  const selected = await selectSupplierPurchase(
+    {
+      ...current.item.plan,
+      productType: current.item.product.type,
+      supplierMappings: readMappings(current.item.plan.supplierMappings).filter(
+        (mapping) =>
+          mapping.supplier === job.supplier &&
+          mapping.externalId === job.externalId &&
+          mapping.fingerprint === job.fingerprint,
+      ),
+    },
+    registry,
+    undefined,
+    true,
+  );
+  if (
+    selected.quote.currency !== job.currency ||
+    new Prisma.Decimal(selected.quote.cost).gt(job.approvedCost ?? job.maximumCost)
+  )
+    return job;
+  const adapter = registry.get(job.supplier as SupplierId);
+  let canUseWallet = true;
+  if (adapter?.capabilities.walletExposure) {
+    const balance = walletAmount(await adapter.walletBalance?.().catch(() => null), job.currency);
+    if (!balance) return job;
+    if (adapter.capabilities.autoLiveWallet) {
+      canUseWallet = balance.gte(selected.quote.cost);
+    } else {
+      const allowance = await walletAllowance(job.supplier, job.currency).catch(() => null);
+      canUseWallet = !!allowance && balance.lte(allowance) && balance.gte(selected.quote.cost);
+    }
+  }
+  if (!canUseWallet && job.state === "AWAITING_FUNDS") return job;
+  const renewed = await prisma.$transaction(async (tx) => {
+    await lockOrder(tx, job.orderId);
+    const latest = await tx.supplierFulfillment.findUniqueOrThrow({ where: { id: job.id } });
+    if (latest.state !== job.state || !canRefreshSupplierQuote(latest, registry)) return latest;
+    const fresh = await eligible(tx, job.orderId, latest.orderItemId);
+    // Older precheck failures could leave the exposure value after releasing the wallet.
+    const wallet = latest.walletExposure
+      ? await tx.supplierWalletBudget.findUnique({
+          where: { supplier: latest.supplier },
+          select: { activeReference: true },
+        })
+      : null;
+    if (
+      fresh.signature !== latest.variantKey ||
+      readManualSupplier(fresh.order.paymentMetadata) ||
+      latest.reference !== job.reference ||
+      latest.quoteId !== job.quoteId ||
+      wallet?.activeReference === latest.reference ||
+      latest.chargedCost ||
+      latest.supplierOrderId ||
+      selected.expiry <= Date.now()
+    )
+      throw denied();
+    return tx.supplierFulfillment.update({
+      where: { id: latest.id },
+      data: {
+        state: canUseWallet ? "READY" : "AWAITING_FUNDS",
+        result: Prisma.DbNull,
+        walletExposure: null,
+        quoteId: selected.quote.quoteId,
+        maximumCost: selected.quote.cost,
+        approvedCost: latest.approvedCost ?? latest.maximumCost,
+        expiresAt: new Date(selected.expiry),
+      },
+    });
+  });
+  if (!canUseWallet && renewed.state === "AWAITING_FUNDS")
+    void notifySupplierFulfillmentState(renewed.orderId, renewed.id, renewed.supplier, renewed.state, null).catch(() => {});
+  return renewed;
+}
+
+export async function processSupplierFulfillment(id: string, registry: Registry = live) {
+  let found = await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id } });
+  const wasWaiting = canRefreshSupplierQuote(found, registry);
+  if (wasWaiting) {
+    try {
+      found = await renewStockQuote(found, registry);
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      if (error.code !== "SUPPLIER_ORDER_INELIGIBLE") return summary(found);
+      await prisma.supplierFulfillment.updateMany({
+        where: { id, state: "REVIEW", quoteId: found.quoteId, result: { path: ["reason"], equals: AWAITING_STOCK } },
+        data: { state: "REVIEW", result: { reason: PRECHECK_REVIEW } },
+      });
+      return summary(await prisma.supplierFulfillment.findUniqueOrThrow({ where: { id } }));
+    }
+    if (found.state !== "READY") return summary(found);
+  }
+  const supplier = found.supplier as SupplierId;
+  const adapter = registry.get(supplier);
+  if (
+    !wasWaiting &&
     found.state === "READY" &&
-    registry.get(supplier)?.capabilities.walletExposure &&
+    adapter?.capabilities.walletExposure &&
     process.env[supplierEndpoints[supplier].env]?.trim()
   )
     try {
@@ -801,6 +911,10 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
       if (!(error instanceof AppError && error.code === "SYNC_BUSY")) throw error;
       return summary(found);
     }
+  const liveBalance =
+    found.state === "READY" && adapter?.capabilities.autoLiveWallet
+      ? walletAmount(await adapter.walletBalance?.().catch(() => null), found.currency)
+      : null;
   const reservation = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, found.orderId);
     let job = await tx.supplierFulfillment.findUniqueOrThrow({ where: { id } });
@@ -809,16 +923,23 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
       where: { id: job.orderId },
       select: { paymentMetadata: true },
     });
-    if (!env.SUPPLIER_MANUAL_APPROVAL && readManualSupplier(payment.paymentMetadata))
+    const manual = !!readManualSupplier(payment.paymentMetadata);
+    if (!env.SUPPLIER_MANUAL_APPROVAL && manual)
       return { job, send: false };
-    if (!supplierSupported(registry.get(job.supplier as SupplierId)))
+    if (!supplierSupported(adapter))
       throw new AppError(503, "SUPPLIER_PURCHASE_UNSUPPORTED", "Bounded supplier adapter required");
-    let valid = job.expiresAt.getTime() > Date.now();
+    let valid = false;
+    let retryable = false;
     try {
       const current = await eligible(tx, job.orderId, job.orderItemId);
+      const samePlan = current.signature === job.variantKey;
+      retryable =
+        samePlan &&
+        current.order.supplierCheckoutQuotes.length > 0 &&
+        !readManualSupplier(current.order.paymentMetadata);
       valid =
-        valid &&
-        current.signature === job.variantKey &&
+        samePlan &&
+        job.expiresAt.getTime() > Date.now() &&
         matchingOffers(current.item.plan, await catalogs(tx)).some(
           ({ offer }) =>
             offer.supplier === job.supplier &&
@@ -835,16 +956,23 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
         // Marked so an admin can refund it: no purchase endpoint was called.
         job: await tx.supplierFulfillment.update({
           where: { id },
-          data: { state: "REVIEW", result: { reason: PRECHECK_REVIEW } },
+          data: {
+            state: "REVIEW",
+            walletExposure: null,
+            result: { reason: retryable ? AWAITING_STOCK : PRECHECK_REVIEW },
+          },
         }),
         send: false,
       };
     }
-    if (registry.get(job.supplier as SupplierId)!.capabilities.walletExposure) {
+    if (adapter.capabilities.walletExposure) {
+      const useLiveBalance = adapter.capabilities.autoLiveWallet && !manual;
+      if (useLiveBalance && !liveBalance) return { job, send: false };
       try {
-        job = await reserveWallet(tx, job);
+        job = await reserveWallet(tx, job, useLiveBalance ? liveBalance! : undefined);
       } catch (error) {
         if (isWalletShortfall(error)) {
+          await settleWallet(tx, job, "0");
           const awaiting = await tx.supplierFulfillment.update({
             where: { id },
             data: { state: "AWAITING_FUNDS", walletExposure: null },
@@ -886,6 +1014,13 @@ export async function processSupplierFulfillment(id: string, registry: Registry 
     return applyResult(id, job.reference, { state: "NOT_FOUND" });
   }
   return applyResult(id, job.reference, response);
+}
+
+function canRefreshSupplierQuote(job: SupplierFulfillment, registry: Registry) {
+  return isAwaitingSupplierStock(job) ||
+    (job.state === "AWAITING_FUNDS" && !job.walletExposure && !job.chargedCost &&
+      !job.supplierOrderId && job.result === null &&
+      registry.get(job.supplier as SupplierId)?.capabilities.autoLiveWallet === true);
 }
 
 export async function reconcileSupplierFulfillment(id: string, registry: Registry = live) {

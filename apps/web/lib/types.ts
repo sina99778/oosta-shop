@@ -356,7 +356,7 @@ export type AdminOrderDetail = {
 };
 
 export type AdminReceipt = {
-  bankEvidence?: "matched" | "waiting" | "review" | null;
+  bankEvidence?: "matched" | "waiting" | "review" | "manual" | null;
   id: string;
   status: "PENDING" | "APPROVED" | "REJECTED";
   reference: string | null;

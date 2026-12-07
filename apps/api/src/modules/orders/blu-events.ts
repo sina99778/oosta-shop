@@ -17,7 +17,7 @@ const eventSchema = z
     amountIrr: z.string().regex(/^[1-9]\d{0,14}$/),
     transactionDigest: z.string().regex(/^[a-f0-9]{64}$/),
     trackingDigest: z.string().regex(/^[a-f0-9]{64}$/),
-    receiptIdentifierType: z.enum(["TRACKING", "REFERENCE"]).default("TRACKING"),
+    receiptIdentifierType: z.enum(["TRACKING", "REFERENCE", "UNREFERENCED"]).default("TRACKING"),
     occurredAt: z.string().datetime({ precision: 3 }),
     observedAt: z.string().datetime({ precision: 3 }),
   })
@@ -51,6 +51,13 @@ export function matchesBluReceipt(
   );
 }
 
+// Unreferenced credits carry a bank-signed identity, with no receipt-derived digest.
+export function isBluManualCandidate(claim: { reviewRequired: boolean; trackingDigest: string; transactionDigest: string } | null) {
+  return !!claim?.reviewRequired && claim.trackingDigest === claim.transactionDigest;
+}
+
+export const bluManualNotePrefix = "Blu manual review: ";
+
 async function observe(
   event: z.infer<typeof eventSchema>,
   userId: string | undefined,
@@ -60,6 +67,7 @@ async function observe(
   const invoiceKey = receivingIban + ":" + event.amountIrr;
   const occurredAt = new Date(event.occurredAt);
   const { trackingDigest } = event;
+  const manual = event.receiptIdentifierType === "UNREFERENCED";
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"oosta:blu:event:" + event.transactionDigest}))`;
     const previous = await tx.bluBankObservation.findUnique({
@@ -124,6 +132,31 @@ async function observe(
         "Bank observation has already been claimed",
       );
     }
+    if (manual) {
+      if (!supplierCheckout || trackingDigest !== event.transactionDigest ||
+          order.paymentStatus !== "PENDING_REVIEW" || occurredAt < order.createdAt ||
+          occurredAt.getTime() >= Date.parse(snapshot.expiresAt)) return "ignored";
+      const competing = await tx.bluBankObservation.findFirst({
+        where: {
+          invoiceKey,
+          transactionDigest: { not: event.transactionDigest },
+          OR: [{ matchedOrderId: order.id }, { occurredAt: { gte: order.createdAt, lt: new Date(snapshot.expiresAt) } }],
+        },
+        select: { transactionDigest: true },
+      });
+      if (competing) {
+        await tx.bluBankObservation.updateMany({
+          where: { matchedOrderId: order.id, reviewRequired: true, trackingDigest: { equals: tx.bluBankObservation.fields.transactionDigest } },
+          data: { matchedOrderId: null },
+        });
+        return "review";
+      }
+      if (!previous) await tx.bluBankObservation.create({ data: {
+        transactionDigest: event.transactionDigest, invoiceKey, occurredAt, trackingDigest,
+        reviewRequired: true, matchedOrderId: order.id,
+      } });
+      return "review";
+    }
 
     if (!previous) {
       await tx.bluBankObservation.create({
@@ -148,7 +181,7 @@ async function observe(
     });
     const pendingDigests = receipts
       .map((receipt) =>
-        normalizedReceipt(receipt.reference, trackingKey, event.receiptIdentifierType),
+        normalizedReceipt(receipt.reference, trackingKey, event.receiptIdentifierType === "REFERENCE" ? "REFERENCE" : "TRACKING"),
       )
       .filter((digest): digest is string => digest !== null);
     if (!pendingDigests.includes(trackingDigest)) return "observed";
@@ -176,6 +209,10 @@ async function observe(
       (digest): digest is string => !!digest && digest !== event.transactionDigest,
     );
     if (competing.length > 0) {
+      await tx.bluBankObservation.updateMany({
+        where: { matchedOrderId: order.id, reviewRequired: true, trackingDigest: { equals: tx.bluBankObservation.fields.transactionDigest } },
+        data: { matchedOrderId: null },
+      });
       await tx.bluBankObservation.updateMany({
         where: { transactionDigest: { in: [event.transactionDigest, ...competing] } },
         data: { reviewRequired: true },
