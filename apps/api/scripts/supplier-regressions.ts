@@ -252,6 +252,11 @@ async function main() {
     assert.equal(pricedCatalog.statusCode, 200, pricedCatalog.body);
     assert.match(String(pricedCatalog.headers["cache-control"]), /no-store/);
     assert.deepEqual(pricedCatalog.json().items[0].indicativePriceFrom, estimate);
+    // The card's "from" price must link to the plan it came from, or the product page
+    // opens on another plan and the cart shows a different price.
+    assert.equal(pricedCatalog.json().items[0].pricePlanId, plan.id);
+    assert.equal(pricedCatalog.json().items[0].priceDurationDays, 30);
+    assert.equal(pricedCatalog.json().items[0].priceFrom, null);
     const localPriceFixture = await prisma.product.create({
       data: {
         slug: "local-price-fixture",

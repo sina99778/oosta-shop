@@ -212,6 +212,8 @@ function toSummary(
         ),
     );
   let indicativePriceFrom: IndicativePrice | null = null;
+  // The plan the "from" estimate belongs to, so the card links to that exact plan.
+  let indicativePlan: (typeof product.plans)[number] | null = null;
   if (availability === "SUPPLIER_STOCK") {
     for (const plan of product.plans) {
       const estimate = supplierStates.get(plan.id)?.indicativePrice;
@@ -221,10 +223,13 @@ function toSummary(
           estimate.amount < indicativePriceFrom.amount ||
           (estimate.amount === indicativePriceFrom.amount &&
             estimate.expiresAt > indicativePriceFrom.expiresAt))
-      )
+      ) {
         indicativePriceFrom = estimate;
+        indicativePlan = plan;
+      }
     }
   }
+  const pricePlan = cheapest?.plan ?? indicativePlan;
   return {
     id: product.id,
     name: product.name,
@@ -243,8 +248,8 @@ function toSummary(
     supplierStockUnconfirmed:
       availability === "OUT_OF_STOCK" &&
       product.plans.some((plan) => supplierStates.get(plan.id)?.stockUnconfirmed),
-    pricePlanId: cheapest?.plan.id ?? null,
-    priceDurationDays: cheapest?.plan.durationDays ?? null,
+    pricePlanId: pricePlan?.id ?? null,
+    priceDurationDays: pricePlan?.durationDays ?? null,
     originalPriceFrom: cheapest?.onSale ? cheapest.price : null,
     discountPercent: cheapest?.discountPercent ?? 0,
     currency: cheapest?.plan.currency ?? "IRR",

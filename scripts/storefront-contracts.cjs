@@ -175,6 +175,32 @@ assert.match(card("LOCAL_STOCK"), /href="\/en\/products\/fixture\?plan=monthly"/
 assert.match(card("LOCAL_STOCK"), /19 IRT/);
 assert.match(card("LOCAL_STOCK"), /30 days/);
 assert.match(card("ON_REQUEST"), /Price on request/);
+// A supplier card's estimate comes from one plan; the link must open that same plan.
+const supplierCard = renderToStaticMarkup(
+  React.createElement(ProductCard, {
+    locale: "en",
+    labels: { from: "From", left: "left", off: "off" },
+    product: {
+      name: "Fixture",
+      slug: "fixture",
+      type: "ACCOUNT",
+      category: { name: "Fixture" },
+      availability: "SUPPLIER_STOCK",
+      currency: "IRR",
+      priceFrom: null,
+      indicativePriceFrom: {
+        amount: 2600000,
+        currency: "IRR",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      },
+      originalPriceFrom: null,
+      pricePlanId: "supplier-monthly",
+      priceDurationDays: 30,
+    },
+  }),
+);
+assert.match(supplierCard, /href="\/en\/products\/fixture\?plan=supplier-monthly"/);
+assert.match(supplierCard, /30 days/);
 assert.doesNotMatch(card("OUT_OF_STOCK"), /19 IRT|Price on request/);
 const { formatPrice } = require("../apps/web/lib/format.ts");
 assert.equal(formatPrice(190, "IRR", "fa"), "۱۹ تومان");
