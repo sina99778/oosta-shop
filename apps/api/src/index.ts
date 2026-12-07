@@ -8,11 +8,12 @@ import { config as loadDotenv } from "dotenv";
 import { env } from "./config/env";
 import { createApp } from "./app";
 import { prisma } from "./lib/prisma";
-import { startBot } from "./bot";
+import { notifyAdmin, startBot } from "./bot";
 import { startOrderMail } from "./lib/mailer";
 import { releaseExpiredCart } from "./modules/orders/cart-state";
 import { reconcileOnlineCartPayments } from "./modules/orders/cart-payment-recovery";
 import { startStockAlerts } from "./modules/auth/stock-alerts";
+import { startAutoListing } from "./modules/suppliers/auto-listing";
 
 // Explicit server-owned path only; never supplied through an HTTP request.
 if (process.env.SUPPLIER_CREDENTIALS_FILE) {
@@ -26,6 +27,7 @@ const app = createApp();
 const stopSupplierCheckout = app.locals.supplierCheckout.start();
 const stopOrderMail = startOrderMail();
 const stopStockAlerts = startStockAlerts();
+const stopAutoListing = startAutoListing((text) => notifyAdmin(text));
 const cartExpiry = setInterval(() => {
   void releaseExpiredCart().catch(() => console.error("[cart] expiry sweep failed"));
   void reconcileOnlineCartPayments(new Date(), app.locals.supplierCheckout.verify).catch(() =>
@@ -48,6 +50,7 @@ async function shutdown(signal: string): Promise<void> {
   stopSupplierCheckout();
   stopOrderMail();
   stopStockAlerts();
+  stopAutoListing();
   clearInterval(cartExpiry);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await prisma.$disconnect();

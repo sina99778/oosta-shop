@@ -1,6 +1,7 @@
 "use client";
 import { SupplierQaPanel } from "./supplier-qa-panel";
 import { SupplierMappingReview } from "./supplier-mapping-review";
+import { SupplierAutoListing } from "./supplier-auto-listing";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
@@ -47,6 +48,7 @@ export function AdminSuppliers({ locale }: { locale: string }) {
           </p>
         </div>
       </header>
+      {token && <SupplierAutoListing token={token} fa={fa} locale={locale} />}
       {token && <SupplierQaPanel token={token} fa={fa} locale={locale} />}
       {token && (
         <SupplierMappingReview token={token} fa={fa} locale={locale} onApproved={refetch} />

@@ -542,6 +542,59 @@ function previewAdmin(url) {
       ],
     };
   }
+  if (path === "/admin/suppliers/auto-listing")
+    return {
+      settings: { enabled: true, maxPerRun: 40, exclusions: ["gmail"], brands: [] },
+      lastRunAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+      lastReportAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+      queue: [
+        {
+          id: "a".repeat(24),
+          offer: "canboso2:preview-1",
+          name: "Grok Plus 1-3 months (24H warranty)",
+          reason: "UNCLEAR_DURATION",
+          slug: "grok",
+          label: "Grok Plus 1-3 months (24H warranty)",
+          days: null,
+          variant: {
+            plan: "Grok Plus",
+            access: "PERSONAL",
+            fulfillment: "ACCOUNT",
+            delivery: "AUTOMATIC",
+            warranty: { kind: "NONE", days: 0, coverage: "NONE" },
+            region: "UNSPECIFIED",
+            quota: "UNSPECIFIED",
+          },
+          cost: "4.13",
+          currency: "USD",
+        },
+        {
+          id: "b".repeat(24),
+          offer: "ventebot:preview-2",
+          name: "LangSmith Plus",
+          reason: "UNKNOWN_BRAND",
+          slug: null,
+          label: "LangSmith Plus",
+          days: null,
+          variant: {
+            plan: "LangSmith Plus",
+            access: "PERSONAL",
+            fulfillment: "ACCOUNT",
+            delivery: "AUTOMATIC",
+            warranty: { kind: "NONE", days: 0, coverage: "NONE" },
+            region: "UNSPECIFIED",
+            quota: "UNSPECIFIED",
+          },
+          cost: "35.99",
+          currency: "USD",
+        },
+      ],
+      log: [
+        { at: new Date(Date.now() - 4 * 60_000).toISOString(), action: "LISTED", product: "midjourney", name: "Midjourney Standard 1 Month (FW)" },
+        { at: new Date(Date.now() - 4 * 60_000).toISOString(), action: "REAPPROVED", name: "Notion Business 3 Months" },
+        { at: new Date(Date.now() - 14 * 60_000).toISOString(), action: "FAILED", product: "capcut", name: "Capcut Pro 6M (FW)", reason: "OFFER_CHANGED" },
+      ],
+    };
   if (path === "/admin/suppliers/qa")
     return {
       authorizationId: null,

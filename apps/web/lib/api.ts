@@ -129,6 +129,8 @@ export const api = {
     request<T>("POST", path, body, session),
   patch: <T = unknown>(path: string, body?: unknown, session?: string) =>
     request<T>("PATCH", path, body, session),
+  put: <T = unknown>(path: string, body?: unknown, session?: string) =>
+    request<T>("PUT", path, body, session),
   del: <T = unknown>(path: string, session?: string) =>
     request<T>("DELETE", path, undefined, session),
   upload,

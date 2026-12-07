@@ -135,7 +135,9 @@ async function main() {
                     ? "catalog-search-regressions"
                     : process.argv.includes("--design-features-only")
                       ? "design-feature-regressions"
-                      : null;
+                      : process.argv.includes("--auto-listing-only")
+                        ? "auto-listing-regressions"
+                        : null;
     if (focusedScript) {
       console.log(
         run(
@@ -252,6 +254,16 @@ async function main() {
         [
           path.join(root, "node_modules/tsx/dist/cli.mjs"),
           "apps/api/scripts/mapping-review-regressions.ts",
+        ],
+        env,
+      ),
+    );
+    console.log(
+      run(
+        process.execPath,
+        [
+          path.join(root, "node_modules/tsx/dist/cli.mjs"),
+          "apps/api/scripts/auto-listing-regressions.ts",
         ],
         env,
       ),

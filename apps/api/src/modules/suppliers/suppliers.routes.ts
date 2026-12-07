@@ -6,6 +6,8 @@ import { validate } from "../../middleware/validate";
 import { supplierIds } from "./variant";
 import { pricingInput } from "./pricing";
 import * as service from "./suppliers.service";
+import * as autoListing from "./auto-listing";
+import { autoListingSettingsSchema } from "./auto-listing-rules";
 import type { SupplierCheckout } from "./checkout";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { AppError } from "../../utils/httpError";
@@ -86,6 +88,51 @@ supplierAdminRouter.post(
     invalidateCatalogCache();
     res.setHeader("Cache-Control", "private, no-store");
     res.json(result);
+  },
+);
+// Automatic listing changes what is on sale, so its controls need a human admin session.
+supplierAdminRouter.use("/auto-listing", (req, _res, next) => {
+  if (req.authMethod === "api-key")
+    throw new AppError(403, "FORBIDDEN", "Administrator session required");
+  next();
+});
+supplierAdminRouter.get("/auto-listing", async (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await autoListing.autoListingStatus());
+});
+supplierAdminRouter.put(
+  "/auto-listing/settings",
+  validate({ body: autoListingSettingsSchema }),
+  async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ settings: await autoListing.saveAutoListingSettings(req.body) });
+  },
+);
+supplierAdminRouter.post(
+  "/auto-listing/run",
+  validate({ body: z.object({}).strict() }),
+  async (_req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ summary: await autoListing.runAutoListing({ force: true }) });
+  },
+);
+const queueParams = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).strict();
+supplierAdminRouter.post(
+  "/auto-listing/queue/:id/approve",
+  validate({ params: queueParams, body: autoListing.approveQueueInput }),
+  async (req, res) => {
+    const result = await autoListing.approveQueued(req.params.id as string, req.body);
+    invalidateCatalogCache();
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(result);
+  },
+);
+supplierAdminRouter.post(
+  "/auto-listing/queue/:id/dismiss",
+  validate({ params: queueParams, body: z.object({}).strict() }),
+  async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(await autoListing.dismissQueued(req.params.id as string));
   },
 );
 supplierAdminRouter.get("/manual/pending", async (_req, res) =>
