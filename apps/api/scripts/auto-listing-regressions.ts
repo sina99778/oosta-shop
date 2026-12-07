@@ -128,7 +128,7 @@ async function main() {
     ...defaultAutoListingSettings,
     brands: [
       { slug: WISPR, pattern: "wispr" },
-      { slug: GPT, pattern: "chat\s*gpt" },
+      { slug: GPT, pattern: "chat\\s*gpt" },
     ],
   };
   const ours = async () =>
@@ -228,6 +228,18 @@ async function main() {
     const plusNow = await prisma.productPlan.findUniqueOrThrow({ where: { id: plusPlan.id } });
     assert.equal(matchingOffers(plusNow, await catalogs()).length, 1, "Wording-only change is back on sale");
     assert.equal(matchingOffers((await prisma.productPlan.findUniqueOrThrow({ where: { id: wisprPlan.id } })), await catalogs()).length, 0, "Changed duration stays off sale");
+
+    // A matching plan that still holds another stale mapping cannot take a new offer;
+    // the offer gets its own plan instead of failing on every run.
+    upstream = [...upstream, product("wispr2", "Wispr Flow Pro 12M")];
+    await sync();
+    await call("POST", "/admin/suppliers/auto-listing/run", {});
+    const wisprPlans = (await ours()).filter((p) => p.product.slug === WISPR);
+    assert.equal(wisprPlans.length, 2, "Offer blocked from the stale plan gets its own plan");
+    const failures = (await call("GET", "/admin/suppliers/auto-listing", undefined))
+      .json()
+      .log.filter((e: { action: string; offer?: string }) => e.action === "FAILED" && e.offer === "canboso2:wispr2");
+    assert.equal(failures.length, 0);
 
     // Queue: approval lists with the administrator's terms; dismissal is remembered.
     const unclear = queue.find((q) => q.reason === "UNCLEAR_DURATION")!;

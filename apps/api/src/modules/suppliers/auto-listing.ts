@@ -265,6 +265,8 @@ export async function runAutoListing(options: { force?: boolean; now?: number } 
         for (const m of readMappings(plan.supplierMappings)) mapped.add(`${m.supplier}:${m.externalId}`);
     const dismissed = new Set(state.dismissed);
     const queue = new Map(state.queue.map((q) => [q.offer, q]));
+    // Plans whose other mappings no longer verify cannot take new offers this run.
+    const blockedTargets = new Set<string>();
     for (const [k, offer] of offers) {
       if (!stocked(offer) || mapped.has(k)) {
         queue.delete(k);
@@ -303,12 +305,14 @@ export async function runAutoListing(options: { force?: boolean; now?: number } 
         const v = readVariant(plan.variant);
         return (
           plan.isActive &&
+          !blockedTargets.has(plan.id) &&
           !!v &&
           readMappings(plan.supplierMappings).length < 20 &&
           sameListing({ label: plan.label, durationDays: plan.durationDays, variant: v }, decision.label, decision.days, decision.variant)
         );
       });
       try {
+        let appended = false;
         if (target) {
           const existing = readMappings(target.supplierMappings).map((m) => ({
             supplier: m.supplier,
@@ -316,9 +320,18 @@ export async function runAutoListing(options: { force?: boolean; now?: number } 
             fingerprint: m.fingerprint,
             ...(m.automaticVerified ? { automaticVerified: true } : {}),
           }));
-          await updatePlan(target.id, { supplierMappings: [...existing, mapping] });
+          try {
+            await updatePlan(target.id, { supplierMappings: [...existing, mapping] });
+            appended = true;
+          } catch (e) {
+            // Another mapping on the target is stale or blocked; list this offer on its own plan.
+            if (!(e instanceof AppError && e.statusCode === 409)) throw e;
+            blockedTargets.add(target.id);
+          }
+        }
+        if (appended) {
           summary.appended++;
-          log({ action: "APPENDED", offer: k, name: offer.name, planId: target.id, product: product.slug });
+          log({ action: "APPENDED", offer: k, name: offer.name, planId: target!.id, product: product.slug });
         } else {
           const plan = await createPlan(product.id, {
             label: decision.label,
