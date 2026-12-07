@@ -15,6 +15,10 @@ export type SupplierMapping = {
   variantKey?: string;
 };
 
+// Supplier spellings for "no warranty"; such plans carry the Oosta login guarantee instead.
+const noWarrantyPattern =
+  /\b(?:(?:no|non|not(?:\s+under)?|without(?:\s+a)?)\s+(?:warr(?:anty|naty)|guaranteed?)|nw)\b/gi;
+
 const warrantyTerms: [RegExp, string][] = [
   [/\bwarr(?:anty|naty)\s+\d+\s*(?:days?|months?|years?|hours?|d|m|y|h)\b/gi, ""],
   [
@@ -22,7 +26,7 @@ const warrantyTerms: [RegExp, string][] = [
     "",
   ],
   [/\b(?:with\s+)?(?:full\s+warrant(?:y|naty)|fw)\b/gi, ""],
-  [/\b(?:no\s+warranty|without\s+warranty|nw)\b/gi, ""],
+  [noWarrantyPattern, ""],
   [/\b(?:w\d+d|bh\d+h)\b/gi, ""],
   [/\bwarr(?:anty|naty)\s*(?:\d+\s*(?:days?|months?|years?|hours?|d|m|y|h))?/gi, ""],
 ];
@@ -254,7 +258,7 @@ function toLatinDigits(digits: string): string {
 
 export function statedWarrantyLabel(label: string | undefined, fa: boolean): string | null {
   if (!label) return null;
-  if (/\b(?:no\s+warranty|without\s+warranty|nw)\b/i.test(label) || /بدون\s*ضمانت/.test(label)) {
+  if (new RegExp(noWarrantyPattern.source, "i").test(label) || /بدون\s*ضمانت/.test(label)) {
     return null;
   }
   for (const pattern of englishWarrantyPatterns) {

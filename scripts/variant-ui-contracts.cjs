@@ -1111,6 +1111,24 @@ function checkWarrantyDedupePreservation() {
   };
   assert.equal(statedWarrantyLabel(warranted.label, true), "ضمانت ۳ روزه (اعلامی)");
   assert.equal(statedWarrantyLabel("ChatGPT Pro 200 1 month (no warranty)", true), null);
+  // Supplier no-warranty spellings must disappear from the title and fall back to the Oosta login guarantee.
+  const { planTrustSummary: trustFor } = require("../apps/web/lib/product-variant.ts");
+  for (const [raw, title] of [
+    ["ChatGpt Plus 1M Non Warrnaty", "ChatGpt Plus 1M"],
+    ["Discord Clone Account 2018 not warranty", "Discord Clone Account 2018"],
+    ["Discord Clone Account 2017 not under warranty", "Discord Clone Account 2017"],
+    ["Discord Clone Account 2019 not guaranteed", "Discord Clone Account 2019"],
+    ["Onlyfan Account $100 no warranty", "Onlyfan Account $100"],
+    ["Gemini AI Plus 6 Months Without a Warranty", "Gemini AI Plus 6 Months"],
+  ]) {
+    assert.equal(planDisplayLabel(raw, false), title, raw);
+    assert.equal(statedWarrantyLabel(raw, true), null, raw);
+    assert.equal(
+      trustFor({ label: raw, durationDays: 30, variant: v }, "fa").warranty,
+      "ضمانت لاگین اوستا",
+      raw,
+    );
+  }
   assert.notEqual(planDedupeKey(plain), planDedupeKey(warranted));
   const kept = dedupePlans([plain, duplicatePlain, warranted]).map((entry) => entry.id);
   assert.deepEqual(kept, ["pro-plain", "pro-3d-warranty"]);
