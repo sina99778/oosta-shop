@@ -5,11 +5,15 @@ const { createRequire } = require("node:module");
 const fromLint = createRequire(require.resolve("@typescript-eslint/typescript-estree"));
 const { version } = fromLint("minimatch/package.json");
 const [major, minor, patch] = version.split(".").map(Number);
+
+const { minimatch } = fromLint("minimatch");
+// 11.0.8 fixes GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4 (affected: 7.4.0 - 11.0.7).
 assert(
-  major > 11 || (major === 11 && (minor > 0 || patch >= 1)),
+  major > 11 || (major === 11 && (minor > 0 || patch >= 8)),
   `Unpatched lint matcher: ${version}`,
 );
-const { minimatch } = fromLint("minimatch");
+assert.equal(minimatch("a*b?[c]", minimatch.escape("a*b?[c]")), true);
+assert.equal(minimatch("axbz[c]", minimatch.escape("a*b?[c]")), false);
 assert.equal(minimatch("src/app.ts", "src/**/*.ts", { dot: true }), true);
 assert.equal(minimatch("src/.internal/app.ts", "src/**/*.ts", { dot: true }), true);
 assert.equal(minimatch("src/app.js", "src/**/*.ts", { dot: true }), false);
