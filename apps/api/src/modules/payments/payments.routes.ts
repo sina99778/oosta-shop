@@ -7,6 +7,7 @@ import { Router } from "express";
 import multer from "multer";
 import { env } from "../../config/env";
 import { validate } from "../../middleware/validate";
+import { AppError } from "../../utils/httpError";
 import { verifyPaymentSchema } from "../orders/orders.schemas";
 import * as orders from "../orders/orders.service";
 import { verifyPayment, paymentConfig } from "../orders/orders.controller";
@@ -54,7 +55,13 @@ paymentsRouter.all("/digipay/callback", async (req, res) => {
       return;
     }
     res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(outcome.orderId)}`);
-  } catch {
+  } catch (error) {
+    // No DigiPay order with this id: nothing to show. Otherwise the outcome is unknown and
+    // the order page shows its pending state.
+    if (error instanceof AppError && error.code === "NOT_FOUND") {
+      res.redirect(303, `${base}/fa/checkout/cancel`);
+      return;
+    }
     res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(providerId)}`);
   }
 });

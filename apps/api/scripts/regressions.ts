@@ -214,6 +214,18 @@ async function main() {
   });
   assert.equal(digipayReturn.statusCode, 303);
   assert.match(String(digipayReturn.headers["cache-control"]), /private.*no-store/);
+  const unknownDigipay = await inject(app, {
+    method: "POST",
+    url: "/payments/digipay/callback?providerId=no-such-order&trackingCode=1&type=0&result=SUCCESS",
+    remoteAddress: "203.0.113.42",
+  });
+  assert.equal(unknownDigipay.statusCode, 303);
+  assert.match(
+    String(unknownDigipay.headers.location),
+    /\/fa\/checkout\/cancel$/,
+    "a DigiPay return for an unknown order must not link to an order page",
+  );
+  console.log("PASS: DigiPay return for an unknown order goes to the cancel page");
   const beacons = [];
   for (let i = 0; i < 121; i++)
     beacons.push(
