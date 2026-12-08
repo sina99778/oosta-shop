@@ -15,7 +15,6 @@ import type {
   ProductType,
 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { HomeCatalog } from "./home-catalog";
 import { HomeCompare, type CompareProduct } from "./home-compare";
 import { HomeTrust, type TrustPayment } from "./home-trust";
 import { Landing3DCanvas } from "./landing-3d-canvas";
@@ -146,7 +145,7 @@ export async function Landing3DSections({
   const base = `/${locale}`;
   const arrow = fa ? "←" : "→";
   const heroLines = heroTitle.split("\n");
-  const categories = categoryData?.categories ?? [];
+  const categories = (categoryData?.categories ?? []).filter((c) => c.productCount > 0);
   const articles = blogData?.posts.slice(0, 3) ?? [];
 
   const shortcuts = ["chatgpt", "gemini", "cursor", "canva", "capcut"].flatMap((slug) =>
@@ -447,13 +446,59 @@ export async function Landing3DSections({
         </div>
       </section>
 
-      {/* ---------------- Live Catalog & Categories ---------------- */}
-      <HomeCatalog
-        locale={locale}
-        products={liveProducts}
-        categories={categories}
-        unavailable={productData === null}
-      />
+      {/* ---------------- Categories ---------------- */}
+      {categories.length > 0 && (
+        <section
+          className={`${homeStyles.wrap} ${homeStyles.categories}`}
+          aria-labelledby="categories-title"
+        >
+          <div className={homeStyles.sectionHead}>
+            <div>
+              <span className={homeStyles.eyebrow}>
+                {fa ? "از کاربرد شروع کن" : "Start from your task"}
+              </span>
+              <h2 id="categories-title">{fa ? "دسته‌بندی‌ها" : "Categories"}</h2>
+            </div>
+          </div>
+          <nav aria-label={fa ? "دسته‌بندی محصولات" : "Product categories"}>
+            <ul className={homeStyles.tiles}>
+              {categories.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    className={homeStyles.tile}
+                    href={`${base}/products?${new URLSearchParams({ category: item.slug }).toString()}`}
+                    prefetch={false}
+                  >
+                    <span className={homeStyles.tileTop}>
+                      <span className={homeStyles.tileGlyph} data-tint="ai" aria-hidden="true">
+                        <svg
+                          width="22"
+                          height="22"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.75"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M12 3l1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7L5.5 9.5l4.6-1.8L12 3z" />
+                        </svg>
+                      </span>
+                      <span aria-hidden="true">{arrow}</span>
+                    </span>
+                    <h3>{localizeCategoryName(item.name, item.slug, locale)}</h3>
+                    <small>
+                      {fa
+                        ? `${toLocalizedDigits(item.productCount, true)} محصول`
+                        : `${item.productCount} ${item.productCount === 1 ? "product" : "products"}`}
+                    </small>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </section>
+      )}
 
       {/* ---------------- 3D Delivery Flow ---------------- */}
       <section className={`${styles.section} ${styles.sectionAlt}`} aria-labelledby="flow-title">
