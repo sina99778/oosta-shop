@@ -61,3 +61,21 @@
 - API بازپرداخت ندارد؛ بازپرداخت پس از تأیید دستی است.
 - دستیار هوش مصنوعی فقط با بازبینی کد بررسی شد؛ آزمون خودکار ندارد.
 - شناسهٔ درگاه و کلید امضا را مدیر خودش در پنل وارد می‌کند؛ هیچ‌کدام در مخزن یا لاگ ثبت نشده‌اند.
+
+## استقرار — ۲۰۲۶-۱۲-۰۸
+
+- **نسخه:** release `20261208-paystar` از commit `7eb684a`. ایمیج‌های `api` و `web` به ترتیب ساخته و با `--no-deps` جایگزین شدند.
+- **migration:** `20261208000100_paystar_provider` هنگام شروع API اعمال شد.
+- **پشتیبان‌ها:**
+  - پایگاه‌داده: `/opt/oostaAI/shared/backups/pre-20261208-paystar.dump` (۴٫۴ مگابایت، مجوز 600، `pg_restore -l` موفق)
+  - env: `/opt/oostaAI/shared/.env.production.pre-20261208-paystar`
+  - nginx: `/root/oostaai.store.pre-paystar-20261208`
+  - ایمیج‌های قبلی: `oosta-api:pre-20261208-paystar` و `oosta-web:pre-20261208-paystar`
+- **env:** فقط `PAYSTAR_BASE_URL=https://core.paystar.click/api/pardakht` اضافه شد. شناسه و کلید در env نیستند.
+- **nginx:** `oosta-paystar-live.conf` نصب شد؛ `nginx -t` موفق بود و سرویس reload شد.
+- **بررسی پس از استقرار:**
+  - `/fa`، `/en`، `/fa/products`، صفحهٔ ChatGPT و `/api/health` ← 200.
+  - `/api/payments/config` بدون تغییر: `online: true` با درگاه فعلی زرین‌پال.
+  - بازگشت با `ref_num` ناشناخته ← 303 به صفحهٔ لغو با `private, no-store`؛ متد PUT ← 405؛ تنظیمات ادمین بدون ورود ← 401.
+  - نماد پی‌استار در فوتر رندر می‌شود. تصویر `panel.paystar.ir` از آی‌پی خارج از ایران، با یا بدون referrer، 403 می‌دهد؛ نمایش آن برای کاربر داخل ایران از اینجا تأیید نشد.
+- **وضعیت درگاه:** پی‌استار فعال نشده است. شناسهٔ درگاه و کلید امضا باید در پنل ادمین وارد و درگاه انتخاب شود.
