@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
 import { productImageUrl } from "@/lib/api";
@@ -20,21 +21,83 @@ import styles from "./products-bento.module.css";
 
 export type ProductsStyleVariant = "bento" | "studio";
 
-const BRAND_KEYS = [
-  "chatgpt",
-  "gemini",
-  "claude",
-  "cursor",
-  "canva",
-  "capcut",
-  "youtube",
-  "spotify",
-] as const;
+type BrandTheme = {
+  from: string;
+  mid: string;
+  to: string;
+  glow: string;
+};
 
-function brandKeyFor(product: ProductSummary): string {
+const BRAND_THEMES: ReadonlyArray<[string, BrandTheme]> = [
+  ["chatgpt", { from: "#0a3b32", mid: "#10a37f", to: "#6ee7c8", glow: "#10a37f" }],
+  ["codex", { from: "#0a3b32", mid: "#10a37f", to: "#6ee7c8", glow: "#10a37f" }],
+  ["gemini", { from: "#142a6b", mid: "#3b82f6", to: "#a855f7", glow: "#60a5fa" }],
+  ["antigravity", { from: "#142a6b", mid: "#3b82f6", to: "#a855f7", glow: "#60a5fa" }],
+  ["claude", { from: "#5b2614", mid: "#d97757", to: "#f3b89b", glow: "#d97757" }],
+  ["grok", { from: "#0c1320", mid: "#334155", to: "#94a3b8", glow: "#94a3b8" }],
+  ["copilot", { from: "#0f335c", mid: "#0ea5e9", to: "#67e8f9", glow: "#38bdf8" }],
+  ["cursor", { from: "#0f172a", mid: "#3730a3", to: "#38bdf8", glow: "#6366f1" }],
+  ["canva", { from: "#0e4d64", mid: "#06b6d4", to: "#8b5cf6", glow: "#22d3ee" }],
+  ["capcut", { from: "#0b2f30", mid: "#0f766e", to: "#5eead4", glow: "#2dd4bf" }],
+  ["figma", { from: "#3b1544", mid: "#a259ff", to: "#f24e1e", glow: "#a259ff" }],
+  ["framer", { from: "#0d2554", mid: "#0066ff", to: "#60a5fa", glow: "#3b82f6" }],
+  ["youtube", { from: "#450a0a", mid: "#b91c1c", to: "#f87171", glow: "#ef4444" }],
+  ["vidiq", { from: "#450a0a", mid: "#b91c1c", to: "#f87171", glow: "#ef4444" }],
+  ["spotify", { from: "#052e16", mid: "#15803d", to: "#4ade80", glow: "#22c55e" }],
+  ["apple-music", { from: "#4c0d20", mid: "#e11d48", to: "#fb7185", glow: "#f43f5e" }],
+  ["discord", { from: "#1e215d", mid: "#5865f2", to: "#a5b4fc", glow: "#5865f2" }],
+  ["microsoft-365", { from: "#142c5c", mid: "#2563eb", to: "#fb923c", glow: "#3b82f6" }],
+  ["microsoft-office", { from: "#142c5c", mid: "#2563eb", to: "#fb923c", glow: "#3b82f6" }],
+  ["windows", { from: "#0c2d5c", mid: "#0284c7", to: "#7dd3fc", glow: "#38bdf8" }],
+  ["notion", { from: "#141923", mid: "#334155", to: "#cbd5e1", glow: "#94a3b8" }],
+  ["linkedin", { from: "#0a2a4d", mid: "#0a66c2", to: "#60a5fa", glow: "#3b82f6" }],
+  ["zoom", { from: "#0c2f63", mid: "#2d8cff", to: "#93c5fd", glow: "#3b82f6" }],
+  ["grammarly", { from: "#093b2e", mid: "#15c39a", to: "#86efac", glow: "#15c39a" }],
+  ["duolingo", { from: "#143d0e", mid: "#58cc02", to: "#bef264", glow: "#84cc16" }],
+  ["udemy", { from: "#2e1054", mid: "#a435f0", to: "#d8b4fe", glow: "#a855f7" }],
+  ["jetbrains", { from: "#4a0e36", mid: "#e11d48", to: "#fb923c", glow: "#f43f5e" }],
+  ["nord", { from: "#0f2454", mid: "#4687ff", to: "#93c5fd", glow: "#60a5fa" }],
+  ["express", { from: "#4c0f19", mid: "#da3940", to: "#fda4af", glow: "#ef4444" }],
+  ["icloud", { from: "#0f3159", mid: "#0ea5e9", to: "#bae6fd", glow: "#38bdf8" }],
+  ["runway", { from: "#111827", mid: "#0d9488", to: "#99f6e4", glow: "#2dd4bf" }],
+  ["elevenlabs", { from: "#181c28", mid: "#475569", to: "#e2e8f0", glow: "#cbd5e1" }],
+  ["suno", { from: "#451408", mid: "#ea580c", to: "#fbbf24", glow: "#f59e0b" }],
+  ["freepik", { from: "#0c2c5e", mid: "#2563eb", to: "#60a5fa", glow: "#3b82f6" }],
+  ["picsart", { from: "#4c0c49", mid: "#c026d3", to: "#f472b6", glow: "#e879f9" }],
+  ["replit", { from: "#4a1d0a", mid: "#ea580c", to: "#fdba74", glow: "#f97316" }],
+  ["lovable", { from: "#4c1036", mid: "#ec4899", to: "#8b5cf6", glow: "#ec4899" }],
+  ["n8n", { from: "#4c1122", mid: "#ea4b71", to: "#fda4af", glow: "#ea4b71" }],
+  ["railway", { from: "#1e1038", mid: "#7c3aed", to: "#c4b5fd", glow: "#8b5cf6" }],
+  ["resend", { from: "#0d1522", mid: "#334155", to: "#cbd5e1", glow: "#94a3b8" }],
+  ["linear", { from: "#171a3a", mid: "#5e6ad2", to: "#a5b4fc", glow: "#6366f1" }],
+  ["genspark", { from: "#1e1b4b", mid: "#6366f1", to: "#38bdf8", glow: "#818cf8" }],
+  ["krea", { from: "#1c1444", mid: "#7c3aed", to: "#38bdf8", glow: "#a78bfa" }],
+  ["wink", { from: "#501233", mid: "#ec4899", to: "#fda4af", glow: "#f472b6" }],
+  ["pdf2go", { from: "#4a1414", mid: "#dc2626", to: "#fca5a5", glow: "#ef4444" }],
+  ["textexpander", { from: "#0e3447", mid: "#0284c7", to: "#7dd3fc", glow: "#38bdf8" }],
+  ["sentry", { from: "#2e1042", mid: "#6c5fc7", to: "#c4b5fd", glow: "#8b5cf6" }],
+  ["openrouter", { from: "#112233", mid: "#1d7a8c", to: "#7de5c6", glow: "#36b9c6" }],
+  ["manus", { from: "#0d2f3b", mid: "#14b8a6", to: "#99f6e4", glow: "#2dd4bf" }],
+  ["customer-io", { from: "#0a352c", mid: "#10b981", to: "#86efac", glow: "#34d399" }],
+  ["muse", { from: "#152548", mid: "#3b82f6", to: "#5eead4", glow: "#38bdf8" }],
+  ["adobe", { from: "#4d0b14", mid: "#dc2626", to: "#fb7185", glow: "#ef4444" }],
+  ["perplexity", { from: "#0b333c", mid: "#20808d", to: "#7de5d8", glow: "#20b2aa" }],
+  ["heygen", { from: "#23154b", mid: "#6366f1", to: "#a78bfa", glow: "#818cf8" }],
+  ["kling", { from: "#23154b", mid: "#6366f1", to: "#a78bfa", glow: "#818cf8" }],
+  ["gamma", { from: "#23154b", mid: "#6366f1", to: "#a78bfa", glow: "#818cf8" }],
+];
+
+const FALLBACK_THEMES: Record<"LICENSE" | "GIFTCARD" | "ACCOUNT", BrandTheme> = {
+  LICENSE: { from: "#122b4d", mid: "#2563eb", to: "#38bdf8", glow: "#38bdf8" },
+  GIFTCARD: { from: "#4a2810", mid: "#b45309", to: "#fbbf24", glow: "#f59e0b" },
+  ACCOUNT: { from: "#10243a", mid: "#176c80", to: "#36b9c6", glow: "#36b9c6" },
+};
+
+function brandThemeFor(product: Pick<ProductSummary, "slug" | "type">): BrandTheme {
   const slug = product.slug.toLowerCase();
-  const match = BRAND_KEYS.find((k) => slug.includes(k));
-  return match ?? product.type;
+  const matched = BRAND_THEMES.find(([key]) => slug.includes(key));
+  if (matched) return matched[1];
+  return FALLBACK_THEMES[product.type] ?? FALLBACK_THEMES.ACCOUNT;
 }
 
 function durationTag(days: number | null | undefined, fa: boolean): string | null {
@@ -81,16 +144,66 @@ function CategoryGlyph({ slug }: { slug: string }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        {slug.includes("developer") || slug.includes("api") ? (
-          <path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" />
+        {slug.includes("learning") ? (
+          <>
+            <path d="M12 4 2.5 9 12 14l9.5-5L12 4Z" fill="currentColor" fillOpacity="0.18" />
+            <path d="M6.5 11.2V16c0 1.4 2.5 2.75 5.5 2.75s5.5-1.35 5.5-2.75v-4.8" />
+          </>
+        ) : slug.includes("api") ? (
+          <>
+            <circle cx="12" cy="12" r="2.75" fill="currentColor" fillOpacity="0.2" />
+            <path d="m10 10-3-3M14 10l3-3M10 14l-3 3M14 14l3 3" />
+            <circle cx="5.5" cy="5.5" r="1.75" />
+            <circle cx="18.5" cy="5.5" r="1.75" />
+            <circle cx="5.5" cy="18.5" r="1.75" />
+            <circle cx="18.5" cy="18.5" r="1.75" />
+          </>
         ) : slug.includes("security") ? (
-          <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" />
-        ) : slug.includes("design") || slug.includes("media") || slug.includes("entertainment") ? (
-          <path d="m12 3 2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8L12 3Z" />
-        ) : slug.includes("learning") ? (
-          <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H12v16H6.5A2.5 2.5 0 0 0 4 22V6.5ZM20 6.5A2.5 2.5 0 0 0 17.5 4H12v16h5.5a2.5 2.5 0 0 1 2.5 2.5V6.5Z" />
+          <>
+            <path
+              d="M12 3 5 6v5.5c0 4.6 3 8.5 7 9.75 4-1.25 7-5.15 7-9.75V6l-7-3Z"
+              fill="currentColor"
+              fillOpacity="0.18"
+            />
+            <path d="m9.2 12.2 2 2 3.8-4" />
+          </>
+        ) : slug.includes("developer") ? (
+          <>
+            <rect x="3" y="4.5" width="18" height="15" rx="3" fill="currentColor" fillOpacity="0.16" />
+            <path d="m7.5 9.5 3 2.5-3 2.5M12.5 14.5h4" />
+          </>
+        ) : slug.includes("office") ? (
+          <>
+            <rect x="4" y="4" width="7" height="7" rx="1.5" fill="currentColor" fillOpacity="0.2" />
+            <rect x="13" y="4" width="7" height="7" rx="1.5" />
+            <rect x="4" y="13" width="7" height="7" rx="1.5" />
+            <rect x="13" y="13" width="7" height="7" rx="1.5" fill="currentColor" fillOpacity="0.2" />
+          </>
+        ) : slug.includes("license") ? (
+          <path d="M15 14a5 5 0 1 0-4.5-7.2L3 14.3V18h4v-3h3l2-2a5 5 0 0 0 3 1ZM16 8h.01" />
+        ) : slug.includes("design") ? (
+          <>
+            <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" fill="currentColor" fillOpacity="0.16" />
+            <path d="m12 12 8-4.5M12 12v9M12 12 4 7.5" />
+          </>
+        ) : slug.includes("entertainment") || slug.includes("media") ? (
+          <>
+            <rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fillOpacity="0.16" />
+            <path d="m10 9.25 5 2.75-5 2.75V9.25Z" fill="currentColor" />
+          </>
+        ) : slug.includes("gaming") ? (
+          <>
+            <rect x="3" y="7" width="18" height="10" rx="5" fill="currentColor" fillOpacity="0.16" />
+            <path d="M7 12h4M9 10v4M15.5 11h.01M17.5 13h.01" />
+          </>
+        ) : slug.includes("gift") ? (
+          <path d="M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9H8a2.5 2.5 0 1 1 2.3-3.5L12 9Zm0 0h4a2.5 2.5 0 1 0-2.3-3.5L12 9Z" />
         ) : (
-          <path d="M12 3l1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7L5.5 9.5l4.6-1.8L12 3z" />
+          <path
+            d="M12 3l1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7L5.5 9.5l4.6-1.8L12 3z"
+            fill="currentColor"
+            fillOpacity="0.2"
+          />
         )}
       </svg>
     </span>
@@ -269,7 +382,14 @@ export async function ProductsBento({
       <div className={styles.grid}>
         {items.map((product) => {
           const image = productImageUrl(product);
-          const brand = brandKeyFor(product);
+          const theme = brandThemeFor(product);
+          const brandStyle = {
+            "--brand-from": theme.from,
+            "--brand-mid": theme.mid,
+            "--brand-to": theme.to,
+            "--brand-glow": theme.glow,
+          } as CSSProperties;
+          const tileStyle = { "--brand-glow": theme.glow } as CSSProperties;
           const availability = availabilityOf(product);
           const catLabel = localizeCategoryName(
             product.category.slug,
@@ -296,7 +416,7 @@ export async function ProductsBento({
               >
                 {styleVariant === "bento" ? (
                   <>
-                    <div className={styles.cardBanner} data-brand={brand}>
+                    <div className={styles.cardBanner} style={brandStyle}>
                       <span className={styles.bannerStock} data-stock={availability}>
                         {availabilityLabel(product, locale)}
                       </span>
@@ -307,12 +427,18 @@ export async function ProductsBento({
                             : `${product.discountPercent}% off`}
                         </span>
                       )}
-                      <span className={styles.logoTile}>
+                      <span
+                        className={styles.logoTile}
+                        data-image={image ? "true" : "false"}
+                        style={tileStyle}
+                      >
                         {image ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={image} alt="" width={86} height={86} loading="lazy" />
                         ) : (
-                          <span aria-hidden="true">{monogram(product.name)}</span>
+                          <span className={styles.logoMonogram} aria-hidden="true">
+                            {monogram(product.name)}
+                          </span>
                         )}
                       </span>
                     </div>
@@ -362,14 +488,20 @@ export async function ProductsBento({
                   </>
                 ) : (
                   <>
-                    <div className={styles.studioCardAccent} />
+                    <div className={styles.studioCardAccent} style={{ background: theme.glow }} />
                     <div className={styles.studioCardHeader}>
-                      <span className={styles.logoTile}>
+                      <span
+                        className={styles.logoTile}
+                        data-image={image ? "true" : "false"}
+                        style={tileStyle}
+                      >
                         {image ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={image} alt="" width={82} height={82} loading="lazy" />
                         ) : (
-                          <span aria-hidden="true">{monogram(product.name)}</span>
+                          <span className={styles.logoMonogram} aria-hidden="true">
+                            {monogram(product.name)}
+                          </span>
                         )}
                       </span>
                       <span className={styles.bannerStock} data-stock={availability}>
@@ -556,6 +688,11 @@ export async function ProductsBento({
                 <span>{fa ? "دسترسی سریع:" : "Quick picks:"}</span>
                 {spotlightShortcuts.map((p) => (
                   <Link key={p.id} prefetch={false} href={`/${locale}/products/${p.slug}`}>
+                    <span
+                      className={styles.shortcutDot}
+                      style={{ background: brandThemeFor(p).glow, color: brandThemeFor(p).glow }}
+                      aria-hidden="true"
+                    />
                     <bdi>{p.name}</bdi>
                   </Link>
                 ))}
