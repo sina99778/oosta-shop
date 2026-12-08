@@ -46,6 +46,16 @@ const EnvSchema = z.object({
   DIGIPAY_CLIENT_ID: z.string().trim().optional(),
   DIGIPAY_CLIENT_SECRET: z.string().trim().optional(),
 
+  // PayStar (pardakht-yari) gateway. The admin panel can also save the gateway id and
+  // signing key; these env values are the defaults. Use https://core.paystar.click/api/pardakht
+  // when the server cannot reach the Iranian CDN.
+  PAYSTAR_BASE_URL: z.string().url().default("https://core.paystar.ir/api/pardakht"),
+  // Where buyers are sent to pay. Kept on the Iranian domain even when the server's own
+  // API calls must use the foreign CDN.
+  PAYSTAR_PAYMENT_BASE_URL: z.string().url().default("https://core.paystar.ir/api/pardakht"),
+  PAYSTAR_GATEWAY_ID: z.string().trim().optional(),
+  PAYSTAR_SIGN_KEY: z.string().trim().optional(),
+
   // Manual card-to-card payment (buyer transfers, uploads a receipt, admin approves).
   // When enabled, the storefront offers it as a payment option and shows the card below.
   CARD_TO_CARD_ENABLED: z

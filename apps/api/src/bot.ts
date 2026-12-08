@@ -123,13 +123,22 @@ async function gatewaysView() {
   const text = [
     "💳 درگاه‌های پرداخت",
     "",
-    `درگاه آنلاین: ${gw.provider === "zarinpal" ? "زرین‌پال ✅" : "تستی (mock) ⚠️"}`,
+    `درگاه آنلاین: ${
+      gw.provider === "zarinpal"
+        ? "زرین‌پال ✅"
+        : gw.provider === "paystar"
+          ? "پی‌استار ✅"
+          : "تستی (mock) ⚠️"
+    }`,
     ...(gw.provider === "zarinpal"
       ? [
           `  مرچنت: ${gw.zarinpalMerchantId.slice(0, 8)}…`,
           `  سندباکس: ${gw.zarinpalSandbox ? "روشن ⚠️" : "خاموش ✅"}`,
         ]
       : []),
+    `پی‌استار: شناسهٔ درگاه ${gw.paystarGatewayIdSet ? "ثبت شده ✅" : "ثبت نشده ❌"} · کلید امضا ${
+      gw.paystarSignKeySet ? "ثبت شده ✅" : "ثبت نشده ❌"
+    }`,
     "",
     `کارت‌به‌کارت: ${gw.cardEnabled ? "فعال ✅" : "غیرفعال ❌"}`,
     ...(gw.cardEnabled
@@ -147,6 +156,9 @@ async function gatewaysView() {
         "gw_provider",
       ),
     ],
+    ...(gw.provider !== "paystar" && gw.paystarGatewayIdSet && gw.paystarSignKeySet
+      ? [[Markup.button.callback("🔁 برو روی پی‌استار", "gw_paystar")]]
+      : []),
     [
       Markup.button.callback(
         gw.cardEnabled ? "❌ غیرفعال‌کردن کارت‌به‌کارت" : "✅ فعال‌کردن کارت‌به‌کارت",
@@ -487,8 +499,9 @@ async function orderAlertDetails(orderId: string) {
   const provider = {
     CARD_TO_CARD: "کارت‌به‌کارت",
     ZARINPAL: "زرین‌پال",
+    PAYSTAR: "پی‌استار",
     DIGIPAY: "دیجی‌پی",
-      STRIPE: "استرایپ",
+    STRIPE: "استرایپ",
     MANUAL: "پرداخت دستی",
   }[order.paymentProvider ?? "MANUAL"];
   const items = order.items.map(
@@ -687,6 +700,9 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
     const gw = await getGatewayConfig();
     const next = gw.provider === "zarinpal" ? "mock" : "zarinpal";
     await gwToggle(ctx, () => patchGatewayConfig({ provider: next }), `✅ ${next}`);
+  });
+  bot.action("gw_paystar", async (ctx) => {
+    await gwToggle(ctx, () => patchGatewayConfig({ provider: "paystar" }), "✅ paystar");
   });
   bot.action("gw_card", async (ctx) => {
     const gw = await getGatewayConfig();

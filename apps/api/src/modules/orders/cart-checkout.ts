@@ -289,7 +289,7 @@ export async function createInternalCartOrder(
     }
   } catch (error) {
     // No authority or redirect has been handed to the buyer.
-    await expireOnlineCartOrder(order.id, null, ["ZARINPAL", "MANUAL", "DIGIPAY"]);
+    await expireOnlineCartOrder(order.id, null, ["ZARINPAL", "PAYSTAR", "MANUAL", "DIGIPAY"]);
     throw error;
   }
   const saved = await prisma.order.updateMany({

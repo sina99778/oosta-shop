@@ -252,7 +252,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     if (pending.plan.supplierInquiryOnly)
       throw new AppError(409, "SUPPLIER_INQUIRY_ONLY", "Contact support for this plan");
     if (!pending.orderId) {
-      if (pending.expiresAt <= new Date() || !pending.plan.isActive || !pending.plan.product.isActive)
+      if (
+        pending.expiresAt <= new Date() ||
+        !pending.plan.isActive ||
+        !pending.plan.product.isActive
+      )
         throw expired();
       const original = selectionSchema.parse(pending.selection);
       const fresh = await selectSupplierPurchase(
@@ -1033,7 +1037,12 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       }
       const job = await tx.supplierFulfillment.findFirst({ where: { orderId: current.id } });
       const closed = current.paymentStatus === "EXPIRED" || job?.state === "NO_CHARGE";
-      if (closed && current.paymentProvider !== "ZARINPAL" && current.paymentProvider !== "DIGIPAY")
+      if (
+        closed &&
+        current.paymentProvider !== "ZARINPAL" &&
+        current.paymentProvider !== "PAYSTAR" &&
+        current.paymentProvider !== "DIGIPAY"
+      )
         return;
       await tx.order.update({
         where: { id: current.id },
@@ -1088,6 +1097,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     const providerMap: Record<string, string> = {
       DIGIPAY: "دیجی‌پی",
       ZARINPAL: "زرین‌پال",
+      PAYSTAR: "پی‌استار",
       CARD_TO_CARD: "کارت‌به‌کارت",
     };
     const providerLabel = providerMap[order.paymentProvider ?? ""] ?? "آنلاین";
@@ -1140,7 +1150,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       throw new AppError(409, "ORDER_CLOSED", "Order is closed");
     if (
       initial.paymentStatus === "EXPIRED" &&
-      (initial.paymentProvider !== "ZARINPAL" || status !== "OK")
+      ((initial.paymentProvider !== "ZARINPAL" && initial.paymentProvider !== "PAYSTAR") ||
+        status !== "OK")
     )
       return supplierOrderOutcome(initial.id);
     const context = initial.paymentMetadata as Prisma.JsonObject | null;

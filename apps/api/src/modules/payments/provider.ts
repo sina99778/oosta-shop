@@ -1,6 +1,7 @@
 // Payment provider abstraction. The active provider is selected by PAYMENT_PROVIDER.
 //   mock     — simulates an instant successful payment (dev/testing; no network)
 //   zarinpal — real Zarinpal v4 request/verify (activated once ZARINPAL_MERCHANT_ID is set)
+//   paystar  — PayStar pardakht-yari create/verify/inquiry (see ./paystar.ts)
 //
 // Flow (gateway-agnostic): createPayment() returns an `authority` (stored on the order)
 // and a `redirectUrl` to send the user's browser to. After the user returns to the
@@ -10,6 +11,13 @@ import type { PaymentProvider } from "@prisma/client";
 import { env } from "../../config/env";
 import { assertOnlinePaymentAllowed, getGatewayConfig } from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
+import {
+  createPaystarPayment,
+  inquirePaystarPayment,
+  paystarCallbackUrl,
+  verifyPaystarPayment,
+  type OnlineInquiryStatus,
+} from "./paystar";
 
 export type CreatePaymentInput = {
   orderId: string;
@@ -22,7 +30,7 @@ export type CreatePaymentResult = {
   provider: PaymentProvider;
   authority: string;
   redirectUrl: string;
-  verificationContext?: Record<string, string | boolean>;
+  verificationContext?: Record<string, string | boolean | number>;
 };
 export type VerifyPaymentArgs = {
   authority: string;
@@ -195,11 +203,42 @@ const zarinpalProvider: PaymentProviderAdapter = {
   },
 };
 
+// --- PayStar provider ----------------------------------------------------------
+// PayStar returns the buyer to its own API callback (recorded, then verified at once),
+// so the web callback URL the checkout passes in is replaced here.
+const paystarProvider: PaymentProviderAdapter = {
+  name: "PAYSTAR",
+  async createPayment({ orderId, amount, currency, description }) {
+    const created = await createPaystarPayment({
+      orderId,
+      amount,
+      currency,
+      description,
+      callbackUrl: paystarCallbackUrl(),
+    });
+    return { provider: "PAYSTAR", ...created };
+  },
+  verifyPayment: verifyPaystarPayment,
+};
+
 export async function getPaymentProvider(): Promise<PaymentProviderAdapter> {
   const gw = await getGatewayConfig();
-  // Block starting a real online payment through the test gateway in production.
+  // Block starting a real online payment through the test gateway in production,
+  // or through PayStar before its credentials are saved.
   assertOnlinePaymentAllowed(gw);
+  if (gw.provider === "paystar") return paystarProvider;
   return gw.provider === "zarinpal" ? zarinpalProvider : mockProvider;
+}
+
+/** Gateway-side state of a stored online session, or null when it cannot be known. */
+export async function inquireOnlinePayment(
+  provider: PaymentProvider | string | null,
+  authority: string,
+  verificationContext: unknown,
+): Promise<OnlineInquiryStatus | null> {
+  if (provider === "ZARINPAL") return inquireZarinpalPayment(authority, verificationContext);
+  if (provider === "PAYSTAR") return inquirePaystarPayment(authority);
+  return null;
 }
 
 export async function inquireZarinpalPayment(
@@ -248,6 +287,7 @@ export function getPaymentProviderForOrder(
   provider: PaymentProvider | null,
 ): PaymentProviderAdapter {
   if (provider === "ZARINPAL") return zarinpalProvider;
+  if (provider === "PAYSTAR") return paystarProvider;
   if (provider === "MANUAL") {
     if (
       env.isProduction &&

@@ -23,6 +23,13 @@ type FooterDict = {
 
 type NavDict = { home: string; products: string; blog: string; support: string; dashboard: string };
 
+// PayStar merchant trust mark for oostaai.store (issued by the PayStar panel).
+const PAYSTAR_NAMAD = {
+  href: "https://my.paystar.ir/namad/re0vo",
+  image:
+    "https://panel.paystar.ir/storage/namad/namadStar2.png?expires=2112351190&signature=38e437aac113d5df1e505b221e620292",
+};
+
 export function Footer({
   locale,
   dict,
@@ -123,10 +130,10 @@ export function Footer({
           <p className={styles.supportHours}>
             {fa ? "پاسخگویی: همه‌روزه ۹ تا ۲۱" : "Support hours: Daily 09:00–21:00"}
           </p>
-          {badge && (
-            <div className={styles.badge}>
-              <span>{dict.trustTitle}</span>
-              {settings.enamadLink && /^https?:\/\//i.test(settings.enamadLink) ? (
+          <div className={styles.badge}>
+            <span>{dict.trustTitle}</span>
+            <div className={styles.trustMarks}>
+              {badge && settings.enamadLink && /^https?:\/\//i.test(settings.enamadLink) ? (
                 <a
                   href={settings.enamadLink}
                   target="_blank"
@@ -140,8 +147,25 @@ export function Footer({
               ) : (
                 badge
               )}
+              <a
+                href={PAYSTAR_NAMAD.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-grid gap-1"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={PAYSTAR_NAMAD.image}
+                  alt={fa ? "نماد اعتماد پی‌استار" : "PayStar trust mark"}
+                  className={styles.trustMark}
+                  width={58}
+                  height={76}
+                  loading="lazy"
+                />
+                <span>{fa ? "استعلام پی‌استار" : "Verify PayStar"}</span>
+              </a>
             </div>
-          )}
+          </div>
         </section>
       </Container>
       <div className={styles.footerBase}>

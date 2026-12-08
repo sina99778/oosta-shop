@@ -18,9 +18,12 @@ import styles from "./admin.module.css";
 type Settings = Partial<Record<string, string>>;
 
 type Payments = {
-  provider: "mock" | "zarinpal";
+  provider: "mock" | "zarinpal" | "paystar";
   zarinpalMerchantId: string;
   zarinpalSandbox: boolean;
+  // Read-only flags: the PayStar credentials themselves are write-only.
+  paystarGatewayIdSet: boolean;
+  paystarSignKeySet: boolean;
   cardEnabled: boolean;
   cardNumber: string;
   cardHolder: string;
@@ -70,6 +73,8 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
   // Snapshot of the loaded values: only fields the admin actually CHANGED are
   // PATCHed, so untouched env-derived defaults never get frozen as DB overrides.
   const [payOrig, setPayOrig] = useState<Payments | null>(null);
+  // New PayStar credentials typed this session; empty means "keep the saved value".
+  const [paystarInput, setPaystarInput] = useState({ gatewayId: "", signKey: "" });
 
   useEffect(() => {
     if (!token) return;
@@ -92,8 +97,11 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
     if (!token || !pay || !payOrig) return;
     const patch: Record<string, unknown> = {};
     for (const key of Object.keys(pay) as Array<keyof Payments>) {
+      if (key === "paystarGatewayIdSet" || key === "paystarSignKeySet") continue;
       if (pay[key] !== payOrig[key]) patch[key] = pay[key];
     }
+    if (paystarInput.gatewayId.trim()) patch.paystarGatewayId = paystarInput.gatewayId.trim();
+    if (paystarInput.signKey.trim()) patch.paystarSignKey = paystarInput.signKey.trim();
     if (Object.keys(patch).length === 0) {
       setMsg(t.saved);
       return;
@@ -105,6 +113,7 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
       const res = await api.patch<{ payments: Payments }>("/admin/settings/payments", patch, token);
       setPay(res.payments);
       setPayOrig(res.payments);
+      setPaystarInput({ gatewayId: "", signKey: "" });
       setMsg(t.saved);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : dict.common.somethingWrong);
@@ -333,6 +342,7 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
                     className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm"
                   >
                     <option value="zarinpal">{t.payProviderZarinpal}</option>
+                    <option value="paystar">{t.payProviderPaystar}</option>
                     <option value="mock">{t.payProviderMock}</option>
                   </select>
                 </label>
@@ -355,6 +365,45 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
                 />
                 {t.paySandbox}
               </label>
+
+              <hr className="border-border" />
+
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold">{t.payPaystar}</h3>
+                <p className="text-xs text-muted">{t.payPaystarHint}</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">
+                      {t.payPaystarGatewayId} ·{" "}
+                      {pay.paystarGatewayIdSet ? t.payPaystarSet : t.payPaystarMissing}
+                    </span>
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      value={paystarInput.gatewayId}
+                      onChange={(e) =>
+                        setPaystarInput((v) => ({ ...v, gatewayId: e.target.value }))
+                      }
+                      dir="ltr"
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-sm text-muted">
+                      {t.payPaystarSignKey} ·{" "}
+                      {pay.paystarSignKeySet ? t.payPaystarSet : t.payPaystarMissing}
+                    </span>
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      value={paystarInput.signKey}
+                      onChange={(e) => setPaystarInput((v) => ({ ...v, signKey: e.target.value }))}
+                      dir="ltr"
+                      className="font-mono"
+                    />
+                  </label>
+                </div>
+              </div>
 
               <hr className="border-border" />
 

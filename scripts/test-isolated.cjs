@@ -137,7 +137,9 @@ async function main() {
                       ? "design-feature-regressions"
                       : process.argv.includes("--auto-listing-only")
                         ? "auto-listing-regressions"
-                        : null;
+                        : process.argv.includes("--paystar-only")
+                          ? "paystar-regressions"
+                          : null;
     if (focusedScript) {
       console.log(
         run(
@@ -230,7 +232,7 @@ async function main() {
         env,
       ),
     );
-    for (const name of ["stock-alert-regressions", "stock-mail-regressions"])
+    for (const name of ["stock-alert-regressions", "stock-mail-regressions", "paystar-regressions"])
       console.log(
         run(
           process.execPath,

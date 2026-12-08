@@ -8,6 +8,7 @@ type AdminOrderRow = AdminStats["recentOrders"][number] & { paymentProvider?: st
 
 function providerLabel(provider: string | null | undefined, fa: boolean): string {
   if (provider === "ZARINPAL") return fa ? "زرین‌پال" : "Zarinpal";
+  if (provider === "PAYSTAR") return fa ? "پی‌استار" : "PayStar";
   if (provider === "DIGIPAY") return fa ? "دیجی‌پی" : "DigiPay";
   if (provider === "CARD_TO_CARD") return fa ? "کارت‌به‌کارت" : "Card transfer";
   if (provider === "MANUAL") return fa ? "دستی" : "Manual";

@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
-import { inquireZarinpalPayment } from "../payments/provider";
+import { inquireOnlinePayment } from "../payments/provider";
 import { cancelPendingOnlineOrder, expireOnlineCartOrder } from "./cart-state";
 import { verifyAndDeliver } from "./orders.service";
 
@@ -43,9 +43,13 @@ async function checkSession(order: Session, supplier: boolean): Promise<void> {
     if (metadata?.paymentReviewRequired === true || metadata?.digipayTracking) throw unconfirmed();
     return;
   }
-  if (order.paymentProvider !== "ZARINPAL") return;
+  if (order.paymentProvider !== "ZARINPAL" && order.paymentProvider !== "PAYSTAR") return;
   const context = supplier ? metadata?.verificationContext : metadata;
-  const status = await inquireZarinpalPayment(order.paymentAuthority, context).catch(() => null);
+  const status = await inquireOnlinePayment(
+    order.paymentProvider,
+    order.paymentAuthority,
+    context,
+  ).catch(() => null);
   if (status === "FAILED" || status === "REVERSED" || status === "INVALID_AUTHORITY") return;
   if (status === "PAID" || status === "VERIFIED") {
     // Supplier sessions are completed by the payment recovery job (it owns the quote).
@@ -92,5 +96,10 @@ export async function releaseFailedCartSession(userId: string, lineIds: string[]
   const metadata = order?.paymentMetadata as Prisma.JsonObject | null | undefined;
   if (!order || order.supplierCheckoutQuotes.length || metadata?.cartStockHeld !== true) return;
   await checkSession(order, false);
-  await expireOnlineCartOrder(order.id, order.paymentAuthority, ["ZARINPAL", "MANUAL", "DIGIPAY"]);
+  await expireOnlineCartOrder(order.id, order.paymentAuthority, [
+    "ZARINPAL",
+    "PAYSTAR",
+    "MANUAL",
+    "DIGIPAY",
+  ]);
 }

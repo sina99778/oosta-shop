@@ -128,7 +128,7 @@ async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]): Pr
 export async function expireOnlineCartOrder(
   id: string,
   authority: string | null,
-  providers: PaymentProvider[] = ["ZARINPAL", "MANUAL"],
+  providers: PaymentProvider[] = ["ZARINPAL", "PAYSTAR", "MANUAL"],
 ) {
   const released = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, id);
@@ -172,7 +172,7 @@ export async function cancelPendingOnlineOrder(userId: string, orderId: string) 
       order.paidAt ||
       order.paymentRefId ||
       !["PENDING", "FAILED"].includes(order.paymentStatus) ||
-      !["DIGIPAY", "ZARINPAL", "MANUAL"].includes(order.paymentProvider ?? "") ||
+      !["DIGIPAY", "ZARINPAL", "PAYSTAR", "MANUAL"].includes(order.paymentProvider ?? "") ||
       order.receipts.length > 0
     ) {
       throw new AppError(409, "ORDER_CANNOT_CANCEL", "This order can no longer be canceled");
@@ -208,7 +208,7 @@ export async function releaseExpiredCart(now = new Date()) {
           AND o."bluInvoiceKey" IS NULL
           AND ((o."paymentAuthority" IS NULL AND (
             o."paymentStatus" = 'FAILED'
-            OR (o."paymentProvider" IN ('ZARINPAL', 'DIGIPAY', 'MANUAL')
+            OR (o."paymentProvider" IN ('ZARINPAL', 'PAYSTAR', 'DIGIPAY', 'MANUAL')
               AND o."paymentMetadata"->>'cartExpiresAt' <= ${now.toISOString()})))
             OR (o."paymentProvider" = 'CARD_TO_CARD'
               AND COALESCE(o."paymentMetadata"->>'cartExpiresAt', o."paymentMetadata"->>'expiresAt') <= ${now.toISOString()}))
@@ -269,9 +269,7 @@ export type CartPayment = {
 export function toIrr(amount: Prisma.Decimal, currency: string): Prisma.Decimal {
   return currency === "IRT" ? amount.mul(10) : amount;
 }
-export function resolveCartCurrency(
-  items: { currency: string; source: string }[],
-): string {
+export function resolveCartCurrency(items: { currency: string; source: string }[]): string {
   const hasSupplier = items.some((item) => item.source === "SUPPLIER");
   if (hasSupplier) {
     if (items.some((item) => !["IRR", "IRT"].includes(item.currency))) throw cartChanged();

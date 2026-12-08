@@ -11,7 +11,7 @@ export async function expireOnlineSupplierOrder(id: string, authority: string | 
         id,
         paymentAuthority: authority,
         paymentStatus: { in: ["PENDING", "FAILED"] },
-        paymentProvider: { in: ["ZARINPAL", "DIGIPAY", "MANUAL"] },
+        paymentProvider: { in: ["ZARINPAL", "PAYSTAR", "DIGIPAY", "MANUAL"] },
         paidAt: null,
         paymentRefId: null,
         bluInvoiceKey: null,
@@ -26,7 +26,8 @@ export async function expireOnlineSupplierOrder(id: string, authority: string | 
         items: { select: { planId: true } },
       },
     });
-    const quote = order?.supplierCheckoutQuotes.length === 1 ? order.supplierCheckoutQuotes[0] : null;
+    const quote =
+      order?.supplierCheckoutQuotes.length === 1 ? order.supplierCheckoutQuotes[0] : null;
     const job = order?.supplierFulfillments.length === 1 ? order.supplierFulfillments[0] : null;
     const metadata = order?.paymentMetadata;
     if (

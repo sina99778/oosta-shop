@@ -558,7 +558,9 @@ async function deliverVerifiedOrder(
     if (
       error instanceof AppError &&
       error.code === "ORDER_CLOSED" &&
-      (order.paymentProvider === "ZARINPAL" || order.paymentProvider === "DIGIPAY") &&
+      (order.paymentProvider === "ZARINPAL" ||
+        order.paymentProvider === "PAYSTAR" ||
+        order.paymentProvider === "DIGIPAY") &&
       metadata?.cartStockHeld === true
     ) {
       // A positively verified late charge must remain visible for reconciliation. Merge

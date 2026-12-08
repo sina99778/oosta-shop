@@ -9,9 +9,12 @@ import { env } from "../config/env";
 import { AppError } from "../utils/httpError";
 
 export type GatewayConfig = {
-  provider: "mock" | "zarinpal";
+  provider: "mock" | "zarinpal" | "paystar";
   zarinpalMerchantId: string;
   zarinpalSandbox: boolean;
+  // PayStar credentials are write-only: reads only say whether each one is set.
+  paystarGatewayIdSet: boolean;
+  paystarSignKeySet: boolean;
   cardEnabled: boolean;
   cardNumber: string;
   cardHolder: string;
@@ -23,6 +26,8 @@ const KEYS = [
   "provider",
   "zarinpalMerchantId",
   "zarinpalSandbox",
+  "paystarGatewayId",
+  "paystarSignKey",
   "cardEnabled",
   "cardNumber",
   "cardHolder",
@@ -36,9 +41,18 @@ const clearable = <T extends z.ZodTypeAny>(schema: T) =>
 
 export const gatewayPatchSchema = z
   .object({
-    provider: z.enum(["mock", "zarinpal"]).nullable(),
+    provider: z.enum(["mock", "zarinpal", "paystar"]).nullable(),
     zarinpalMerchantId: clearable(z.string().trim().min(8).max(60)),
     zarinpalSandbox: z.boolean().nullable(),
+    paystarGatewayId: clearable(
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Za-z0-9]{6,64}$/, "PayStar gateway id must be 6-64 letters or digits"),
+    ),
+    paystarSignKey: clearable(
+      z.string().trim().min(16).max(512).regex(/^\S+$/, "The signing key cannot contain spaces"),
+    ),
     cardEnabled: z.boolean().nullable(),
     // Persian/latin digits, spaces and dashes allowed; normalized on save.
     cardNumber: clearable(
@@ -61,16 +75,38 @@ export type GatewayPatch = z.infer<typeof gatewayPatchSchema>;
 const parseBool = (value: string | undefined, dflt: boolean) =>
   value === undefined ? dflt : value === "true";
 
-async function loadGatewayConfig(): Promise<GatewayConfig> {
+async function loadSettingsMap() {
   const rows = await prisma.siteSetting.findMany({
     where: { key: { in: KEYS.map((k) => KEY_PREFIX + k) } },
   });
-  const map = new Map(rows.map((r) => [r.key.slice(KEY_PREFIX.length) as GatewayKey, r.value]));
-  const provider = map.get("provider");
+  return new Map(rows.map((r) => [r.key.slice(KEY_PREFIX.length) as GatewayKey, r.value]));
+}
+
+function paystarFrom(map: Map<GatewayKey, string>) {
   return {
-    provider: provider === "zarinpal" || provider === "mock" ? provider : env.PAYMENT_PROVIDER,
+    gatewayId: map.get("paystarGatewayId") ?? env.PAYSTAR_GATEWAY_ID ?? "",
+    signKey: map.get("paystarSignKey") ?? env.PAYSTAR_SIGN_KEY ?? "",
+  };
+}
+
+/** Server-side only: never return these values in an API, bot or agent response. */
+export async function getPaystarCredentials(): Promise<{ gatewayId: string; signKey: string }> {
+  return paystarFrom(await loadSettingsMap());
+}
+
+async function loadGatewayConfig(): Promise<GatewayConfig> {
+  const map = await loadSettingsMap();
+  const provider = map.get("provider");
+  const paystar = paystarFrom(map);
+  return {
+    provider:
+      provider === "zarinpal" || provider === "mock" || provider === "paystar"
+        ? provider
+        : env.PAYMENT_PROVIDER,
     zarinpalMerchantId: map.get("zarinpalMerchantId") ?? env.ZARINPAL_MERCHANT_ID,
     zarinpalSandbox: parseBool(map.get("zarinpalSandbox"), env.ZARINPAL_SANDBOX),
+    paystarGatewayIdSet: Boolean(paystar.gatewayId),
+    paystarSignKeySet: Boolean(paystar.signKey),
     cardEnabled: parseBool(map.get("cardEnabled"), env.CARD_TO_CARD_ENABLED),
     cardNumber: map.get("cardNumber") ?? env.CARD_NUMBER ?? "",
     cardHolder: map.get("cardHolder") ?? env.CARD_HOLDER ?? "",
@@ -84,6 +120,8 @@ async function loadGatewayConfig(): Promise<GatewayConfig> {
 // public checkout config, card-to-card flow and the admin/bot/agent recovery
 // screens keep working and can switch the provider back.
 export function isOnlinePaymentBlocked(config: GatewayConfig): boolean {
+  if (config.provider === "paystar")
+    return !config.paystarGatewayIdSet || !config.paystarSignKeySet;
   return (
     env.isProduction &&
     ((config.provider === "mock" &&
@@ -97,7 +135,7 @@ export function assertOnlinePaymentAllowed(config: GatewayConfig): void {
     throw new AppError(
       503,
       "UNSAFE_PAYMENT_CONFIG",
-      "Online payments are unavailable (test gateway disabled in production)",
+      "Online payments are unavailable (gateway not configured, or test gateway disabled in production)",
     );
   }
 }
@@ -143,6 +181,21 @@ export async function patchGatewayConfig(patch: GatewayPatch): Promise<GatewayCo
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(next.merchant)
   ) {
     throw new AppError(400, "MERCHANT_REQUIRED", "A valid production merchant UUID is required");
+  }
+  if (next.provider === "paystar") {
+    const saved = await getPaystarCredentials();
+    const pick = (value: string | null | undefined, current: string, fallback?: string) =>
+      value === undefined ? current : (value ?? fallback ?? "");
+    if (
+      !pick(patch.paystarGatewayId, saved.gatewayId, env.PAYSTAR_GATEWAY_ID) ||
+      !pick(patch.paystarSignKey, saved.signKey, env.PAYSTAR_SIGN_KEY)
+    ) {
+      throw new AppError(
+        400,
+        "PAYSTAR_CREDENTIALS_REQUIRED",
+        "Set the PayStar gateway id and signing key before enabling PayStar",
+      );
+    }
   }
   if (env.isProduction && next.provider === "mock" && !env.ALLOW_MOCK_PAYMENTS_IN_PRODUCTION) {
     throw new AppError(400, "MOCK_DISABLED", "Mock payments are disabled in production");

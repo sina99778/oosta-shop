@@ -72,7 +72,9 @@ export function OrderDetail({
     order.paymentProvider === "CARD_TO_CARD" &&
     ["PENDING", "PENDING_REVIEW", "REJECTED"].includes(order.paymentStatus);
   const onlinePending =
-    (order.paymentProvider === "DIGIPAY" || order.paymentProvider === "ZARINPAL") &&
+    (order.paymentProvider === "DIGIPAY" ||
+      order.paymentProvider === "ZARINPAL" ||
+      order.paymentProvider === "PAYSTAR") &&
     ["PENDING", "FAILED"].includes(order.paymentStatus);
   const expired =
     order.bluInvoice?.expired ||
@@ -85,19 +87,23 @@ export function OrderDetail({
       ? fa
         ? "پرداخت آنلاین (زرین‌پال)"
         : "Online payment (Zarinpal)"
-      : order.paymentProvider === "DIGIPAY"
+      : order.paymentProvider === "PAYSTAR"
         ? fa
-          ? "پرداخت اقساطی دیجی‌پی"
-          : "DigiPay installment"
-        : order.paymentProvider === "CARD_TO_CARD"
+          ? "پرداخت آنلاین (پی‌استار)"
+          : "Online payment (PayStar)"
+        : order.paymentProvider === "DIGIPAY"
           ? fa
-            ? "کارت‌به‌کارت"
-            : "Card transfer"
-          : order.paymentProvider === "MANUAL"
+            ? "پرداخت اقساطی دیجی‌پی"
+            : "DigiPay installment"
+          : order.paymentProvider === "CARD_TO_CARD"
             ? fa
-              ? "ثبت دستی"
-              : "Recorded manually"
-            : null;
+              ? "کارت‌به‌کارت"
+              : "Card transfer"
+            : order.paymentProvider === "MANUAL"
+              ? fa
+                ? "ثبت دستی"
+                : "Recorded manually"
+              : null;
 
   return (
     <AccountFrame

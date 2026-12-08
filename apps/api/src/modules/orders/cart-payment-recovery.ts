@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { notifyAdmin } from "../../bot";
 import { lockOrder } from "../../lib/orderLock";
 import { prisma } from "../../lib/prisma";
-import { inquireZarinpalPayment } from "../payments/provider";
+import { inquireOnlinePayment } from "../payments/provider";
 import { expireOnlineSupplierOrder } from "../suppliers/online-order-expiry";
 import { CART_PAYMENT_WINDOW, expireOnlineCartOrder } from "./cart-state";
 import { verifyAndDeliver } from "./orders.service";
@@ -14,7 +14,7 @@ const authorityCreationGrace = 60_000;
 
 type OnlineOrder = {
   id: string;
-  paymentProvider: "ZARINPAL" | "MANUAL";
+  paymentProvider: "ZARINPAL" | "PAYSTAR" | "MANUAL";
   paymentAuthority: string | null;
   paymentMetadata: Prisma.JsonValue;
   quoteDeadline: Date | null;
@@ -66,7 +66,7 @@ export async function reconcileOnlineCartPayments(
       LEFT JOIN supplier_checkout_quotes q ON q."orderId" = o.id
       WHERE o.id > ${nextOrderId ?? ""}
         AND o."paymentStatus" IN ('PENDING', 'FAILED')
-        AND o."paymentProvider" IN ('ZARINPAL', 'MANUAL')
+        AND o."paymentProvider" IN ('ZARINPAL', 'PAYSTAR', 'MANUAL')
         AND o."paidAt" IS NULL AND o."paymentRefId" IS NULL
         AND o."paymentMetadata"->>'paymentReviewRequired' IS DISTINCT FROM 'true'
         AND (
@@ -102,7 +102,11 @@ export async function reconcileOnlineCartPayments(
             return;
           }
           const context = supplier ? metadata?.verificationContext : metadata;
-          const status = await inquireZarinpalPayment(authority, context).catch(() => null);
+          const status = await inquireOnlinePayment(
+            order.paymentProvider,
+            authority,
+            context,
+          ).catch(() => null);
           if (status === "FAILED" || status === "REVERSED") {
             await expire(order.id, authority);
             if (reviewDue) await flagPaymentForReview(order, false);
