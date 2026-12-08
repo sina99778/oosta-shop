@@ -1,0 +1,609 @@
+import Link from "next/link";
+import type { Dictionary } from "@/app/[locale]/dictionaries";
+import { assetUrl, productImageUrl } from "@/lib/api";
+import { localizeCategoryName } from "@/lib/category-names";
+import { formatPrice } from "@/lib/format";
+import type { Locale } from "@/lib/i18n";
+import { availabilityLabel, dedupePlans, plansByAvailability } from "@/lib/product-availability";
+import { fetchJson } from "@/lib/seo";
+import type {
+  BlogPostSummary,
+  Category,
+  Paginated,
+  ProductDetail,
+  ProductSummary,
+  ProductType,
+} from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { HomeCatalog } from "./home-catalog";
+import { HomeCompare, type CompareProduct } from "./home-compare";
+import { Landing3DCanvas } from "./landing-3d-canvas";
+import { Landing3DLogo } from "./landing-3d-logo";
+import { TiltCard } from "./landing-3d-tilt";
+import { monogram } from "./product-card";
+import { PromptLab } from "./prompt-lab";
+import homeStyles from "./home.module.css";
+import styles from "./landing-3d.module.css";
+
+const COMPARE_SLUGS = ["chatgpt", "gemini", "claude"];
+
+type ShowcaseItem = {
+  id: string;
+  name: string;
+  href: string;
+  badge: string;
+  category: string;
+  priceText: string;
+  image: string | null;
+  kind: ProductType;
+};
+
+function toLocalizedDigits(value: number, fa: boolean): string {
+  return value.toLocaleString(fa ? "fa-IR" : "en-US");
+}
+
+function buildFallbackShowcase(base: string, fa: boolean): ShowcaseItem[] {
+  return [
+    {
+      id: "fallback-chatgpt",
+      name: "ChatGPT Plus",
+      href: `${base}/products`,
+      badge: fa ? "پرفروش‌ترین" : "Most popular",
+      category: fa ? "هوش مصنوعی" : "AI Assistant",
+      priceText: fa ? "مشاهدهٔ پلن‌ها" : "View plans",
+      image: null,
+      kind: "ACCOUNT",
+    },
+    {
+      id: "fallback-gemini",
+      name: "Gemini Advanced",
+      href: `${base}/products`,
+      badge: fa ? "تحویل خودکار" : "Instant delivery",
+      category: fa ? "هوش مصنوعی" : "AI Workspace",
+      priceText: fa ? "مشاهدهٔ پلن‌ها" : "View plans",
+      image: null,
+      kind: "ACCOUNT",
+    },
+    {
+      id: "fallback-claude",
+      name: "Claude Pro",
+      href: `${base}/products`,
+      badge: fa ? "کدنویسی و تحلیل" : "Coding & writing",
+      category: fa ? "هوش مصنوعی" : "AI Reasoning",
+      priceText: fa ? "مشاهدهٔ پلن‌ها" : "View plans",
+      image: null,
+      kind: "ACCOUNT",
+    },
+    {
+      id: "fallback-cursor",
+      name: "Cursor Pro",
+      href: `${base}/products`,
+      badge: fa ? "محبوب برنامه‌نویسان" : "For developers",
+      category: fa ? "ابزار توسعه" : "Developer IDE",
+      priceText: fa ? "مشاهدهٔ پلن‌ها" : "View plans",
+      image: null,
+      kind: "LICENSE",
+    },
+  ];
+}
+
+function productPriceLabel(product: ProductSummary, locale: Locale): string {
+  const fa = locale === "fa";
+  if (product.quoteRequired || product.priceFrom === null || product.priceFrom <= 0) {
+    return product.indicativePriceFrom
+      ? formatPrice(
+          product.indicativePriceFrom.amount,
+          product.indicativePriceFrom.currency,
+          locale,
+        )
+      : fa
+        ? "استعلام قیمت"
+        : "Price on request";
+  }
+  const formatted = formatPrice(product.priceFrom, product.currency, locale);
+  return fa ? `از ${formatted}` : `From ${formatted}`;
+}
+
+export async function Landing3DSections({
+  locale,
+  heroTitle,
+  heroSubtitle,
+  supportHref,
+  preview = false,
+}: {
+  locale: Locale;
+  dict: Dictionary;
+  heroTitle: string;
+  heroSubtitle: string;
+  supportHref: string;
+  preview?: boolean;
+}) {
+  const [categoryData, productData, blogData, compareData] = await Promise.all([
+    fetchJson<{ categories: Category[] }>("/categories", 30),
+    fetchJson<Paginated<ProductSummary>>("/products?pageSize=8&sort=recommended", 0),
+    fetchJson<{ posts: BlogPostSummary[] }>("/blog", 30),
+    fetchJson<{
+      products: Array<{
+        id: string;
+        name: string;
+        slug: string;
+        plans: ProductDetail["plans"];
+      }>;
+    }>(`/products/compare?slugs=${COMPARE_SLUGS.join(",")}`, 0),
+  ]);
+
+  // eslint-disable-next-line react-hooks/purity -- This server component validates cached prices at request time.
+  const now = Date.now();
+  const liveProducts = (productData?.items ?? []).map((product) =>
+    product.indicativePriceFrom && Date.parse(product.indicativePriceFrom.expiresAt) <= now
+      ? { ...product, indicativePriceFrom: null }
+      : product,
+  );
+
+  const fa = locale === "fa";
+  const base = `/${locale}`;
+  const arrow = fa ? "←" : "→";
+  const heroLines = heroTitle.split("\n");
+  const categories = categoryData?.categories ?? [];
+  const articles = blogData?.posts.slice(0, 3) ?? [];
+
+  const shortcuts = ["chatgpt", "gemini", "cursor", "canva", "capcut"].flatMap((slug) =>
+    liveProducts.filter((product) => product.slug === slug),
+  );
+
+  const showcaseItems: ShowcaseItem[] =
+    liveProducts.length > 0
+      ? liveProducts.slice(0, 6).map((product) => ({
+          id: product.id,
+          name: product.name,
+          href: `${base}/products/${product.slug}`,
+          badge: availabilityLabel(product, locale),
+          category: localizeCategoryName(product.category.name, product.category.slug, locale),
+          priceText: productPriceLabel(product, locale),
+          image: productImageUrl(product),
+          kind: product.type,
+        }))
+      : buildFallbackShowcase(base, fa);
+
+  const comparison: CompareProduct[] = (compareData?.products ?? []).flatMap((product) => {
+    const inStockPlans = (product?.plans ?? []).filter(
+      (plan) => plan.availability !== "OUT_OF_STOCK",
+    );
+    const pricedOnline = inStockPlans.filter(
+      (plan) =>
+        !plan.supplierInquiryOnly &&
+        plan.supplierCheckoutEligible !== false &&
+        (plan.quoteRequired
+          ? Boolean(plan.indicativePrice && Date.parse(plan.indicativePrice.expiresAt) > now)
+          : plan.effectivePrice > 0),
+    );
+    const unique = dedupePlans(
+      plansByAvailability(pricedOnline.length ? pricedOnline : inStockPlans),
+    );
+    return product && unique.length >= 2
+      ? [{ name: product.name, slug: product.slug, plans: unique.slice(0, 4) }]
+      : [];
+  });
+
+  const deliverySteps = fa
+    ? [
+        {
+          title: "انتخاب پلن و مقایسه شفاف",
+          body: "نوع اکانت (شخصی یا اشتراکی)، مدت اشتراک و شرایط ضمانت را پیش از پرداخت دقیق ببین.",
+        },
+        {
+          title: "پرداخت امن ریالی",
+          body: "تسویه سریع با درگاه بانکی یا ثبت رسید کارت‌به‌کارت با پیگیری شفاف در پنل کاربری.",
+        },
+        {
+          title: "تحویل آنی و خودکار",
+          body: "اطلاعات دسترسی محصولات موجود به‌صورت خودکار پس از تأیید پرداخت در حسابت ثبت می‌شود.",
+        },
+      ]
+    : [
+        {
+          title: "Pick a plan with clarity",
+          body: "Review access type, duration, and warranty terms side by side before checking out.",
+        },
+        {
+          title: "Fast, verified checkout",
+          body: "Pay through verified gateways or upload a transfer receipt with full order tracking.",
+        },
+        {
+          title: "Automatic instant delivery",
+          body: "In-stock credentials and license details appear directly in your account once confirmed.",
+        },
+      ];
+
+  const benefits = fa
+    ? [
+        {
+          tag: "تحویل خودکار",
+          title: "دسترسی سریع بدون معطلی",
+          body: "سفارش‌های دارای موجودی فوری بدون انتظار دستی و بلافاصله بعد از تأیید در داشبورد تحویل می‌شوند.",
+        },
+        {
+          tag: "شفافیت پلن‌ها",
+          title: "مقایسه واقعی پیش از خرید",
+          body: "تفاوت پلن‌های اختصاصی، تیمی و لایسنس‌ها را واضح ببین تا دقیقاً مطابق نیازت انتخاب کنی.",
+        },
+        {
+          tag: "آزمایشگاه پرامپت",
+          title: "یادگیری و تمرین رایگان",
+          body: "قبل از خرید اشتراک، پرامپت‌نویسی را در آزمایشگاه اوستا امتحان کن و خروجی حرفه‌ای بگیر.",
+        },
+        {
+          tag: "پشتیبانی انسانی",
+          title: "مشاوره واقعی در تلگرام و تیکت",
+          body: "اگر نمی‌دانی کدام ابزار به کار تو می‌آید، قبل از خرید بپرس یا هر سفارش را با تیکت پیگیری کن.",
+        },
+      ]
+    : [
+        {
+          tag: "Instant fulfillment",
+          title: "Automatic delivery on stock",
+          body: "In-stock AI accounts and licenses are provisioned directly into your order history after confirmation.",
+        },
+        {
+          tag: "Clear comparison",
+          title: "No guesswork on plan terms",
+          body: "Compare private, shared, and license options clearly before paying so you choose the right tier.",
+        },
+        {
+          tag: "Prompt Lab",
+          title: "Practise before subscribing",
+          body: "Shape sharper prompts directly in Oosta’s browser lab at zero cost before choosing a tool.",
+        },
+        {
+          tag: "Direct support",
+          title: "Telegram guidance & order tickets",
+          body: "Ask for tool recommendations before buying or track every order with built-in support tickets.",
+        },
+      ];
+
+  return (
+    <div className={styles.landing}>
+      {preview && (
+        <div
+          className={styles.previewBar}
+          role="region"
+          aria-label={fa ? "نوار پیش‌نمایش" : "Preview bar"}
+        >
+          <div className={`${styles.wrap} ${styles.previewBarInner}`}>
+            <span className={styles.previewBadge}>
+              <span className={styles.previewDot} aria-hidden="true" />
+              {fa
+                ? "پیش‌نمایش لندینگ سه‌بعدی اوستا"
+                : "Oosta 3D landing preview"}
+            </span>
+            <Link prefetch={false} href={base} className={styles.previewBackLink}>
+              <span>{fa ? "بازگشت به صفحه اصلی" : "Back to homepage"}</span>
+              <span aria-hidden="true">{arrow}</span>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- 3D Hero Stage ---------------- */}
+      <section className={styles.stage} aria-labelledby="landing-3d-title">
+        <div className={styles.canvasLayer}>
+          <Landing3DCanvas className={styles.canvas} />
+        </div>
+
+        <div className={styles.wrap}>
+          <div className={styles.heroGrid}>
+            <div className={styles.heroCopy}>
+              <span className={styles.heroPill}>
+                {fa ? "تجربهٔ سه‌بعدی اوستا ای‌آی" : "Oosta AI • 3D Storefront"}
+              </span>
+
+              <h1 id="landing-3d-title">
+                {heroLines.map((line, i) => (
+                  <span key={i}>{line}</span>
+                ))}
+              </h1>
+
+              <p className={styles.heroSubtitle}>{heroSubtitle}</p>
+
+              <form
+                role="search"
+                action={`${base}/products`}
+                method="get"
+                className={styles.search}
+                aria-label={fa ? "جست‌وجوی محصولات اوستا" : "Search Oosta products"}
+              >
+                <svg
+                  className={styles.searchIcon}
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                <label className="sr-only" htmlFor="landing-3d-search">
+                  {fa ? "نام محصول" : "Product name"}
+                </label>
+                <input
+                  id="landing-3d-search"
+                  name="q"
+                  type="search"
+                  dir="auto"
+                  maxLength={100}
+                  placeholder={
+                    fa ? "جست‌وجوی ChatGPT، Gemini، Claude..." : "Search ChatGPT, Gemini, Claude..."
+                  }
+                />
+                <Button type="submit" size="lg">
+                  {fa ? "جست‌وجو" : "Search"}
+                </Button>
+              </form>
+
+              {shortcuts.length > 0 && (
+                <nav
+                  className={styles.shortcuts}
+                  aria-label={fa ? "دسترسی سریع به محصولات" : "Quick product links"}
+                >
+                  <span>{fa ? "پرجست‌وجوها:" : "Popular:"}</span>
+                  {shortcuts.map((product) => (
+                    <Link
+                      prefetch={false}
+                      key={product.id}
+                      href={`${base}/products/${product.slug}`}
+                    >
+                      <bdi>{product.name}</bdi>
+                    </Link>
+                  ))}
+                </nav>
+              )}
+
+              <div className={styles.heroActions}>
+                <Link
+                  prefetch={false}
+                  href={`${base}/products`}
+                  className={`oosta-button ${styles.heroCtaPrimary}`}
+                >
+                  <span>{fa ? "ورود به فروشگاه اکانت‌ها" : "Browse AI accounts"}</span>
+                  <span aria-hidden="true">{arrow}</span>
+                </Link>
+                <a href="#landing-prompt-lab" className={styles.heroCtaSecondary}>
+                  {fa ? "تمرین رایگان پرامپت" : "Try prompt lab"}
+                </a>
+              </div>
+            </div>
+
+            <div className={styles.heroShowcase}>
+              <Landing3DLogo locale={locale} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------- 3D Featured AI Showcase ---------------- */}
+      <section className={styles.section} aria-labelledby="showcase-title">
+        <div className={styles.wrap}>
+          <div className={styles.sectionHead}>
+            <div>
+              <span className={styles.eyebrow}>
+                {fa ? "کارت‌های تعاملی سه‌بعدی" : "Interactive 3D showcase"}
+              </span>
+              <h2 id="showcase-title">
+                {fa ? "محبوب‌ترین اشتراک‌ها و ابزارهای AI" : "Featured AI accounts & tools"}
+              </h2>
+              <p>
+                {fa
+                  ? "هر کارت با حرکت نشانگر زاویه و عمق می‌گیرد و شما را مستقیم به صفحهٔ مقایسه و خرید آن محصول می‌برد."
+                  : "Move your pointer across any card for live 3D depth, then jump straight to plan specs and checkout."}
+              </p>
+            </div>
+            <Link prefetch={false} href={`${base}/products`} className={styles.textLink}>
+              {fa ? "مشاهدهٔ همهٔ محصولات" : "All products"}
+              <span aria-hidden="true">{arrow}</span>
+            </Link>
+          </div>
+
+          <div className={styles.productsGrid}>
+            {showcaseItems.map((item) => (
+              <TiltCard key={item.id} className={styles.productCardWrap}>
+                <Link prefetch={false} href={item.href} className={styles.productLink}>
+                  <div className={styles.productTop}>
+                    <span className={styles.productOrb} data-kind={item.kind}>
+                      {item.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={item.image} alt="" width={52} height={52} loading="lazy" />
+                      ) : (
+                        <span aria-hidden="true">{monogram(item.name)}</span>
+                      )}
+                    </span>
+                    <span className={styles.productPill}>{item.badge}</span>
+                  </div>
+
+                  <h3 className={styles.productTitle}>
+                    <bdi>{item.name}</bdi>
+                  </h3>
+                  <p className={styles.productMeta}>{item.category}</p>
+
+                  <div className={styles.productBottom}>
+                    <span className={styles.productPrice}>{item.priceText}</span>
+                    <span className={styles.productArrow}>
+                      {fa ? "مشاهده" : "Explore"} <span aria-hidden="true">{arrow}</span>
+                    </span>
+                  </div>
+                </Link>
+              </TiltCard>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------- Live Catalog & Categories ---------------- */}
+      <HomeCatalog
+        locale={locale}
+        products={liveProducts}
+        categories={categories}
+        unavailable={productData === null}
+      />
+
+      {/* ---------------- 3D Delivery Flow ---------------- */}
+      <section className={`${styles.section} ${styles.sectionAlt}`} aria-labelledby="flow-title">
+        <div className={styles.wrap}>
+          <div className={styles.sectionHead}>
+            <div>
+              <span className={styles.eyebrow}>
+                {fa ? "فرآیند خرید در اوستا" : "How Oosta delivers"}
+              </span>
+              <h2 id="flow-title">
+                {fa
+                  ? "از انتخاب ابزار تا تحویل خودکار در ۳ قدم"
+                  : "From selection to instant access in 3 steps"}
+              </h2>
+            </div>
+          </div>
+
+          <div className={styles.stepsGrid}>
+            {deliverySteps.map((step, index) => (
+              <TiltCard key={step.title} className={styles.stepCard}>
+                <div className={styles.stepInner}>
+                  <span className={styles.stepNumber} aria-hidden="true">
+                    {toLocalizedDigits(index + 1, fa)}
+                  </span>
+                  <h3>{step.title}</h3>
+                  <p>{step.body}</p>
+                </div>
+              </TiltCard>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------- Live Comparison & Prompt Lab ---------------- */}
+      {comparison.length > 0 && <HomeCompare locale={locale} products={comparison} />}
+
+      <div id="landing-prompt-lab">
+        <PromptLab key={locale} locale={locale} />
+      </div>
+
+      {/* ---------------- Oosta Journal ---------------- */}
+      {articles.length > 0 && (
+        <section className={homeStyles.journal} id="learning" aria-labelledby="learning-title">
+          <div className={homeStyles.wrap}>
+            <div className={homeStyles.sectionHead}>
+              <h2 id="learning-title">{fa ? "مجلهٔ اوستا" : "Oosta journal"}</h2>
+              <Link prefetch={false} href={`${base}/blog`} className={homeStyles.textLink}>
+                {fa ? "همهٔ مقاله‌ها" : "All articles"}
+                <span aria-hidden="true">{arrow}</span>
+              </Link>
+            </div>
+            <ul className={homeStyles.articles}>
+              {articles.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    prefetch={false}
+                    href={`${base}/blog/${item.slug}`}
+                    className={homeStyles.article}
+                  >
+                    <div className={homeStyles.cover}>
+                      {item.hasCover && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={assetUrl(`/blog-cover/${item.id}`)}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      )}
+                      {item.tag && <span className={homeStyles.tag}>{item.tag}</span>}
+                    </div>
+                    <div className={homeStyles.articleBody}>
+                      <h3>{item.title}</h3>
+                      {item.excerpt && <p>{item.excerpt}</p>}
+                      {item.readingMinutes ? (
+                        <small>
+                          {fa
+                            ? `${toLocalizedDigits(item.readingMinutes, true)} دقیقه مطالعه`
+                            : `${item.readingMinutes} min read`}
+                        </small>
+                      ) : null}
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {/* ---------------- Why Oosta AI ---------------- */}
+      <section className={styles.section} aria-labelledby="benefits-title">
+        <div className={styles.wrap}>
+          <div className={styles.sectionHead}>
+            <div>
+              <span className={styles.eyebrow}>{fa ? "چرا اوستا؟" : "Why Oosta AI"}</span>
+              <h2 id="benefits-title">
+                {fa
+                  ? "طراحی‌شده برای انتخاب مطمئن و استفادهٔ واقعی"
+                  : "Built for confident choice and real work"}
+              </h2>
+            </div>
+          </div>
+
+          <div className={styles.benefitsGrid}>
+            {benefits.map((item) => (
+              <TiltCard key={item.title} className={styles.benefitCard}>
+                <div className={styles.benefitInner}>
+                  <span className={styles.benefitTag}>{item.tag}</span>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                </div>
+              </TiltCard>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------- Closing Navy/Mint Band ---------------- */}
+      <section className={styles.bandSection} aria-labelledby="landing-cta-title">
+        <div className={styles.wrap}>
+          <TiltCard className={styles.bandCard}>
+            <div className={styles.bandInner}>
+              <div className={styles.bandCopy}>
+                <h2 id="landing-cta-title">
+                  {fa
+                    ? "آمادهٔ شروع با ابزار درست هستی؟"
+                    : "Ready to start with the right AI tool?"}
+                </h2>
+                <p>
+                  {fa
+                    ? "اگر برای انتخاب بین ChatGPT، Gemini، Claude یا Cursor مطمئن نیستی، پیش از خرید در تلگرام بپرس یا مستقیم وارد فروشگاه شو."
+                    : "Not sure whether ChatGPT, Gemini, Claude, or Cursor fits best? Ask on Telegram before buying or explore the store."}
+                </p>
+              </div>
+              <div className={styles.bandActions}>
+                <a
+                  href={supportHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`oosta-button ${styles.heroCtaPrimary}`}
+                >
+                  {fa ? "مشاوره در تلگرام" : "Ask on Telegram"} <span aria-hidden="true">↗</span>
+                </a>
+                <Link
+                  prefetch={false}
+                  href={`${base}/products`}
+                  className={styles.heroCtaSecondary}
+                >
+                  {fa ? "مشاهدهٔ فروشگاه" : "Open store"} <span aria-hidden="true">{arrow}</span>
+                </Link>
+              </div>
+            </div>
+          </TiltCard>
+        </div>
+      </section>
+    </div>
+  );
+}

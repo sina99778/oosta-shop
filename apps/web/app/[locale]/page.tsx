@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { getDictionary } from "./dictionaries";
 import { isLocale } from "@/lib/i18n";
 import { getSiteSettings, localizedSetting, telegramSupportHref } from "@/lib/settings";
-import { HomeSections } from "@/components/home-sections";
+import { Landing3DSections } from "@/components/landing-3d-sections";
 import { homeJsonLd, safeJsonLd } from "@/lib/page-metadata";
 
 export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
@@ -24,7 +24,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
           __html: safeJsonLd(homeJsonLd(locale, dict.meta.title, dict.meta.description)),
         }}
       />
-      <HomeSections
+      <Landing3DSections
         locale={locale}
         dict={dict}
         heroTitle={heroTitle}
