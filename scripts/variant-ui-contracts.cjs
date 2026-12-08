@@ -1008,6 +1008,16 @@ async function checkHomepage() {
     "Show the selected plan summary above the plan picker",
   );
   assert(detailSource.indexOf("onClick={addToCart}") > 0);
+  // Supplier-only products must still learn the payment switches, or the instalment promise
+  // disappears while DigiPay is live (seen on production /fa/products/chatgpt, 2026-12-08).
+  const productRoute = require("node:fs").readFileSync(
+    path.resolve(__dirname, "../apps/web/app/[locale]/products/[slug]/page.tsx"),
+    "utf8",
+  );
+  assert(
+    /\n\s*fetchJson<PaymentConfig>\("\/payments\/config"/.test(productRoute),
+    "product route loads payment config for every product, not only local stock",
+  );
   assert(
     detailSource.indexOf("onClick={addToCart}") < detailSource.indexOf("className={layout.choose}"),
   );

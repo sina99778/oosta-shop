@@ -104,7 +104,9 @@ export default async function ProductDetailPage({
   const appSlug = Object.entries(PRODUCT_API_PAIRS).find(([, api]) => api === p.slug)?.[0];
   const relatedSlug = apiSlug ?? appSlug;
   const [payment, blog, counterpart] = await Promise.all([
-    localPlans.length ? fetchJson<PaymentConfig>("/payments/config", 0) : null,
+    // Always loaded: the page's payment promises (instalments only while DigiPay is on) apply to
+    // supplier-only products too. Buyable local stock reads the switches uncached.
+    fetchJson<PaymentConfig>("/payments/config", localPlans.length ? 0 : 30),
     articles.length
       ? fetchJson<{ posts: Pick<BlogPostSummary, "slug" | "title">[] }>("/blog")
       : null,
