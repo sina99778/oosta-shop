@@ -5,7 +5,8 @@ import { getDictionary } from "../dictionaries";
 import { isLocale } from "@/lib/i18n";
 import { Container } from "@/components/ui/container";
 import { Spinner } from "@/components/ui/spinner";
-import { ProductsBrowser, type CatalogParams } from "@/components/products-browser";
+import type { CatalogParams } from "@/components/products-browser";
+import { ProductsBento } from "@/components/products-bento";
 import { collectionJsonLd, localizedPageMetadata, safeJsonLd } from "@/lib/page-metadata";
 
 // Filtered and paged catalog URLs (?category=, ?page=) share the catalog's
@@ -55,7 +56,13 @@ export default async function ProductsPage({
           </Container>
         }
       >
-        <ProductsBrowser locale={locale} dict={dict} params={filters} />
+        <ProductsBento
+          locale={locale}
+          dict={dict}
+          params={filters}
+          basePath="/products"
+          styleVariant="bento"
+        />
       </Suspense>
     </>
   );
