@@ -35,6 +35,9 @@ const KEYS = [
 ] as const;
 type GatewayKey = (typeof KEYS)[number];
 
+const stripPasted = (value: string) =>
+  value.replace(/[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g, "");
+
 // PATCH body: booleans accepted as booleans; null (or "") reverts to the env default.
 const clearable = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((v) => (v === "" ? null : v), schema.nullable());
@@ -44,14 +47,22 @@ export const gatewayPatchSchema = z
     provider: z.enum(["mock", "zarinpal", "paystar"]).nullable(),
     zarinpalMerchantId: clearable(z.string().trim().min(8).max(60)),
     zarinpalSandbox: z.boolean().nullable(),
+    // Pasted values often carry spaces, line breaks or invisible marks; they are removed.
     paystarGatewayId: clearable(
       z
         .string()
-        .trim()
-        .regex(/^[A-Za-z0-9]{6,64}$/, "PayStar gateway id must be 6-64 letters or digits"),
+        .transform(stripPasted)
+        .pipe(
+          z
+            .string()
+            .regex(/^[A-Za-z0-9_-]{6,64}$/, "PayStar gateway id must be 6-64 letters or digits"),
+        ),
     ),
     paystarSignKey: clearable(
-      z.string().trim().min(16).max(512).regex(/^\S+$/, "The signing key cannot contain spaces"),
+      z
+        .string()
+        .transform(stripPasted)
+        .pipe(z.string().min(16, "The signing key is too short").max(512)),
     ),
     cardEnabled: z.boolean().nullable(),
     // Persian/latin digits, spaces and dashes allowed; normalized on save.

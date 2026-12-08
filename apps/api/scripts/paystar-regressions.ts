@@ -62,10 +62,25 @@ async function main() {
   assert.equal(halfSet.statusCode, 400, "a gateway id alone cannot enable PayStar");
   const badKey = await call("PATCH", settingsUrl, { paystarSignKey: "short key" }, admin);
   assert.equal(badKey.statusCode, 400, "a malformed signing key is refused");
+  // Browser autofill can put a saved login in these fields: refused, naming the field.
+  const autofilled = await call(
+    "PATCH",
+    settingsUrl,
+    { paystarGatewayId: "someone@example.invalid" },
+    admin,
+  );
+  assert.equal(autofilled.statusCode, 400);
+  assert.equal(autofilled.json().error.details[0].path, "paystarGatewayId");
+  // Values copied from the PayStar panel may carry spaces, line breaks or invisible marks.
+  const zeroWidth = String.fromCharCode(0x200b);
   const saved = await call(
     "PATCH",
     settingsUrl,
-    { provider: "paystar", paystarGatewayId: GATEWAY_ID, paystarSignKey: SIGN_KEY },
+    {
+      provider: "paystar",
+      paystarGatewayId: " " + GATEWAY_ID + zeroWidth,
+      paystarSignKey: SIGN_KEY.slice(0, 10) + String.fromCharCode(10) + SIGN_KEY.slice(10) + " ",
+    },
     admin,
   );
   assert.equal(saved.statusCode, 200, saved.body);

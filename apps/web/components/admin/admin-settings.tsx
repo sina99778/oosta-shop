@@ -53,6 +53,19 @@ const COLOR_FIELDS = [
   { key: "themeAccentDark", label: "accentDark" },
 ] as const;
 
+// "Validation failed" alone does not say which field to fix; list the field messages.
+function apiErrorText(error: ApiError): string {
+  const details = Array.isArray(error.details) ? error.details : [];
+  const fields = details
+    .map((d) =>
+      d && typeof d === "object" && "message" in d
+        ? `${"path" in d && d.path ? String(d.path) + ": " : ""}${String(d.message)}`
+        : "",
+    )
+    .filter(Boolean);
+  return fields.length ? `${error.message} — ${fields.join(" · ")}` : error.message;
+}
+
 export function AdminSettings({ dict }: { dict: Dictionary }) {
   const { token } = useAuth();
   const t = dict.admin.settings;
@@ -116,7 +129,7 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
       setPaystarInput({ gatewayId: "", signKey: "" });
       setMsg(t.saved);
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : dict.common.somethingWrong);
+      setErr(e instanceof ApiError ? apiErrorText(e) : dict.common.somethingWrong);
     } finally {
       setBusy(false);
     }
@@ -378,8 +391,12 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
                       {pay.paystarGatewayIdSet ? t.payPaystarSet : t.payPaystarMissing}
                     </span>
                     <Input
-                      type="password"
+                      name="oosta-paystar-gateway-id"
                       autoComplete="off"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                       value={paystarInput.gatewayId}
                       onChange={(e) =>
                         setPaystarInput((v) => ({ ...v, gatewayId: e.target.value }))
@@ -394,8 +411,12 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
                       {pay.paystarSignKeySet ? t.payPaystarSet : t.payPaystarMissing}
                     </span>
                     <Input
-                      type="password"
+                      name="oosta-paystar-sign-key"
                       autoComplete="off"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                       value={paystarInput.signKey}
                       onChange={(e) => setPaystarInput((v) => ({ ...v, signKey: e.target.value }))}
                       dir="ltr"
