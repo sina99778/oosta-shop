@@ -104,7 +104,14 @@ const rawVente = () => ({
   customer_reference: reference,
   amount_usd: mode === "drift" ? "1.2" : "0.5",
   status: "COMPLETED",
-  items: [{ account_data: "fixture@example.invalid|synthetic-password|recovery@example.invalid" }],
+  items: [
+    {
+      account_data:
+        mode === "dashed"
+          ? "dash-fixture@example.invalid-------Synth:pa$s-1"
+          : "fixture@example.invalid|synthetic-password|recovery@example.invalid",
+    },
+  ],
 });
 globalThis.fetch = (async (url: string | URL | Request, options?: RequestInit) => {
   const u = new URL(String(url));
@@ -1205,6 +1212,26 @@ async function main() {
   );
   assert.equal(posts, 1);
   assert.equal((await budget("ventebot")).remainingAmount.toString(), "1.5");
+  // Production 2026-12-06: ventebot delivered "email-------password"; the parser knew only
+  // ":" and "|", so a charged, completed purchase stayed UNCERTAIN.
+  const dashed = await fixture("ventebot");
+  mode = "timeout";
+  assert.equal(
+    (await processSupplierFulfillment(dashed.job.id, dashed.registry)).state,
+    "UNCERTAIN",
+  );
+  mode = "dashed";
+  assert.equal(
+    (await reconcileSupplierFulfillment(dashed.job.id, dashed.registry)).state,
+    "DELIVERED",
+  );
+  assert.equal(posts, 1, "recovery reads the existing purchase instead of buying again");
+  const dashedItem = await prisma.inventoryItem.findFirstOrThrow({
+    where: { orderItem: { orderId: dashed.order.id } },
+  });
+  assert.equal(dashedItem.accountEmail, "dash-fixture@example.invalid");
+  assert.equal(dashedItem.accountPassword, "Synth:pa$s-1");
+  console.log("PASS: ventebot email-------password delivery recovers an UNCERTAIN purchase");
   const free = await fixture("ventebot");
   mode = "no-charge";
   await processSupplierFulfillment(free.job.id, free.registry);

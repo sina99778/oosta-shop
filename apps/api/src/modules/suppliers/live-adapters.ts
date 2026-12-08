@@ -109,6 +109,11 @@ async function currentPrice(supplier: LiveSupplier, externalId: string, catalogC
 function credential(line: string, type: "ACCOUNT" | "LICENSE" | "GIFTCARD") {
   if (type === "LICENSE") return { type, licenseKey: text.parse(line) };
   if (type === "GIFTCARD") return { type, giftCardCode: text.parse(line) };
+  // VenteBot also delivers "email-------password" (a run of dashes). Checked first: the
+  // password may itself contain ":" or "|".
+  const dashed = /^([^\s:|]+@[^\s:|]+?)-{3,}(\S.*)$/.exec(line.trim());
+  if (dashed)
+    return { type, accountEmail: text.parse(dashed[1]), accountPassword: text.parse(dashed[2]) };
   const separator = line.includes("|") ? "|" : ":";
   const at = line.indexOf(separator);
   if (at <= 0) throw new Error("Unsupported account delivery");
