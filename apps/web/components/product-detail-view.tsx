@@ -1,7 +1,9 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { localizeCategoryName } from "@/lib/category-names";
+import { brandThemeFor } from "@/lib/brand-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
@@ -16,7 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { Markdown } from "@/components/markdown";
-import { ProductCard, monogram } from "@/components/product-card";
+import { monogram } from "@/components/product-card";
+import { TiltCard } from "./landing-3d-tilt";
 import { IndicativePriceLabel } from "./indicative-price";
 import { ProductPurchaseAction } from "./product-purchase-action";
 import { VariantSelector } from "./variant-selector";
@@ -306,15 +309,6 @@ export function ProductDetailView({
     if (id) trackStorefrontStep("plan_selected");
   }
 
-  const cardLabels = {
-    from: dict.common.from,
-    inStock: dict.common.inStock,
-    outOfStock: dict.common.outOfStock,
-    featured: t.featured,
-    off: t.off,
-    left: t.left,
-  };
-
   async function addToCart() {
     if (!plan || (!canBuy && !supplierCart) || buying || authLoading) return;
     let customerEmail: string | undefined;
@@ -432,8 +426,16 @@ export function ProductDetailView({
       </dl>
     );
 
+  const brandTheme = brandThemeFor({ slug: product.slug, type: product.type });
+  const stageBrandStyle = {
+    "--brand-from": brandTheme.from,
+    "--brand-mid": brandTheme.mid,
+    "--brand-to": brandTheme.to,
+    "--brand-glow": brandTheme.glow,
+  } as CSSProperties;
+
   return (
-    <Container className={styles.detail}>
+    <Container className={styles.detail} style={stageBrandStyle}>
       {/* Dark product stage: glowing logo, plan picker and buy box, then the payment promises. */}
       <div className={cn("dark", layout.stage)}>
         {/* Breadcrumb */}
@@ -955,7 +957,7 @@ export function ProductDetailView({
       </div>
 
       {/* Tabs */}
-      <div id="reviews" className={styles.detailTabs}>
+      <div id="reviews" className={cn(styles.detailTabs, layout.detailsSurface)}>
         <div role="tablist" aria-label={product.name} className={layout.tablist}>
           {(
             [
@@ -1016,7 +1018,10 @@ export function ProductDetailView({
               />
               {product.specs.length > 0 && (
                 <aside className={layout.specsCard} aria-labelledby="specs-aside-title">
-                  <h2 id="specs-aside-title">{t.tabSpecs}</h2>
+                  <h2 id="specs-aside-title">
+                    <span className={layout.specsDot} aria-hidden="true" />
+                    <span>{t.tabSpecs}</span>
+                  </h2>
                   {specsTable}
                 </aside>
               )}
@@ -1112,11 +1117,93 @@ export function ProductDetailView({
       {/* Related products */}
       {product.related.length > 0 && (
         <section className={layout.related} aria-labelledby="related-title">
-          <h2 id="related-title">{t.related}</h2>
+          <div className={layout.relatedHead}>
+            <div>
+              <span className={layout.relatedEyebrow}>
+                {localeFa ? "پیشنهادهای مشابه" : "Similar tools"}
+              </span>
+              <h2 id="related-title">{t.related}</h2>
+            </div>
+            <Link prefetch={false} href={`/${locale}/products`} className={layout.relatedAllLink}>
+              <span>{localeFa ? "مشاهدهٔ همهٔ محصولات" : "All products"}</span>
+              <span aria-hidden="true">{localeFa ? "←" : "→"}</span>
+            </Link>
+          </div>
           <div className={layout.relatedGrid}>
-            {product.related.map((rp) => (
-              <ProductCard key={rp.id} product={rp} locale={locale} labels={cardLabels} />
-            ))}
+            {product.related.map((rp) => {
+              const rpTheme = brandThemeFor({ slug: rp.slug, type: rp.type });
+              const rpBrandStyle = {
+                "--brand-from": rpTheme.from,
+                "--brand-mid": rpTheme.mid,
+                "--brand-to": rpTheme.to,
+                "--brand-glow": rpTheme.glow,
+              } as CSSProperties;
+              const rpImage = productImageUrl(rp);
+              const rpAvailability = availabilityOf(rp);
+              const rpHref = {
+                pathname: `/${locale}/products/${rp.slug}`,
+                query: rp.pricePlanId ? { plan: rp.pricePlanId } : undefined,
+              };
+
+              return (
+                <TiltCard key={rp.id} className={layout.relatedCardWrap}>
+                  <Link prefetch={false} href={rpHref} className={layout.relatedLink}>
+                    <div className={layout.relatedBanner} style={rpBrandStyle}>
+                      <span className={layout.relatedStock} data-stock={rpAvailability}>
+                        {availabilityLabel(rp, locale)}
+                      </span>
+                      <span
+                        className={layout.relatedOrb}
+                        data-image={rpImage ? "true" : "false"}
+                        style={{ "--brand-glow": rpTheme.glow } as CSSProperties}
+                      >
+                        {rpImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={rpImage} alt="" width={78} height={78} loading="lazy" />
+                        ) : (
+                          <span className={layout.relatedMonogram} aria-hidden="true">
+                            {monogram(rp.name)}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className={layout.relatedBody}>
+                      <h3 className={layout.relatedTitle}>
+                        <bdi>{rp.name}</bdi>
+                      </h3>
+                      <span className={layout.relatedCat}>
+                        {localizeCategoryName(rp.category.slug, rp.category.name, locale)}
+                      </span>
+                      <div className={layout.relatedFoot}>
+                        <span className={layout.relatedPrice}>
+                          {rpAvailability === "SUPPLIER_STOCK" ? (
+                            <IndicativePriceLabel price={rp.indicativePriceFrom} locale={locale} from />
+                          ) : rpAvailability === "ON_REQUEST" ||
+                            (rpAvailability === "OUT_OF_STOCK" && rp.supplierStockUnconfirmed) ? (
+                            localeFa ? (
+                              "قیمت با استعلام"
+                            ) : (
+                              "Price on request"
+                            )
+                          ) : rp.priceFrom !== null && rp.priceFrom > 0 ? (
+                            <bdi>{formatPrice(rp.priceFrom, rp.currency, locale)}</bdi>
+                          ) : localeFa ? (
+                            "مشاهدهٔ پلن‌ها"
+                          ) : (
+                            "View plans"
+                          )}
+                        </span>
+                        <span className={layout.relatedCta}>
+                          {localeFa ? "مشاهده" : "Explore"}{" "}
+                          <span aria-hidden="true">{localeFa ? "←" : "→"}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                </TiltCard>
+              );
+            })}
           </div>
         </section>
       )}
