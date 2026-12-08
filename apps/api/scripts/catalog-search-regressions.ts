@@ -145,7 +145,9 @@ async function main() {
     assert.equal(result.items[0]?.id, expected, `Typo ${term} must find its product`);
     assert.equal(result.pagination.total, 1, `Typo ${term} must stay narrow`);
   }
-  for (const term of ["Hidden Matc", "zzzz", "gpt4o", "abc"])
+  // Fixture slugs are random UUIDs and slugs are searchable, so a hex-only term such as "abc"
+  // would match one by chance. Unrelated short terms here use letters a UUID never contains.
+  for (const term of ["Hidden Matc", "zzzz", "gpt4o", "xyq"])
     assert.equal((await search(term)).pagination.total, 0, `Unexpected fuzzy match for ${term}`);
   assert.equal((await search("chatgptt", { category: randomUUID() })).pagination.total, 0);
   assert.equal(
