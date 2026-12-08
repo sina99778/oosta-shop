@@ -95,3 +95,5 @@
 - **رگرسیون‌ها:** در `paystar-regressions.ts` هر دو روش با درگاه اصلی mock و پی‌استار ارائه می‌شوند؛ هر سفارش با درگاه انتخابی ساخته می‌شود؛ خاموش کردن → 409 و موجودی AVAILABLE. انتظار شکل `methods` در `cart-regressions.ts` و `supplier-fulfillment-regressions.ts` و دو قرارداد متنی به‌روز شد.
 - **بررسی‌ها:** `npm run verify` (136 PASS)، `npm run lint`، `npm run test:isolated` (76 PASS)، build وب و API موفق. هیچ پرداخت واقعی در تست انجام نشد.
 - **محدودیت:** پرداخت واقعی پی‌استار هنوز آزموده نشده است؛ اولین خرید کوچک باید دستی بررسی شود.
+- **استقرار:** release `20261208-paystar-3` از commit `111aca5` (شامل کار صفحهٔ اصلی `298e06d` که پیش‌تر به‌صورت `20261208-home-graphics-3d` منتشر شده بود؛ فایل‌های آن با نسخهٔ زنده یکسان بودند). پشتیبان پایگاه‌داده: `/opt/oostaAI/shared/backups/pre-20261208-paystar-3.dump`. migration جدید نداشت.
+- **فعال‌سازی:** `pay.paystarEnabled=true` ثبت شد؛ `pay.provider` همان `zarinpal` ماند. `/api/payments/config` ← `online: true, paystar: true`. صفحات اصلی و `/api/health` ← 200؛ callback با ref ناشناخته ← 303.
