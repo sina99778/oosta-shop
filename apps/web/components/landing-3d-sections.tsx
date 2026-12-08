@@ -17,6 +17,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { HomeCatalog } from "./home-catalog";
 import { HomeCompare, type CompareProduct } from "./home-compare";
+import { HomeTrust, type TrustPayment } from "./home-trust";
 import { Landing3DCanvas } from "./landing-3d-canvas";
 import { Landing3DLogo } from "./landing-3d-logo";
 import { TiltCard } from "./landing-3d-tilt";
@@ -118,7 +119,7 @@ export async function Landing3DSections({
   supportHref: string;
   preview?: boolean;
 }) {
-  const [categoryData, productData, blogData, compareData] = await Promise.all([
+  const [categoryData, productData, blogData, compareData, payment] = await Promise.all([
     fetchJson<{ categories: Category[] }>("/categories", 30),
     fetchJson<Paginated<ProductSummary>>("/products?pageSize=8&sort=recommended", 0),
     fetchJson<{ posts: BlogPostSummary[] }>("/blog", 30),
@@ -130,6 +131,7 @@ export async function Landing3DSections({
         plans: ProductDetail["plans"];
       }>;
     }>(`/products/compare?slugs=${COMPARE_SLUGS.join(",")}`, 0),
+    fetchJson<NonNullable<TrustPayment>>("/payments/config", 30),
   ]);
 
   // eslint-disable-next-line react-hooks/purity -- This server component validates cached prices at request time.
@@ -193,7 +195,7 @@ export async function Landing3DSections({
         },
         {
           title: "پرداخت امن ریالی",
-          body: "تسویه سریع با درگاه بانکی یا ثبت رسید کارت‌به‌کارت با پیگیری شفاف در پنل کاربری.",
+          body: "پرداخت از طریق امن‌ترین درگاه‌های مجاز بانکی، با پیگیری شفاف سفارش در پنل کاربری.",
         },
         {
           title: "تحویل آنی و خودکار",
@@ -207,7 +209,7 @@ export async function Landing3DSections({
         },
         {
           title: "Fast, verified checkout",
-          body: "Pay through verified gateways or upload a transfer receipt with full order tracking.",
+          body: "Pay through the most secure licensed gateways, with clear order tracking in your account.",
         },
         {
           title: "Automatic instant delivery",
@@ -272,9 +274,7 @@ export async function Landing3DSections({
           <div className={`${styles.wrap} ${styles.previewBarInner}`}>
             <span className={styles.previewBadge}>
               <span className={styles.previewDot} aria-hidden="true" />
-              {fa
-                ? "پیش‌نمایش لندینگ سه‌بعدی اوستا"
-                : "Oosta 3D landing preview"}
+              {fa ? "پیش‌نمایش لندینگ سه‌بعدی اوستا" : "Oosta 3D landing preview"}
             </span>
             <Link prefetch={false} href={base} className={styles.previewBackLink}>
               <span>{fa ? "بازگشت به صفحه اصلی" : "Back to homepage"}</span>
@@ -384,6 +384,8 @@ export async function Landing3DSections({
         </div>
       </section>
 
+      <HomeTrust locale={locale} payment={payment} />
+
       {/* ---------------- 3D Featured AI Showcase ---------------- */}
       <section className={styles.section} aria-labelledby="showcase-title">
         <div className={styles.wrap}>
@@ -412,10 +414,14 @@ export async function Landing3DSections({
               <TiltCard key={item.id} className={styles.productCardWrap}>
                 <Link prefetch={false} href={item.href} className={styles.productLink}>
                   <div className={styles.productTop}>
-                    <span className={styles.productOrb} data-kind={item.kind}>
+                    <span
+                      className={styles.productOrb}
+                      data-kind={item.kind}
+                      data-image={item.image ? "true" : undefined}
+                    >
                       {item.image ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.image} alt="" width={52} height={52} loading="lazy" />
+                        <img src={item.image} alt="" width={84} height={84} loading="lazy" />
                       ) : (
                         <span aria-hidden="true">{monogram(item.name)}</span>
                       )}
