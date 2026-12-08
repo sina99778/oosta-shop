@@ -76,13 +76,18 @@
   display: grid;
   place-items: center;
 }
+/* A radial gradient gives the same soft halo as a blur filter without a full-layer
+   blur repaint, which is costly on phones. */
 .mascot::before {
   content: "";
   position: absolute;
-  inset: 4%;
+  inset: -8%;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--c-accent) 30%, transparent);
-  filter: blur(60px);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--c-accent) 34%, transparent),
+    transparent
+  );
 }
 .mascot img {
   position: relative;
@@ -257,9 +262,63 @@
   font-weight: 650;
 }
 
+/* ---------------- Trust strip ---------------- */
+.trust {
+  background: var(--c-surface);
+  border-block-end: 1px solid var(--c-border);
+  padding-block: clamp(1.1rem, 3vw, 1.75rem);
+}
+.trustList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+.trustList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+.trustIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 0.8rem;
+  background: var(--navy);
+  color: var(--mint);
+}
+.trustList strong {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.6;
+}
+.trustList small {
+  display: block;
+  color: var(--c-muted);
+  font-size: 0.8125rem;
+  line-height: 1.75;
+}
+.trustLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  margin-block-start: 0.25rem;
+  color: var(--c-primary);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.trustLink:hover {
+  text-decoration: underline;
+}
+
 /* ---------------- Categories ---------------- */
 .categories {
-  padding-block: clamp(3rem, 7vw, 5.5rem) clamp(2rem, 4vw, 3rem);
+  padding-block: clamp(2.5rem, 6vw, 4.5rem) clamp(2rem, 4vw, 3rem);
 }
 .tiles {
   display: grid;
@@ -348,13 +407,8 @@
   color: var(--c-muted);
   font-size: 0.8125rem;
 }
-.picks {
-  margin-block-start: clamp(2rem, 4vw, 3rem);
-}
-.picks h3 {
-  font-size: 1.15rem;
-  font-weight: 800;
-  margin-block-end: 1rem;
+.picksSection {
+  padding-block-start: clamp(2.5rem, 6vw, 4.5rem);
 }
 .products {
   display: grid;
@@ -780,6 +834,9 @@
   }
 }
 @media (min-width: 56rem) {
+  .trustList {
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  }
   .journey {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -807,6 +864,53 @@
 @media (max-width: 47.99rem) {
   .sectionHead {
     flex-wrap: wrap;
+  }
+  /* Phones: a smaller mascot and swipeable rows keep products near the top. */
+  .stage {
+    padding-block-end: 2rem;
+  }
+  .mascot {
+    width: 160px;
+  }
+  .journey,
+  .products {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+    scroll-padding-inline: 1rem;
+  }
+  .journey {
+    grid-auto-columns: min(84%, 20rem);
+    margin-block-start: 1.75rem;
+  }
+  .products {
+    grid-auto-columns: min(78%, 17rem);
+    padding-block: 0.25rem 0.75rem;
+  }
+  .journey > li,
+  .products > li {
+    scroll-snap-align: start;
+  }
+  .journey a {
+    padding: 1.1rem;
+  }
+  .trustList {
+    gap: 0.75rem;
+  }
+  .trustList li {
+    align-items: center;
+  }
+  .trustIcon {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .trustList small {
+    display: none;
   }
   .table {
     display: none;
