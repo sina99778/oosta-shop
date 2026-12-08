@@ -232,12 +232,14 @@ export function HomeCatalog({
   products,
   categories,
   unavailable,
+  showPicks = true,
 }: {
   locale: Locale;
   products: ProductSummary[];
   categories: Category[];
   categoryLabels?: Record<string, string>;
   unavailable: boolean;
+  showPicks?: boolean;
 }) {
   const fa = locale === "fa";
   const browse = fa ? "همهٔ محصولات" : "All products";
@@ -262,82 +264,101 @@ export function HomeCatalog({
         left: "left",
       };
 
+  const picks = products.slice(0, 8);
+
   return (
-    <section
-      id="home-catalog"
-      className={`${styles.wrap} ${styles.categories}`}
-      aria-labelledby="catalog-title"
-    >
-      <div className={styles.sectionHead}>
-        <div>
-          <span className={styles.eyebrow}>
-            {fa ? "از کاربرد شروع کن" : "Start from your task"}
-          </span>
-          <h2 id="catalog-title">{fa ? "دسته‌بندی‌ها" : "Categories"}</h2>
-        </div>
-        <Link href={catalogHref} prefetch={false} className={styles.textLink}>
-          {browse}
-          <span aria-hidden="true">{fa ? "←" : "→"}</span>
-        </Link>
-      </div>
-      {visible.length > 0 && (
-        <nav aria-label={fa ? "دسته‌بندی محصولات" : "Product categories"}>
-          <ul className={styles.tiles}>
-            {visible.map((item) => {
-              const [icon, tint] = iconFor(item);
-              return (
-                <li key={item.id}>
-                  <Link
-                    className={styles.tile}
-                    href={catalogHref + "?" + new URLSearchParams({ category: item.slug })}
-                    prefetch={false}
-                  >
-                    <span className={styles.tileTop}>
-                      <span className={styles.tileGlyph} data-tint={tint} aria-hidden="true">
-                        <CategoryIcon kind={icon} />
-                      </span>
-                      <span aria-hidden="true">{fa ? "←" : "→"}</span>
-                    </span>
-                    <h3>{fa ? item.name : (englishLabels[item.slug] ?? item.name)}</h3>
-                    <small>
-                      {fa
-                        ? `${item.productCount.toLocaleString("fa-IR")} محصول`
-                        : `${item.productCount} ${item.productCount === 1 ? "product" : "products"}`}
-                    </small>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      )}
-      <div className={styles.picks}>
-        <h3>{fa ? "منتخب اوستا" : "Oosta picks"}</h3>
-        {products.length > 0 && !unavailable ? (
-          <ul className={styles.products}>
-            {products.slice(0, 4).map((product) => (
-              <li key={product.id}>
-                <ProductCard product={product} locale={locale} labels={labels} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className={styles.empty}>
-            <p>
-              {unavailable
-                ? fa
-                  ? "دریافت محصولات ممکن نشد."
-                  : "Products couldn't be loaded."
-                : fa
-                  ? "محصولی برای نمایش نیست."
-                  : "No products to display."}
-            </p>
-            <Link className={styles.textLink} href={catalogHref} prefetch={false}>
+    <>
+      {showPicks && (
+        <section
+          id="home-catalog"
+          className={`${styles.wrap} ${styles.picksSection}`}
+          aria-labelledby="catalog-title"
+        >
+          <div className={styles.sectionHead}>
+            <div>
+              <span className={styles.eyebrow}>{fa ? "پرطرفدارترین‌ها" : "Most popular"}</span>
+              <h2 id="catalog-title">{fa ? "منتخب اوستا" : "Oosta picks"}</h2>
+            </div>
+            <Link href={catalogHref} prefetch={false} className={styles.textLink}>
               {browse}
+              <span aria-hidden="true">{fa ? "←" : "→"}</span>
             </Link>
           </div>
-        )}
-      </div>
-    </section>
+          {picks.length > 0 && !unavailable ? (
+            <ul className={styles.products}>
+              {picks.map((product, index) => (
+                <li key={product.id}>
+                  <ProductCard
+                    product={product}
+                    locale={locale}
+                    labels={labels}
+                    priority={index < 2}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className={styles.empty}>
+              <p>
+                {unavailable
+                  ? fa
+                    ? "دریافت محصولات ممکن نشد."
+                    : "Products couldn't be loaded."
+                  : fa
+                    ? "محصولی برای نمایش نیست."
+                    : "No products to display."}
+              </p>
+              <Link className={styles.textLink} href={catalogHref} prefetch={false}>
+                {browse}
+              </Link>
+            </div>
+          )}
+        </section>
+      )}
+      {visible.length > 0 && (
+        <section
+          className={`${styles.wrap} ${styles.categories}`}
+          aria-labelledby="categories-title"
+        >
+          <div className={styles.sectionHead}>
+            <div>
+              <span className={styles.eyebrow}>
+                {fa ? "از کاربرد شروع کن" : "Start from your task"}
+              </span>
+              <h2 id="categories-title">{fa ? "دسته‌بندی‌ها" : "Categories"}</h2>
+            </div>
+          </div>
+          <nav aria-label={fa ? "دسته‌بندی محصولات" : "Product categories"}>
+            <ul className={styles.tiles}>
+              {visible.map((item) => {
+                const [icon, tint] = iconFor(item);
+                return (
+                  <li key={item.id}>
+                    <Link
+                      className={styles.tile}
+                      href={catalogHref + "?" + new URLSearchParams({ category: item.slug })}
+                      prefetch={false}
+                    >
+                      <span className={styles.tileTop}>
+                        <span className={styles.tileGlyph} data-tint={tint} aria-hidden="true">
+                          <CategoryIcon kind={icon} />
+                        </span>
+                        <span aria-hidden="true">{fa ? "←" : "→"}</span>
+                      </span>
+                      <h3>{fa ? item.name : (englishLabels[item.slug] ?? item.name)}</h3>
+                      <small>
+                        {fa
+                          ? `${item.productCount.toLocaleString("fa-IR")} محصول`
+                          : `${item.productCount} ${item.productCount === 1 ? "product" : "products"}`}
+                      </small>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        </section>
+      )}
+    </>
   );
 }
