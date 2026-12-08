@@ -441,90 +441,176 @@
 }
 
 .productCardWrap {
-  border-radius: 1.25rem;
+  border-radius: 1.35rem;
   background: var(--c-card);
   border: 1px solid var(--c-border);
   box-shadow: var(--shadow-card);
+  overflow: hidden;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .productCardWrap:hover {
-  border-color: color-mix(in srgb, var(--c-primary) 55%, var(--c-border));
-  box-shadow: 0 20px 42px -24px rgb(16 29 46 / 35%);
+  border-color: color-mix(in srgb, var(--c-primary) 65%, var(--c-border));
+  box-shadow: 0 24px 48px -26px rgb(10 24 38 / 52%);
 }
 
 .productLink {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 1.35rem;
-  gap: 0.95rem;
+  padding: 0;
+  gap: 0;
   transform-style: preserve-3d;
 }
 
-.productTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  transform: translateZ(20px);
+.productBanner {
+  position: relative;
+  height: 112px;
+  margin: 0.65rem 0.65rem 0;
+  border-radius: 1rem;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  background:
+    radial-gradient(
+      circle at 50% 92%,
+      color-mix(in srgb, var(--brand-glow, #36b9c6) 44%, transparent),
+      transparent 62%
+    ),
+    linear-gradient(
+      135deg,
+      var(--brand-from, #10243a),
+      var(--brand-mid, #176c80) 56%,
+      var(--brand-to, #36b9c6)
+    );
+  border: 1px solid rgb(255 255 255 / 14%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
+}
+
+.productBanner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image:
+    linear-gradient(rgb(255 255 255 / 7%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 7%) 1px, transparent 1px),
+    radial-gradient(rgb(255 255 255 / 24%) 1px, transparent 1px);
+  background-size: 18px 18px, 18px 18px, 18px 18px;
+  background-position: 0 0, 0 0, 9px 9px;
+  opacity: 0.52;
+  pointer-events: none;
+}
+
+.productBanner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(125deg, rgb(255 255 255 / 26%) 0%, transparent 42%, rgb(6 14 26 / 26%) 100%);
+  pointer-events: none;
+}
+
+.productPill {
+  position: absolute;
+  top: 0.6rem;
+  inset-inline-start: 0.6rem;
+  z-index: 2;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 750;
+  background: rgb(16 29 46 / 82%);
+  color: var(--mint);
+  border: 1px solid rgb(183 236 216 / 30%);
+  backdrop-filter: blur(6px);
 }
 
 .productOrb {
+  position: relative;
+  z-index: 2;
   width: 84px;
   height: 84px;
-  border-radius: 1.25rem;
+  border-radius: 1.4rem;
   display: grid;
   place-items: center;
-  background: var(--c-tint-ai);
-  color: var(--c-on-tint-ai);
-  font-weight: 850;
-  font-size: 1.35rem;
-  border: 1px solid color-mix(in srgb, var(--c-primary) 22%, transparent);
+  background: #0e1a2b;
+  color: #f4fbf9;
+  border: 1.5px solid color-mix(in srgb, var(--brand-glow, #b7ecd8) 46%, rgb(255 255 255 / 26%));
+  box-shadow:
+    0 18px 34px -12px rgb(6 14 24 / 76%),
+    0 0 22px -6px color-mix(in srgb, var(--brand-glow, #36b9c6) 45%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 26%);
   overflow: hidden;
   flex-shrink: 0;
+  transform: translateY(22px) translateZ(26px);
+  transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
 }
 
-.productOrb[data-kind="LICENSE"] {
-  background: var(--c-tint-license);
-  color: var(--c-on-tint-license);
+.productOrb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(145deg, rgb(255 255 255 / 22%) 0%, transparent 42%);
+  pointer-events: none;
 }
 
-.productOrb[data-kind="GIFTCARD"] {
-  background: var(--c-tint-gift);
-  color: var(--c-on-tint-gift);
+.productOrb[data-image="false"] {
+  background: radial-gradient(
+    circle at 28% 22%,
+    color-mix(in srgb, var(--brand-glow, #36b9c6) 36%, #13253a),
+    #0b1624 72%
+  );
 }
 
-.productOrb[data-image="true"] {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--c-border) 80%, var(--c-primary));
+.productMonogram {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-geist-sans), sans-serif;
+  font-weight: 850;
+  font-size: 1.55rem;
+  letter-spacing: 0.04em;
+  color: #f4fbf9;
+  text-shadow: 0 2px 12px color-mix(in srgb, var(--brand-glow, #b7ecd8) 65%, transparent);
+  direction: ltr;
+}
+
+.productCardWrap:hover .productOrb {
+  transform: translateY(17px) translateZ(34px) scale(1.05);
+  border-color: color-mix(in srgb, var(--brand-glow, #b7ecd8) 72%, #ffffff);
+  box-shadow:
+    0 24px 42px -12px rgb(6 14 24 / 85%),
+    0 0 28px -4px color-mix(in srgb, var(--brand-glow, #36b9c6) 65%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 34%);
 }
 
 .productOrb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scale(1.22);
+  transform: scale(2.12);
 }
 
-.productPill {
-  padding: 0.25rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 700;
-  background: var(--c-primary-soft);
-  color: var(--c-primary);
+.productBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 2rem 1.25rem 1.25rem;
+  gap: 0.6rem;
 }
 
 .productTitle {
-  font-size: 1.125rem;
-  font-weight: 800;
+  font-size: 1.15rem;
+  font-weight: 850;
   color: var(--c-fg);
   transform: translateZ(14px);
 }
 
 .productMeta {
   color: var(--c-muted);
-  font-size: 0.875rem;
+  font-size: 0.84rem;
   line-height: 1.7;
   margin-block-end: auto;
 }
@@ -533,56 +619,137 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding-block-start: 0.75rem;
+  gap: 0.65rem;
+  padding-block-start: 0.8rem;
   border-block-start: 1px solid var(--c-border);
   transform: translateZ(16px);
 }
 
 .productPrice {
-  font-weight: 800;
-  color: var(--c-primary);
-  font-size: 0.95rem;
+  font-weight: 850;
+  color: var(--c-fg);
+  font-size: 0.96rem;
 }
 
 .productArrow {
-  color: var(--c-fg);
-  font-weight: 700;
-  font-size: 0.88rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.9rem;
+  border-radius: 0.72rem;
+  font-size: 0.82rem;
+  font-weight: 800;
+  background: var(--mint);
+  color: #102b28;
+  border: 1px solid color-mix(in srgb, var(--mint) 80%, var(--navy));
+  box-shadow: 0 2px 0 rgb(9 20 32 / 18%);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.productCardWrap:hover .productArrow {
+  background: #d7f8ea;
+  transform: translateY(-1px);
 }
 
 /* ---------------- 3D Delivery Flow ---------------- */
 .stepsGrid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.25rem;
 }
 
+@media (min-width: 961px) {
+  .stepsGrid::before {
+    content: "";
+    position: absolute;
+    top: 3.1rem;
+    inset-inline: 14%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgb(54 185 198 / 45%), var(--mint), rgb(54 185 198 / 45%), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+}
+
 .stepCard {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
   padding: 1.5rem;
-  border-radius: 1.25rem;
+  border-radius: 1.3rem;
   background: var(--c-card);
   border: 1px solid var(--c-border);
   box-shadow: var(--shadow-card);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.stepCard::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--c-accent), var(--mint));
+  pointer-events: none;
+}
+
+.stepCard:hover {
+  border-color: color-mix(in srgb, var(--c-primary) 55%, var(--c-border));
+  box-shadow: 0 22px 44px -26px rgb(10 24 38 / 45%);
 }
 
 .stepInner {
+  position: relative;
   display: grid;
   gap: 0.75rem;
   transform-style: preserve-3d;
 }
 
-.stepNumber {
+.stepWatermark {
+  position: absolute;
+  top: -0.25rem;
+  inset-inline-end: 0.25rem;
+  font-size: 4.25rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--c-primary);
+  opacity: 0.065;
+  pointer-events: none;
+  user-select: none;
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  transform: translateZ(24px);
+}
+
+.stepIconBadge {
   display: inline-grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.8rem;
-  background: var(--navy);
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.9rem;
+  background: linear-gradient(145deg, #13283f, #0b1829);
   color: var(--mint);
-  font-weight: 900;
-  font-size: 1rem;
-  transform: translateZ(24px);
+  border: 1px solid rgb(183 236 216 / 28%);
+  box-shadow:
+    0 10px 22px -10px rgb(54 185 198 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 20%);
+  flex-shrink: 0;
+}
+
+.stepNumber {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.7rem;
+  border-radius: 999px;
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
+  font-weight: 800;
+  font-size: 0.78rem;
 }
 
 .stepInner h3 {
@@ -605,29 +772,71 @@
 }
 
 .benefitCard {
-  padding: 1.5rem;
-  border-radius: 1.25rem;
+  position: relative;
+  overflow: hidden;
+  padding: 1.55rem;
+  border-radius: 1.35rem;
   background: linear-gradient(155deg, var(--c-card), var(--c-surface));
   border: 1px solid var(--c-border);
   box-shadow: var(--shadow-card);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.benefitCard::before {
+  content: "";
+  position: absolute;
+  top: -36px;
+  inset-inline-end: -36px;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(54 185 198 / 16%), transparent 70%);
+  pointer-events: none;
+}
+
+.benefitCard:hover {
+  border-color: color-mix(in srgb, var(--c-primary) 55%, var(--c-border));
+  box-shadow: 0 22px 44px -26px rgb(10 24 38 / 42%);
 }
 
 .benefitInner {
   display: grid;
-  gap: 0.55rem;
+  gap: 0.6rem;
   transform-style: preserve-3d;
+}
+
+.benefitHead {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block-end: 0.25rem;
+  transform: translateZ(22px);
+}
+
+.benefitIconBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 2.625rem;
+  height: 2.625rem;
+  border-radius: 0.85rem;
+  background: linear-gradient(145deg, #13283f, #0b1829);
+  color: var(--mint);
+  border: 1px solid rgb(183 236 216 / 26%);
+  box-shadow:
+    0 10px 20px -10px rgb(54 185 198 / 42%),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
+  flex-shrink: 0;
 }
 
 .benefitTag {
   display: inline-block;
   width: fit-content;
-  padding: 0.2rem 0.65rem;
+  padding: 0.22rem 0.68rem;
   border-radius: 999px;
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 750;
   background: var(--c-primary-soft);
   color: var(--c-primary);
-  transform: translateZ(22px);
 }
 
 .benefitInner h3 {
@@ -651,12 +860,15 @@
   border-radius: 1.5rem;
   background-color: var(--navy);
   background-image:
-    radial-gradient(circle at 85% 20%, rgb(54 185 198 / 24%), transparent 45%),
+    radial-gradient(circle at 85% 20%, rgb(54 185 198 / 28%), transparent 45%),
+    radial-gradient(circle at 12% 85%, rgb(183 236 216 / 16%), transparent 42%),
     var(--girih);
   border: 1px solid rgb(183 236 216 / 28%);
   color: #f3f6f8;
   padding: clamp(1.75rem, 4vw, 3rem);
-  box-shadow: 0 28px 60px -30px rgb(9 20 32 / 65%);
+  box-shadow:
+    0 32px 68px -28px rgb(6 14 24 / 72%),
+    inset 0 1px 0 rgb(183 236 216 / 22%);
 }
 
 .bandInner {

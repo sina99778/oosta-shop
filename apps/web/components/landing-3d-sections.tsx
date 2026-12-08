@@ -1,6 +1,8 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
 import { assetUrl, productImageUrl } from "@/lib/api";
+import { brandThemeFor } from "@/lib/brand-themes";
 import { localizeCategoryName } from "@/lib/category-names";
 import { formatPrice } from "@/lib/format";
 import type { Locale } from "@/lib/i18n";
@@ -30,6 +32,7 @@ const COMPARE_SLUGS = ["chatgpt", "gemini", "claude"];
 
 type ShowcaseItem = {
   id: string;
+  slug: string;
   name: string;
   href: string;
   badge: string;
@@ -39,6 +42,89 @@ type ShowcaseItem = {
   kind: ProductType;
 };
 
+function StepIcon({ index }: { index: number }) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      {index === 0 ? (
+        <>
+          <line x1="4" y1="6" x2="20" y2="6" />
+          <line x1="4" y1="12" x2="20" y2="12" />
+          <line x1="4" y1="18" x2="20" y2="18" />
+          <circle cx="9" cy="6" r="2.2" fill="currentColor" />
+          <circle cx="15" cy="12" r="2.2" fill="currentColor" />
+          <circle cx="11" cy="18" r="2.2" fill="currentColor" />
+        </>
+      ) : index === 1 ? (
+        <>
+          <path
+            d="M12 2.75 4.5 5.75v5.5c0 4.8 3.2 8.95 7.5 10.25 4.3-1.3 7.5-5.45 7.5-10.25v-5.5L12 2.75Z"
+            fill="currentColor"
+            fillOpacity="0.16"
+          />
+          <path d="m9 12.2 2.1 2.1 4.2-4.3" />
+        </>
+      ) : (
+        <path
+          d="M13 2 4.5 13.5H11l-1 8.5L19.5 10.5H13L13 2Z"
+          fill="currentColor"
+          fillOpacity="0.2"
+        />
+      )}
+    </svg>
+  );
+}
+
+function BenefitIcon({ index }: { index: number }) {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      {index === 0 ? (
+        <path
+          d="M13 2 4.5 13.5H11l-1 8.5L19.5 10.5H13L13 2Z"
+          fill="currentColor"
+          fillOpacity="0.2"
+        />
+      ) : index === 1 ? (
+        <>
+          <path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z" fill="currentColor" fillOpacity="0.18" />
+          <path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5" />
+        </>
+      ) : index === 2 ? (
+        <path
+          d="m12 3 1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7L5.5 9.5l4.6-1.8L12 3Zm6.5 12 .9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"
+          fill="currentColor"
+          fillOpacity="0.18"
+        />
+      ) : (
+        <path
+          d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.35-3.9-.95L3 20.5l1.45-5.1A8.5 8.5 0 1 1 21 11.5Z"
+          fill="currentColor"
+          fillOpacity="0.16"
+        />
+      )}
+    </svg>
+  );
+}
+
 function toLocalizedDigits(value: number, fa: boolean): string {
   return value.toLocaleString(fa ? "fa-IR" : "en-US");
 }
@@ -47,6 +133,7 @@ function buildFallbackShowcase(base: string, fa: boolean): ShowcaseItem[] {
   return [
     {
       id: "fallback-chatgpt",
+      slug: "chatgpt",
       name: "ChatGPT Plus",
       href: `${base}/products`,
       badge: fa ? "پرفروش‌ترین" : "Most popular",
@@ -57,6 +144,7 @@ function buildFallbackShowcase(base: string, fa: boolean): ShowcaseItem[] {
     },
     {
       id: "fallback-gemini",
+      slug: "gemini",
       name: "Gemini Advanced",
       href: `${base}/products`,
       badge: fa ? "تحویل خودکار" : "Instant delivery",
@@ -67,6 +155,7 @@ function buildFallbackShowcase(base: string, fa: boolean): ShowcaseItem[] {
     },
     {
       id: "fallback-claude",
+      slug: "claude",
       name: "Claude Pro",
       href: `${base}/products`,
       badge: fa ? "کدنویسی و تحلیل" : "Coding & writing",
@@ -77,6 +166,7 @@ function buildFallbackShowcase(base: string, fa: boolean): ShowcaseItem[] {
     },
     {
       id: "fallback-cursor",
+      slug: "cursor",
       name: "Cursor Pro",
       href: `${base}/products`,
       badge: fa ? "محبوب برنامه‌نویسان" : "For developers",
@@ -157,6 +247,7 @@ export async function Landing3DSections({
     liveProducts.length > 0
       ? liveProducts.slice(0, 6).map((product) => ({
           id: product.id,
+          slug: product.slug,
           name: product.name,
           href: `${base}/products/${product.slug}`,
           badge: availabilityLabel(product, locale),
@@ -410,39 +501,54 @@ export async function Landing3DSections({
           </div>
 
           <div className={styles.productsGrid}>
-            {showcaseItems.map((item) => (
-              <TiltCard key={item.id} className={styles.productCardWrap}>
-                <Link prefetch={false} href={item.href} className={styles.productLink}>
-                  <div className={styles.productTop}>
-                    <span
-                      className={styles.productOrb}
-                      data-kind={item.kind}
-                      data-image={item.image ? "true" : undefined}
-                    >
-                      {item.image ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.image} alt="" width={84} height={84} loading="lazy" />
-                      ) : (
-                        <span aria-hidden="true">{monogram(item.name)}</span>
-                      )}
-                    </span>
-                    <span className={styles.productPill}>{item.badge}</span>
-                  </div>
+            {showcaseItems.map((item) => {
+              const theme = brandThemeFor({ slug: item.slug, type: item.kind });
+              const brandStyle = {
+                "--brand-from": theme.from,
+                "--brand-mid": theme.mid,
+                "--brand-to": theme.to,
+                "--brand-glow": theme.glow,
+              } as CSSProperties;
 
-                  <h3 className={styles.productTitle}>
-                    <bdi>{item.name}</bdi>
-                  </h3>
-                  <p className={styles.productMeta}>{item.category}</p>
+              return (
+                <TiltCard key={item.id} className={styles.productCardWrap}>
+                  <Link prefetch={false} href={item.href} className={styles.productLink}>
+                    <div className={styles.productBanner} style={brandStyle}>
+                      <span className={styles.productPill}>{item.badge}</span>
+                      <span
+                        className={styles.productOrb}
+                        data-kind={item.kind}
+                        data-image={item.image ? "true" : "false"}
+                        style={{ "--brand-glow": theme.glow } as CSSProperties}
+                      >
+                        {item.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.image} alt="" width={84} height={84} loading="lazy" />
+                        ) : (
+                          <span className={styles.productMonogram} aria-hidden="true">
+                            {monogram(item.name)}
+                          </span>
+                        )}
+                      </span>
+                    </div>
 
-                  <div className={styles.productBottom}>
-                    <span className={styles.productPrice}>{item.priceText}</span>
-                    <span className={styles.productArrow}>
-                      {fa ? "مشاهده" : "Explore"} <span aria-hidden="true">{arrow}</span>
-                    </span>
-                  </div>
-                </Link>
-              </TiltCard>
-            ))}
+                    <div className={styles.productBody}>
+                      <h3 className={styles.productTitle}>
+                        <bdi>{item.name}</bdi>
+                      </h3>
+                      <p className={styles.productMeta}>{item.category}</p>
+
+                      <div className={styles.productBottom}>
+                        <span className={styles.productPrice}>{item.priceText}</span>
+                        <span className={styles.productArrow}>
+                          {fa ? "مشاهده" : "Explore"} <span aria-hidden="true">{arrow}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                </TiltCard>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -476,9 +582,17 @@ export async function Landing3DSections({
             {deliverySteps.map((step, index) => (
               <TiltCard key={step.title} className={styles.stepCard}>
                 <div className={styles.stepInner}>
-                  <span className={styles.stepNumber} aria-hidden="true">
+                  <span className={styles.stepWatermark} aria-hidden="true">
                     {toLocalizedDigits(index + 1, fa)}
                   </span>
+                  <div className={styles.stepHead}>
+                    <span className={styles.stepIconBadge} aria-hidden="true">
+                      <StepIcon index={index} />
+                    </span>
+                    <span className={styles.stepNumber}>
+                      {fa ? `قدم ${toLocalizedDigits(index + 1, true)}` : `Step ${index + 1}`}
+                    </span>
+                  </div>
                   <h3>{step.title}</h3>
                   <p>{step.body}</p>
                 </div>
@@ -560,10 +674,15 @@ export async function Landing3DSections({
           </div>
 
           <div className={styles.benefitsGrid}>
-            {benefits.map((item) => (
+            {benefits.map((item, index) => (
               <TiltCard key={item.title} className={styles.benefitCard}>
                 <div className={styles.benefitInner}>
-                  <span className={styles.benefitTag}>{item.tag}</span>
+                  <div className={styles.benefitHead}>
+                    <span className={styles.benefitIconBadge} aria-hidden="true">
+                      <BenefitIcon index={index} />
+                    </span>
+                    <span className={styles.benefitTag}>{item.tag}</span>
+                  </div>
                   <h3>{item.title}</h3>
                   <p>{item.body}</p>
                 </div>
