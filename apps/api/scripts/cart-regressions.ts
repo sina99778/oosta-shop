@@ -57,7 +57,13 @@ async function verifyPaidPendingResolution() {
         paymentRefId: "synthetic-ref",
         paidAt,
         items: {
-          create: { productId: product.id, planId: plan.id, quantity: 1, unitPrice: 1000, lineTotal: 1000 },
+          create: {
+            productId: product.id,
+            planId: plan.id,
+            quantity: 1,
+            unitPrice: 1000,
+            lineTotal: 1000,
+          },
         },
       },
       include: { items: true },
@@ -69,8 +75,13 @@ async function verifyPaidPendingResolution() {
   const deliverUrl = `/admin/orders/${order.id}/deliver-pending`;
   assert.equal((await post(deliverUrl, {}, {})).statusCode, 401);
   assert.equal(
-    (await post(deliverUrl, {}, { authorization: `Bearer ${signAccessToken({ sub: buyer.id, role: "USER" })}` }))
-      .statusCode,
+    (
+      await post(
+        deliverUrl,
+        {},
+        { authorization: `Bearer ${signAccessToken({ sub: buyer.id, role: "USER" })}` },
+      )
+    ).statusCode,
     403,
   );
   assert.equal((await post(deliverUrl, {}, { "x-api-key": key.raw })).statusCode, 403);
@@ -83,7 +94,12 @@ async function verifyPaidPendingResolution() {
     "PAID_PENDING_FULFILLMENT",
   );
   const unit = await prisma.inventoryItem.create({
-    data: { productId: product.id, planId: plan.id, type: "ACCOUNT", accountEmail: "pending@example.invalid" },
+    data: {
+      productId: product.id,
+      planId: plan.id,
+      type: "ACCOUNT",
+      accountEmail: "pending@example.invalid",
+    },
   });
   const delivered = await post(deliverUrl, {});
   assert.equal(delivered.statusCode, 200, delivered.body);
@@ -107,14 +123,20 @@ async function verifyPaidPendingResolution() {
   });
   const refundUrl = `/admin/orders/${refundable.id}/refund-pending`;
   assert.equal((await post(refundUrl, {})).statusCode, 400, "Refund needs a reference");
-  assert.equal((await post(refundUrl, { tracking: "REF-1" }, { "x-api-key": key.raw })).statusCode, 403);
+  assert.equal(
+    (await post(refundUrl, { tracking: "REF-1" }, { "x-api-key": key.raw })).statusCode,
+    403,
+  );
   const refunded = await post(refundUrl, { tracking: "REF-PENDING-1" });
   assert.equal(refunded.statusCode, 200, refunded.body);
   assert.equal(
     (await prisma.order.findUniqueOrThrow({ where: { id: refundable.id } })).paymentStatus,
     "REFUNDED",
   );
-  assert.equal((await prisma.inventoryItem.findUniqueOrThrow({ where: { id: held.id } })).status, "AVAILABLE");
+  assert.equal(
+    (await prisma.inventoryItem.findUniqueOrThrow({ where: { id: held.id } })).status,
+    "AVAILABLE",
+  );
   assert.equal((await post(refundUrl, { tracking: "REF-PENDING-2" })).statusCode, 409);
   const supplierOrder = await pendingOrder();
   await prisma.supplierFulfillment.create({
@@ -133,11 +155,14 @@ async function verifyPaidPendingResolution() {
     },
   });
   assert.equal(
-    (await post(`/admin/orders/${supplierOrder.id}/refund-pending`, { tracking: "REF-SUP-1" })).statusCode,
+    (await post(`/admin/orders/${supplierOrder.id}/refund-pending`, { tracking: "REF-SUP-1" }))
+      .statusCode,
     409,
     "Supplier orders use the debit-aware supplier tools",
   );
-  console.log("PASS: admin delivers or refunds paid internal orders awaiting fulfilment; denied and replayed actions are rejected");
+  console.log(
+    "PASS: admin delivers or refunds paid internal orders awaiting fulfilment; denied and replayed actions are rejected",
+  );
 }
 
 async function main() {
@@ -248,27 +273,53 @@ async function main() {
   });
   assert.equal(preview.statusCode, 200, preview.body);
   assert.match(String(preview.headers["cache-control"]), /private.*no-store/);
-  assert.deepEqual(preview.json().items, [{
-    planId: plans[0].id, productId: product.id, product: product.name, slug: product.slug,
-    image: null, hasImage: false, label: plans[0].label,
-    availability: "LOCAL_STOCK", currency: plans[0].currency, amount: 2000000, indicativePrice: null,
-  }]);
-  assert.equal((await inject(app, {
-    method: "GET", url: "/cart/guest-preview?planIds=" +
-      Array.from({ length: 11 }, (_, i) => `plan${i}`).join(","),
-  })).statusCode, 400);
-  assert.equal((await inject(app, {
-    method: "GET", url: "/cart/guest-preview?planIds=abc,abc",
-  })).statusCode, 400);
+  assert.deepEqual(preview.json().items, [
+    {
+      planId: plans[0].id,
+      productId: product.id,
+      product: product.name,
+      slug: product.slug,
+      image: null,
+      hasImage: false,
+      label: plans[0].label,
+      availability: "LOCAL_STOCK",
+      currency: plans[0].currency,
+      amount: 2000000,
+      indicativePrice: null,
+    },
+  ]);
+  assert.equal(
+    (
+      await inject(app, {
+        method: "GET",
+        url:
+          "/cart/guest-preview?planIds=" +
+          Array.from({ length: 11 }, (_, i) => `plan${i}`).join(","),
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (
+      await inject(app, {
+        method: "GET",
+        url: "/cart/guest-preview?planIds=abc,abc",
+      })
+    ).statusCode,
+    400,
+  );
   const wrongSession = await call(
-    "POST", "/cart/items", { planId: plans[0].id, expectedCustomerId: buyer.id }, other,
+    "POST",
+    "/cart/items",
+    { planId: plans[0].id, expectedCustomerId: buyer.id },
+    other,
   );
   assert.equal(wrongSession.statusCode, 403);
   assert.equal(wrongSession.json().error.code, "CART_SESSION_CHANGED");
   assert.equal((await add(plans[0].id, admin)).statusCode, 403);
-  const first = getId(await call(
-    "POST", "/cart/items", { planId: plans[0].id, expectedCustomerId: buyer.id },
-  ));
+  const first = getId(
+    await call("POST", "/cart/items", { planId: plans[0].id, expectedCustomerId: buyer.id }),
+  );
   const second = getId(await add(plans[1].id));
   const expires = getId(await add(plans[2].id));
   assert(Date.parse(first.expiresAt) - Date.now() > CART_LIFETIME - 30000);
@@ -316,6 +367,22 @@ async function main() {
   };
   assert.equal((await call("POST", path + "/pay", payment, other)).statusCode, 404);
   assert.equal((await call("POST", path + "/pay", { ...payment, total: "1" })).statusCode, 409);
+  // Card-to-card switched off from the admin panel: the review stops offering it and a
+  // stale checkout tab cannot still create a card-to-card order.
+  await prisma.siteSetting.update({ where: { key: "pay.cardEnabled" }, data: { value: "false" } });
+  const cardOffReview = await call("POST", path + "/review", breakdown);
+  assert.equal(cardOffReview.statusCode, 200, cardOffReview.body);
+  assert.equal(cardOffReview.json().invoice.methods.cardToCard, false);
+  const ordersBeforeCardOff = await prisma.order.count();
+  const cardOffPay = await call("POST", path + "/pay", {
+    ...payment,
+    revision: cardOffReview.json().invoice.revision,
+  });
+  assert.equal(cardOffPay.statusCode, 409, cardOffPay.body);
+  assert.equal(cardOffPay.json().error.code, "METHOD_UNAVAILABLE");
+  assert.equal(await prisma.order.count(), ordersBeforeCardOff);
+  await prisma.siteSetting.update({ where: { key: "pay.cardEnabled" }, data: { value: "true" } });
+  console.log("PASS: disabled card-to-card is hidden from review and refused at payment");
 
   await prisma.productPlan.update({ where: { id: plans[0].id }, data: { price: 3000000 } });
   await prisma.productPlan.update({ where: { id: plans[1].id }, data: { price: 2000000 } });
@@ -959,7 +1026,12 @@ async function main() {
   assert.equal(secondMetricReview.statusCode, 200, secondMetricReview.body);
   assert.equal(await stepCount("cart_invoice_reviewed"), beforeReview + 2);
 
-  const failedMetricReview = await call("POST", metricPath + "/review", { code: "WRONG" }, metricBuyer);
+  const failedMetricReview = await call(
+    "POST",
+    metricPath + "/review",
+    { code: "WRONG" },
+    metricBuyer,
+  );
   assert.notEqual(failedMetricReview.statusCode, 200);
   assert.equal(await stepCount("cart_invoice_reviewed"), beforeReview + 2);
 
@@ -1111,7 +1183,12 @@ async function main() {
     (await call("POST", `/orders/${pendingDigipayOrder.id}/cancel`, {}, other)).statusCode,
     404,
   );
-  const cancelRes = await call("POST", `/orders/${pendingDigipayOrder.id}/cancel`, {}, digipayBuyer);
+  const cancelRes = await call(
+    "POST",
+    `/orders/${pendingDigipayOrder.id}/cancel`,
+    {},
+    digipayBuyer,
+  );
   assert.equal(cancelRes.statusCode, 200, cancelRes.body);
   assert.equal(cancelRes.json().paymentStatus, "EXPIRED");
   assert.equal(
@@ -1180,12 +1257,10 @@ async function main() {
     null,
   );
   const reviewFlag = async (id: string) =>
-    (
-      (await prisma.order.findUniqueOrThrow({ where: { id } })).paymentMetadata as {
-        paymentReviewRequired?: boolean;
-        digipayTracking?: { trackingCode?: string };
-      } | null
-    ) ?? {};
+    ((await prisma.order.findUniqueOrThrow({ where: { id } })).paymentMetadata as {
+      paymentReviewRequired?: boolean;
+      digipayTracking?: { trackingCode?: string };
+    } | null) ?? {};
   assert.equal(
     (await reviewFlag(staleDigipayOrder.id)).paymentReviewRequired,
     true,
@@ -1270,12 +1345,7 @@ async function main() {
       (await reviewFlag(rejected.id)).digipayTracking?.trackingCode,
       "trk-" + rejected.id.slice(-6),
     );
-    const cancelUnderReview = await call(
-      "POST",
-      `/orders/${rejected.id}/cancel`,
-      {},
-      digipayBuyer,
-    );
+    const cancelUnderReview = await call("POST", `/orders/${rejected.id}/cancel`, {}, digipayBuyer);
     assert.equal(cancelUnderReview.statusCode, 409, cancelUnderReview.body);
     assert.equal(cancelUnderReview.json().error.code, "PAYMENT_UNCONFIRMED");
     verifyMode = "outage";

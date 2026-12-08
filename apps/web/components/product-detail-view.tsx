@@ -23,6 +23,7 @@ import { VariantSelector } from "./variant-selector";
 import { SupplierQuotePanel } from "./supplier-quote-panel";
 import { StockAlertButton } from "./stock-alert-button";
 import { CartAddedNotice } from "./checkout-ui";
+import { TrustIcon, trustItems } from "./home-trust";
 import layout from "./product-detail.module.css";
 import { consumePlanReturn, trackGaAddToCart, trackStorefrontStep } from "@/lib/storefront-metrics";
 import styles from "./shop.module.css";
@@ -433,464 +434,523 @@ export function ProductDetailView({
 
   return (
     <Container className={styles.detail}>
-      {/* Breadcrumb */}
-      <nav
-        aria-label={locale === "fa" ? "مسیر صفحه" : "Breadcrumb"}
-        className={cn("flex flex-wrap items-center text-muted", styles.detailBreadcrumb)}
-      >
-        <Link href={`/${locale}`} className="hover:text-foreground">
-          {dict.nav.home}
-        </Link>
-        <span aria-hidden="true">/</span>
-        <Link
-          href={`/${locale}/products?category=${product.category.slug}`}
-          className="hover:text-foreground"
+      {/* Dark product stage: glowing logo, plan picker and buy box, then the payment promises. */}
+      <div className={cn("dark", layout.stage)}>
+        {/* Breadcrumb */}
+        <nav
+          aria-label={locale === "fa" ? "مسیر صفحه" : "Breadcrumb"}
+          className={cn("flex flex-wrap items-center text-muted", styles.detailBreadcrumb)}
         >
-          {localizeCategoryName(product.category.slug, product.category.name, locale)}
-        </Link>
-        <span aria-hidden="true">/</span>
-        <span className="text-foreground" aria-current="page">
-          <bdi>{product.name}</bdi>
-        </span>
-      </nav>
+          <Link href={`/${locale}`} className="hover:text-foreground">
+            {dict.nav.home}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link
+            href={`/${locale}/products?category=${product.category.slug}`}
+            className="hover:text-foreground"
+          >
+            {localizeCategoryName(product.category.slug, product.category.name, locale)}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="text-foreground" aria-current="page">
+            <bdi>{product.name}</bdi>
+          </span>
+        </nav>
 
-      <div className={layout.overview}>
-        {/* Info */}
-        <div className={cn(layout.intro, styles.detailInfo)}>
-          <div className={layout.head}>
-            <div
-              className={layout.tile}
-              data-kind={images.length ? "image" : "mark"}
-              data-cover={showingCover ? "true" : undefined}
-            >
-              {images.length ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={images[activeImage] ?? images[0]}
-                  fetchPriority="high"
-                  alt={product.name}
-                />
-              ) : (
-                <span aria-hidden="true">{monogram(product.name)}</span>
-              )}
-            </div>
-            <div className={layout.headText}>
-              <div className={layout.chips}>
-                <Badge tone="muted">{product.category.name}</Badge>
-                {product.isFeatured && <Badge tone="primary">{t.featured}</Badge>}
-                {plan?.onSale && (
-                  <Badge tone="sale">
-                    {new Intl.NumberFormat(localeFa ? "fa-IR" : "en-US", {
-                      style: "percent",
-                    }).format(plan.discountPercent / 100)}{" "}
-                    {t.off}
-                  </Badge>
+        <div className={layout.overview}>
+          {/* Info */}
+          <div className={cn(layout.intro, styles.detailInfo)}>
+            <div className={layout.head}>
+              <div className={layout.halo}>
+                <div
+                  className={layout.tile}
+                  data-kind={images.length ? "image" : "mark"}
+                  data-cover={showingCover ? "true" : undefined}
+                >
+                  {images.length ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={images[activeImage] ?? images[0]}
+                      fetchPriority="high"
+                      alt={product.name}
+                    />
+                  ) : (
+                    <span aria-hidden="true">{monogram(product.name)}</span>
+                  )}
+                  <span className={layout.foil} aria-hidden="true" />
+                </div>
+                {plan?.variant && (
+                  <span className={layout.haloBadge} data-pos="top">
+                    {plan.variant.delivery === "AUTOMATIC"
+                      ? localeFa
+                        ? "تحویل خودکار"
+                        : "Automatic delivery"
+                      : localeFa
+                        ? "تحویل دستی"
+                        : "Manual delivery"}
+                  </span>
+                )}
+                {plan && availabilityOf(plan) === "LOCAL_STOCK" && plan.availableStock <= 5 && (
+                  <span className={layout.haloBadge} data-pos="bottom">
+                    {numbers.format(plan.availableStock)} {t.left}
+                  </span>
                 )}
               </div>
-              <h1 className={layout.title}>
-                <bdi>{product.name}</bdi>
-              </h1>
-              {product.rating.count > 0 && (
-                <p className={layout.rating}>
-                  <span aria-hidden="true">{stars(product.rating.average)}</span>{" "}
-                  <span>
-                    {numbers.format(product.rating.average)} ·{" "}
-                    {numbers.format(product.rating.count)} {t.reviewsCount}
-                  </span>
-                </p>
-              )}
+              <div className={layout.headText}>
+                <div className={layout.chips}>
+                  <Badge tone="muted">{product.category.name}</Badge>
+                  {product.isFeatured && <Badge tone="primary">{t.featured}</Badge>}
+                  {plan?.onSale && (
+                    <Badge tone="sale">
+                      {new Intl.NumberFormat(localeFa ? "fa-IR" : "en-US", {
+                        style: "percent",
+                      }).format(plan.discountPercent / 100)}{" "}
+                      {t.off}
+                    </Badge>
+                  )}
+                </div>
+                <h1 className={layout.title}>
+                  <bdi>{product.name}</bdi>
+                </h1>
+                {product.rating.count > 0 && (
+                  <p className={layout.rating}>
+                    <span aria-hidden="true">{stars(product.rating.average)}</span>{" "}
+                    <span>
+                      {numbers.format(product.rating.average)} ·{" "}
+                      {numbers.format(product.rating.count)} {t.reviewsCount}
+                    </span>
+                  </p>
+                )}
+              </div>
             </div>
+
+            {product.shortDescription && <p className={layout.lead}>{product.shortDescription}</p>}
+
+            {images.length > 1 && (
+              <div className={layout.thumbs}>
+                {images.map((src, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={`${product.name} — ${numbers.format(i + 1)}`}
+                    aria-pressed={activeImage === i}
+                    data-cover={primaryImage && i === 0 ? "true" : undefined}
+                    onClick={() => setActiveImage(i)}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src} alt="" width={88} height={88} loading="lazy" decoding="async" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {product.shortDescription && <p className={layout.lead}>{product.shortDescription}</p>}
-
-          {images.length > 1 && (
-            <div className={layout.thumbs}>
-              {images.map((src, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  aria-label={`${product.name} — ${numbers.format(i + 1)}`}
-                  aria-pressed={activeImage === i}
-                  data-cover={primaryImage && i === 0 ? "true" : undefined}
-                  onClick={() => setActiveImage(i)}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt="" width={88} height={88} loading="lazy" decoding="async" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Purchase summary */}
-        <aside className={layout.purchase} aria-labelledby="purchase-title">
-          <Card className={cn(layout.purchaseCard, styles.planCard)}>
-            <div className={layout.purchaseHead}>
-              <span>{localeFa ? "پلن انتخاب‌شده" : "Selected plan"}</span>
-              {plan && canBuy && (
-                <span className={layout.ready}>
-                  {localeFa ? "آمادهٔ خرید" : "Ready to purchase"}
-                </span>
-              )}
-            </div>
-            <h2 id="purchase-title" className={layout.purchaseTitle}>
-              {plan ? (
-                <bdi>{planDisplayLabel(plan.label, localeFa)}</bdi>
-              ) : localeFa ? (
-                "هنوز پلنی انتخاب نشده"
-              ) : (
-                "No plan selected yet"
-              )}
-            </h2>
-            {plan && (
-              <div className={layout.purchaseBadges} aria-live="polite">
-                <Badge tone={availabilityOf(plan) === "LOCAL_STOCK" ? "success" : "muted"}>
-                  {supplierInquiry
-                    ? localeFa
-                      ? "هماهنگی با پشتیبانی"
-                      : "Order through support"
-                    : availabilityLabel(plan, locale)}
-                </Badge>
-                {plan.onSale && !plan.quoteRequired && (
-                  <span className={layout.oldPrice}>
-                    {formatPrice(plan.price, plan.currency, locale)}
+          {/* Purchase summary */}
+          <aside className={layout.purchase} aria-labelledby="purchase-title">
+            <Card className={cn(layout.purchaseCard, styles.planCard)}>
+              <div className={layout.purchaseHead}>
+                <span>{localeFa ? "پلن انتخاب‌شده" : "Selected plan"}</span>
+                {plan && canBuy && (
+                  <span className={layout.ready}>
+                    {localeFa ? "آمادهٔ خرید" : "Ready to purchase"}
                   </span>
                 )}
               </div>
-            )}
-            {/* Price */}
-            {(supplierStock || plan?.supplierStockUnconfirmed) && (
-              <div className="mt-2" aria-live="polite">
-                <IndicativePriceLabel
-                  price={supplierStock ? plan.indicativePrice : null}
-                  locale={locale}
-                />
-              </div>
-            )}
-            {plan && !plan.quoteRequired && (
-              <p className={cn(layout.price, styles.detailPrice)}>
-                <bdi>{formatPrice(plan.effectivePrice, plan.currency, locale)}</bdi>
-              </p>
-            )}
-
-            {trustSummary && (
-              <dl
-                className={layout.trustSummary}
-                aria-label={
-                  localeFa ? "خلاصهٔ ضمانت و تحویل پلن" : "Plan warranty and delivery summary"
-                }
-              >
-                <div className={layout.trustSummaryRow}>
-                  <ClockIcon />
-                  <dt>{localeFa ? "دسترسی و مدت" : "Access & term"}</dt>
-                  <dd>{trustSummary.access}</dd>
-                </div>
-                <div className={layout.trustSummaryRow}>
-                  <BoltIcon />
-                  <dt>{localeFa ? "روش تحویل" : "Delivery"}</dt>
-                  <dd>
+              <h2 id="purchase-title" className={layout.purchaseTitle}>
+                {plan ? (
+                  <bdi>{planDisplayLabel(plan.label, localeFa)}</bdi>
+                ) : localeFa ? (
+                  "هنوز پلنی انتخاب نشده"
+                ) : (
+                  "No plan selected yet"
+                )}
+              </h2>
+              {plan && (
+                <div className={layout.purchaseBadges} aria-live="polite">
+                  <Badge tone={availabilityOf(plan) === "LOCAL_STOCK" ? "success" : "muted"}>
                     {supplierInquiry
                       ? localeFa
-                        ? "هماهنگی از طریق پشتیبانی تلگرام"
-                        : "Arranged via Telegram support"
-                      : trustSummary.delivery}
-                  </dd>
+                        ? "هماهنگی با پشتیبانی"
+                        : "Order through support"
+                      : availabilityLabel(plan, locale)}
+                  </Badge>
+                  {plan.onSale && !plan.quoteRequired && (
+                    <span className={layout.oldPrice}>
+                      {formatPrice(plan.price, plan.currency, locale)}
+                    </span>
+                  )}
                 </div>
-                <div className={layout.trustSummaryRow}>
-                  <ShieldIcon />
-                  <dt>{localeFa ? "ضمانت" : "Warranty"}</dt>
-                  <dd>
-                    <span>{trustSummary.warranty}</span>
-                    {" · "}
-                    <Link href={`/${locale}/p/return-policy`}>
-                      {localeFa ? "شرایط ضمانت" : "Warranty terms"}
-                    </Link>
-                  </dd>
+              )}
+              {/* Price */}
+              {(supplierStock || plan?.supplierStockUnconfirmed) && (
+                <div className="mt-2" aria-live="polite">
+                  <IndicativePriceLabel
+                    price={supplierStock ? plan.indicativePrice : null}
+                    locale={locale}
+                  />
                 </div>
-                <div className={layout.trustSummaryRow}>
-                  <ChatIcon />
-                  <dt>{localeFa ? "پشتیبانی" : "Support"}</dt>
-                  <dd>
-                    <Link href={`/${locale}/p/contact`}>
-                      {localeFa ? "راه‌های تماس و پیگیری سفارش" : "Contact & order support"}
-                    </Link>
-                    {supportHref && (
-                      <>
-                        {" · "}
-                        <a href={supportHref} target="_blank" rel="noopener noreferrer">
-                          {localeFa ? "تلگرام پیش از خرید" : "Pre-sale Telegram"}
-                        </a>
-                      </>
-                    )}
-                  </dd>
-                </div>
-              </dl>
-            )}
+              )}
+              {plan && !plan.quoteRequired && (
+                <p className={cn(layout.price, styles.detailPrice)}>
+                  <bdi>{formatPrice(plan.effectivePrice, plan.currency, locale)}</bdi>
+                </p>
+              )}
 
-            {plan &&
-              !supplierInquiry &&
-              availabilityOf(plan) === "OUT_OF_STOCK" &&
-              user?.role !== "ADMIN" && (
-                <StockAlertButton
-                  key={`alert:${plan.id}:${token ?? ""}`}
-                  planId={plan.id}
-                  locale={locale}
-                  loginPath={loginPath}
-                  token={user?.role === "USER" ? token : null}
-                  purchaseSummary={purchaseSummary}
-                />
-              )}
-            {inStockAlternative && (
-              <div className="mt-3 rounded-xl border border-border bg-surface/60 p-3 text-sm">
-                <Link
-                  href={`/${locale}/products/${encodeURIComponent(inStockAlternative.slug)}`}
-                  className="font-medium text-primary hover:underline"
-                >
-                  {localeFa
-                    ? `در حال حاضر قابل خرید آنلاین: ${inStockAlternative.name} ←`
-                    : `Available for online purchase now: ${inStockAlternative.name} →`}
-                </Link>
-              </div>
-            )}
-            {plan?.quoteRequired &&
-              !plan.supplierInquiryOnly &&
-              availabilityOf(plan) === "ON_REQUEST" && (
-                <SupplierQuotePanel
-                  key={`quote:${plan.id}:${JSON.stringify(plan.variant)}:${token ?? "anonymous"}`}
-                  plan={plan}
-                  token={token}
-                  locale={locale}
-                  loginPath={loginPath}
-                />
-              )}
-            {plan && availabilityOf(plan) === "LOCAL_STOCK" && plan.availableStock <= 5 && (
-              <p className="mt-3 text-sm text-danger">
-                {plan.availableStock.toLocaleString(locale)} {t.left}
-              </p>
-            )}
-            {(canBuy || supplierCart) && (
-              <div className={layout.buy}>
-                {inviteEmailRequired && (
-                  <div className="mt-4 grid gap-1.5">
-                    <label htmlFor="invite-email" className="text-sm font-medium text-foreground">
-                      {localeFa ? "ایمیل دریافت دعوت‌نامه" : "Invite email"}
-                    </label>
-                    <Input
-                      id="invite-email"
-                      type="email"
-                      dir="ltr"
-                      autoComplete="email"
-                      placeholder="name@example.com"
-                      value={inviteEmailValue}
-                      onChange={(e) => {
-                        setInviteEmail(e.target.value);
-                        if (buyError) setBuyError(null);
-                      }}
-                      disabled={buying}
-                      maxLength={254}
-                    />
-                    <p className="text-xs leading-6 text-muted">
-                      {localeFa
-                        ? "پس از تأیید پرداخت، دعوت‌نامهٔ فعال‌سازی به‌طور خودکار برای همین ایمیل ثبت و ارسال می‌شود."
-                        : "After payment approval, the activation invite is sent automatically to this email."}
-                    </p>
-                  </div>
-                )}
-                <ProductPurchaseAction
-                  key={`buy:${plan?.id ?? ""}`}
-                  locale={locale}
-                  summary={purchaseSummary}
-                  feedback={
-                    buyError && (
-                      <p role="alert" className="text-sm text-danger">
-                        {buyError}
-                      </p>
-                    )
+              {trustSummary && (
+                <dl
+                  className={layout.trustSummary}
+                  aria-label={
+                    localeFa ? "خلاصهٔ ضمانت و تحویل پلن" : "Plan warranty and delivery summary"
                   }
                 >
-                  <Button
-                    type="button"
-                    size="lg"
-                    disabled={buying || authLoading}
-                    onClick={addToCart}
-                  >
-                    {buying ? <Spinner /> : null}
-                    {localeFa ? "افزودن به سبد خرید" : "Add to cart"}
-                  </Button>
-                </ProductPurchaseAction>
-                {addedToCart && (
-                  <CartAddedNotice locale={locale} onContinue={() => setAddedToCart(false)} />
-                )}
-                {!authLoading && !user && (
-                  <p className="text-xs leading-6 text-primary">
-                    {localeFa
-                      ? "۱۵٪ تخفیف اولین خرید پس از ثبت‌نام (اعمال خودکار در فاکتور)"
-                      : "15% off your first purchase after sign-up (auto-applied on invoice)"}
-                  </p>
-                )}
-                <p className={layout.purchaseNote}>
-                  {plan.variant?.delivery === "MANUAL"
-                    ? localeFa
-                      ? "تحویل دستی: حداکثر ۲ ساعت در ساعات کاری (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
-                      : "Manual delivery: up to 2h (09:00–21:00) · Refund if undelivered: within 72 business hours"
-                    : payment && !payment.online
-                      ? localeFa
-                        ? "تحویل خودکار پس از تأیید پرداخت (درگاه اقساطی دیجی‌پی آنی · کارت‌به‌کارت در ساعات ۹ تا ۲۱ حدود ۳۰ دقیقه) · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
-                        : "Automatic delivery after payment approval (instant via DigiPay · ~30 min for card transfer during 09:00–21:00) · Refund if undelivered: within 72 business hours"
-                      : localeFa
-                        ? "بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
-                        : "Refund if undelivered: within 72 business hours"}
-                </p>
-              </div>
-            )}
-            {supplierCart && (
-              <p className={layout.purchaseNote}>
-                {localeFa
-                  ? "قیمت تا پایان مهلت فاکتور برایت ثابت است."
-                  : "Your price stays locked until the invoice expires."}
-              </p>
-            )}
-            {supplierInquiry && (
-              <div className={layout.buy}>
-                <Link
-                  href={supportHref || `/${locale}/p/contact`}
-                  target={supportHref ? "_blank" : undefined}
-                  rel={supportHref ? "noopener noreferrer" : undefined}
-                  className="oosta-button inline-flex min-h-11 w-full items-center justify-center px-4"
-                  data-button-variant="primary"
-                >
-                  {localeFa
-                    ? supportHref
-                      ? "هماهنگی سفارش در تلگرام"
-                      : "هماهنگی سفارش با پشتیبانی"
-                    : supportHref
-                      ? "Arrange your order on Telegram"
-                      : "Arrange your order with support"}
-                </Link>
-                <p className={layout.purchaseNote}>
-                  {localeFa
-                    ? "پیش از پرداخت، موجودی، قیمت و شرایط فعال‌سازی را با پشتیبانی نهایی کنید."
-                    : "Confirm availability, price, and activation requirements with support before payment."}
-                </p>
-              </div>
-            )}
+                  <div className={layout.trustSummaryRow}>
+                    <ClockIcon />
+                    <dt>{localeFa ? "دسترسی و مدت" : "Access & term"}</dt>
+                    <dd>{trustSummary.access}</dd>
+                  </div>
+                  <div className={layout.trustSummaryRow}>
+                    <BoltIcon />
+                    <dt>{localeFa ? "روش تحویل" : "Delivery"}</dt>
+                    <dd>
+                      {supplierInquiry
+                        ? localeFa
+                          ? "هماهنگی از طریق پشتیبانی تلگرام"
+                          : "Arranged via Telegram support"
+                        : trustSummary.delivery}
+                    </dd>
+                  </div>
+                  <div className={layout.trustSummaryRow}>
+                    <ShieldIcon />
+                    <dt>{localeFa ? "ضمانت" : "Warranty"}</dt>
+                    <dd>
+                      <span>{trustSummary.warranty}</span>
+                      {" · "}
+                      <Link href={`/${locale}/p/return-policy`}>
+                        {localeFa ? "شرایط ضمانت" : "Warranty terms"}
+                      </Link>
+                    </dd>
+                  </div>
+                  <div className={layout.trustSummaryRow}>
+                    <ChatIcon />
+                    <dt>{localeFa ? "پشتیبانی" : "Support"}</dt>
+                    <dd>
+                      <Link href={`/${locale}/p/contact`}>
+                        {localeFa ? "راه‌های تماس و پیگیری سفارش" : "Contact & order support"}
+                      </Link>
+                      {supportHref && (
+                        <>
+                          {" · "}
+                          <a href={supportHref} target="_blank" rel="noopener noreferrer">
+                            {localeFa ? "تلگرام پیش از خرید" : "Pre-sale Telegram"}
+                          </a>
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              )}
 
-            {plan && !plan.quoteRequired && availabilityOf(plan) === "LOCAL_STOCK" && !canBuy && (
-              <p role="status" className={layout.purchaseNote}>
-                {localeFa
-                  ? "خرید این پلن فعلاً فعال نیست."
-                  : "Checkout is currently unavailable for this plan."}
-              </p>
-            )}
-          </Card>
-        </aside>
-
-        {/* Plan picker */}
-        <section className={layout.choose} aria-labelledby="plan-choose-title">
-          <h2 id="plan-choose-title">{t.perPlan}</h2>
-          {staleSelection && (
-            <p role="alert" className="mt-3 text-sm text-danger">
-              {localeFa
-                ? "پلن قبلی دیگر در دسترس نیست. یک پلن را دوباره انتخاب کن."
-                : "Your previous plan is unavailable. Please choose a plan again."}
-            </p>
-          )}
-          {waitingChatgptPlus && waitingChatgptPlus.id !== activePlanId && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface/60 p-3 text-sm">
-              <span>
-                {localeFa
-                  ? "پلن ChatGPT Plus موقتاً ناموجود است."
-                  : "ChatGPT Plus is temporarily out of stock."}
-              </span>
-              <button
-                type="button"
-                onClick={() => selectPlan(waitingChatgptPlus.id)}
-                className="font-semibold text-primary underline underline-offset-4"
-              >
-                {localeFa ? "خبرم کن (انتخاب Plus)" : "Notify me (select Plus)"}
-              </button>
-            </div>
-          )}
-          {product.plans.length > 0 && planPicker}
-          {waitingGeminiPlus && waitingGeminiPlus.id !== activePlanId && (
-            <Link
-              href={`/${locale}/products/${slug}?plan=${encodeURIComponent(waitingGeminiPlus.id)}`}
-              className="text-sm font-semibold text-primary underline underline-offset-4"
-              onClick={() => setSelectedPlan(undefined)}
-            >
-              {localeFa ? "اعلان موجودی Gemini Plus" : "Gemini Plus stock alert"}
-            </Link>
-          )}
-          {plan && (plan.activationTerms || plan.variant) && (
-            <details key={`terms:${plan.id}`} className={layout.termsBox}>
-              <summary className="oosta-disclosure min-h-12 p-4 text-sm font-medium">
-                {plan.activationTerms
-                  ? locale === "fa"
-                    ? "شرایط و ضوابط فعال‌سازی این پلن"
-                    : "Activation rules and plan terms"
-                  : locale === "fa"
-                    ? "شرایط اشتراک انتخاب‌شده"
-                    : "Selected subscription terms"}
-              </summary>
-              <div className="space-y-3 border-t border-border p-4 text-sm leading-7">
-                {plan.activationTerms ? (
-                  <Markdown
-                    text={plan.activationTerms.replace(
-                      "پیش‌نیاز اختصاصی دیگری برای این گزینه از متن عرضه قابل تأیید نبود. اگر شرط خاصی برای حساب، منطقه یا دستگاه داری، قبل از خرید از پشتیبانی بپرس.",
-                      "اگر دربارهٔ شرایط حساب، منطقه یا دستگاه سؤال دارید، پیش از خرید از پشتیبانی بپرسید.",
-                    )}
+              {plan &&
+                !supplierInquiry &&
+                availabilityOf(plan) === "OUT_OF_STOCK" &&
+                user?.role !== "ADMIN" && (
+                  <StockAlertButton
+                    key={`alert:${plan.id}:${token ?? ""}`}
+                    planId={plan.id}
+                    locale={locale}
+                    loginPath={loginPath}
+                    token={user?.role === "USER" ? token : null}
+                    purchaseSummary={purchaseSummary}
                   />
-                ) : (
-                  <p className="text-muted">
-                    {locale === "fa"
-                      ? "اگر برای فعال‌سازی به کمک نیاز دارید، شمارهٔ سفارش و شرح مشکل را در تیکت بنویسید. رمز عبور یا کد تأیید را ارسال نکنید."
-                      : "For support, include the order number and error description in a ticket. Keep passwords and verification codes out of tickets."}
-                  </p>
                 )}
+              {inStockAlternative && (
+                <div className="mt-3 rounded-xl border border-border bg-surface/60 p-3 text-sm">
+                  <Link
+                    href={`/${locale}/products/${encodeURIComponent(inStockAlternative.slug)}`}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {localeFa
+                      ? `در حال حاضر قابل خرید آنلاین: ${inStockAlternative.name} ←`
+                      : `Available for online purchase now: ${inStockAlternative.name} →`}
+                  </Link>
+                </div>
+              )}
+              {plan?.quoteRequired &&
+                !plan.supplierInquiryOnly &&
+                availabilityOf(plan) === "ON_REQUEST" && (
+                  <SupplierQuotePanel
+                    key={`quote:${plan.id}:${JSON.stringify(plan.variant)}:${token ?? "anonymous"}`}
+                    plan={plan}
+                    token={token}
+                    locale={locale}
+                    loginPath={loginPath}
+                  />
+                )}
+              {plan && availabilityOf(plan) === "LOCAL_STOCK" && plan.availableStock <= 5 && (
+                <p className="mt-3 text-sm text-danger">
+                  {plan.availableStock.toLocaleString(locale)} {t.left}
+                </p>
+              )}
+              {(canBuy || supplierCart) && (
+                <div className={layout.buy}>
+                  {inviteEmailRequired && (
+                    <div className="mt-4 grid gap-1.5">
+                      <label htmlFor="invite-email" className="text-sm font-medium text-foreground">
+                        {localeFa ? "ایمیل دریافت دعوت‌نامه" : "Invite email"}
+                      </label>
+                      <Input
+                        id="invite-email"
+                        type="email"
+                        dir="ltr"
+                        autoComplete="email"
+                        placeholder="name@example.com"
+                        value={inviteEmailValue}
+                        onChange={(e) => {
+                          setInviteEmail(e.target.value);
+                          if (buyError) setBuyError(null);
+                        }}
+                        disabled={buying}
+                        maxLength={254}
+                      />
+                      <p className="text-xs leading-6 text-muted">
+                        {localeFa
+                          ? "پس از تأیید پرداخت، دعوت‌نامهٔ فعال‌سازی به‌طور خودکار برای همین ایمیل ثبت و ارسال می‌شود."
+                          : "After payment approval, the activation invite is sent automatically to this email."}
+                      </p>
+                    </div>
+                  )}
+                  <ProductPurchaseAction
+                    key={`buy:${plan?.id ?? ""}`}
+                    locale={locale}
+                    summary={purchaseSummary}
+                    feedback={
+                      buyError && (
+                        <p role="alert" className="text-sm text-danger">
+                          {buyError}
+                        </p>
+                      )
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="lg"
+                      disabled={buying || authLoading}
+                      onClick={addToCart}
+                    >
+                      {buying ? <Spinner /> : null}
+                      {localeFa ? "افزودن به سبد خرید" : "Add to cart"}
+                    </Button>
+                  </ProductPurchaseAction>
+                  {addedToCart && (
+                    <CartAddedNotice locale={locale} onContinue={() => setAddedToCart(false)} />
+                  )}
+                  {!authLoading && !user && (
+                    <p className="text-xs leading-6 text-primary">
+                      {localeFa
+                        ? "۱۵٪ تخفیف اولین خرید پس از ثبت‌نام (اعمال خودکار در فاکتور)"
+                        : "15% off your first purchase after sign-up (auto-applied on invoice)"}
+                    </p>
+                  )}
+                  <p className={layout.purchaseNote}>
+                    {plan.variant?.delivery === "MANUAL"
+                      ? localeFa
+                        ? "تحویل دستی: حداکثر ۲ ساعت در ساعات کاری (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                        : "Manual delivery: up to 2h (09:00–21:00) · Refund if undelivered: within 72 business hours"
+                      : payment && !payment.online
+                        ? offlineDeliveryNote(payment, localeFa)
+                        : localeFa
+                          ? "بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                          : "Refund if undelivered: within 72 business hours"}
+                  </p>
+                </div>
+              )}
+              {supplierCart && (
+                <p className={layout.purchaseNote}>
+                  {localeFa
+                    ? "قیمت تا پایان مهلت فاکتور برایت ثابت است."
+                    : "Your price stays locked until the invoice expires."}
+                </p>
+              )}
+              {supplierInquiry && (
+                <div className={layout.buy}>
+                  <Link
+                    href={supportHref || `/${locale}/p/contact`}
+                    target={supportHref ? "_blank" : undefined}
+                    rel={supportHref ? "noopener noreferrer" : undefined}
+                    className="oosta-button inline-flex min-h-11 w-full items-center justify-center px-4"
+                    data-button-variant="primary"
+                  >
+                    {localeFa
+                      ? supportHref
+                        ? "هماهنگی سفارش در تلگرام"
+                        : "هماهنگی سفارش با پشتیبانی"
+                      : supportHref
+                        ? "Arrange your order on Telegram"
+                        : "Arrange your order with support"}
+                  </Link>
+                  <p className={layout.purchaseNote}>
+                    {localeFa
+                      ? "پیش از پرداخت، موجودی، قیمت و شرایط فعال‌سازی را با پشتیبانی نهایی کنید."
+                      : "Confirm availability, price, and activation requirements with support before payment."}
+                  </p>
+                </div>
+              )}
+
+              {plan && !plan.quoteRequired && availabilityOf(plan) === "LOCAL_STOCK" && !canBuy && (
+                <p role="status" className={layout.purchaseNote}>
+                  {localeFa
+                    ? "خرید این پلن فعلاً فعال نیست."
+                    : "Checkout is currently unavailable for this plan."}
+                </p>
+              )}
+            </Card>
+          </aside>
+
+          {/* Plan picker */}
+          <section className={layout.choose} aria-labelledby="plan-choose-title">
+            <h2 id="plan-choose-title">{t.perPlan}</h2>
+            {staleSelection && (
+              <p role="alert" className="mt-3 text-sm text-danger">
+                {localeFa
+                  ? "پلن قبلی دیگر در دسترس نیست. یک پلن را دوباره انتخاب کن."
+                  : "Your previous plan is unavailable. Please choose a plan again."}
+              </p>
+            )}
+            {waitingChatgptPlus && waitingChatgptPlus.id !== activePlanId && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface/60 p-3 text-sm">
+                <span>
+                  {localeFa
+                    ? "پلن ChatGPT Plus موقتاً ناموجود است."
+                    : "ChatGPT Plus is temporarily out of stock."}
+                </span>
                 <button
                   type="button"
-                  className="min-h-11 text-primary underline underline-offset-4"
-                  onClick={() => {
-                    setTab("description");
-                    requestAnimationFrame(() => {
-                      document
-                        .getElementById("product-tab-description")
-                        ?.focus({ preventScroll: true });
-                      document.getElementById("product-panel")?.scrollIntoView({ block: "start" });
-                    });
-                  }}
+                  onClick={() => selectPlan(waitingChatgptPlus.id)}
+                  className="font-semibold text-primary underline underline-offset-4"
                 >
-                  {locale === "fa"
-                    ? "خواندن توضیحات و شرایط کامل محصول"
-                    : "Read the full product description and terms"}
+                  {localeFa ? "خبرم کن (انتخاب Plus)" : "Notify me (select Plus)"}
                 </button>
               </div>
-            </details>
-          )}
-        </section>
+            )}
+            {product.plans.length > 0 && planPicker}
+            {waitingGeminiPlus && waitingGeminiPlus.id !== activePlanId && (
+              <Link
+                href={`/${locale}/products/${slug}?plan=${encodeURIComponent(waitingGeminiPlus.id)}`}
+                className="text-sm font-semibold text-primary underline underline-offset-4"
+                onClick={() => setSelectedPlan(undefined)}
+              >
+                {localeFa ? "اعلان موجودی Gemini Plus" : "Gemini Plus stock alert"}
+              </Link>
+            )}
+            {plan && (plan.activationTerms || plan.variant) && (
+              <details key={`terms:${plan.id}`} className={layout.termsBox}>
+                <summary className="oosta-disclosure min-h-12 p-4 text-sm font-medium">
+                  {plan.activationTerms
+                    ? locale === "fa"
+                      ? "شرایط و ضوابط فعال‌سازی این پلن"
+                      : "Activation rules and plan terms"
+                    : locale === "fa"
+                      ? "شرایط اشتراک انتخاب‌شده"
+                      : "Selected subscription terms"}
+                </summary>
+                <div className="space-y-3 border-t border-border p-4 text-sm leading-7">
+                  {plan.activationTerms ? (
+                    <Markdown
+                      text={plan.activationTerms.replace(
+                        "پیش‌نیاز اختصاصی دیگری برای این گزینه از متن عرضه قابل تأیید نبود. اگر شرط خاصی برای حساب، منطقه یا دستگاه داری، قبل از خرید از پشتیبانی بپرس.",
+                        "اگر دربارهٔ شرایط حساب، منطقه یا دستگاه سؤال دارید، پیش از خرید از پشتیبانی بپرسید.",
+                      )}
+                    />
+                  ) : (
+                    <p className="text-muted">
+                      {locale === "fa"
+                        ? "اگر برای فعال‌سازی به کمک نیاز دارید، شمارهٔ سفارش و شرح مشکل را در تیکت بنویسید. رمز عبور یا کد تأیید را ارسال نکنید."
+                        : "For support, include the order number and error description in a ticket. Keep passwords and verification codes out of tickets."}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="min-h-11 text-primary underline underline-offset-4"
+                    onClick={() => {
+                      setTab("description");
+                      requestAnimationFrame(() => {
+                        document
+                          .getElementById("product-tab-description")
+                          ?.focus({ preventScroll: true });
+                        document
+                          .getElementById("product-panel")
+                          ?.scrollIntoView({ block: "start" });
+                      });
+                    }}
+                  >
+                    {locale === "fa"
+                      ? "خواندن توضیحات و شرایط کامل محصول"
+                      : "Read the full product description and terms"}
+                  </button>
+                </div>
+              </details>
+            )}
+          </section>
 
-        <div className={cn(layout.support, styles.supportNote)}>
-          <span>
-            <InfoIcon />
-            {unavailable
-              ? localeFa
-                ? "این گزینه فعلاً ناموجود است."
-                : "This option is currently unavailable."
-              : localeFa
-                ? "نوع دسترسی و شرایط پلن را پیش از خرید بررسی کن."
-                : "Review access type and plan terms before buying."}
-          </span>
-          <a href={supportHref} target="_blank" rel="noopener noreferrer">
-            {unavailable
-              ? localeFa
-                ? "پیگیری موجودی در تلگرام"
-                : "Ask about availability on Telegram"
-              : localeFa
-                ? "پرسش پیش از خرید در تلگرام"
-                : "Ask before buying on Telegram"}{" "}
-            ↗
-          </a>
+          <div className={cn(layout.support, styles.supportNote)}>
+            <span>
+              <InfoIcon />
+              {unavailable
+                ? localeFa
+                  ? "این گزینه فعلاً ناموجود است."
+                  : "This option is currently unavailable."
+                : localeFa
+                  ? "نوع دسترسی و شرایط پلن را پیش از خرید بررسی کن."
+                  : "Review access type and plan terms before buying."}
+            </span>
+            <a href={supportHref} target="_blank" rel="noopener noreferrer">
+              {unavailable
+                ? localeFa
+                  ? "پیگیری موجودی در تلگرام"
+                  : "Ask about availability on Telegram"
+                : localeFa
+                  ? "پرسش پیش از خرید در تلگرام"
+                  : "Ask before buying on Telegram"}{" "}
+              ↗
+            </a>
+          </div>
+        </div>
+
+        <div className={layout.stageExtras}>
+          <ul
+            className={layout.perks}
+            aria-label={localeFa ? "پرداخت، تحویل و ضمانت" : "Payment, delivery and warranty"}
+          >
+            {trustItems(locale, payment).map((item) => (
+              <li key={item.icon}>
+                <span className={layout.perkIcon} aria-hidden="true">
+                  <TrustIcon kind={item.icon} />
+                </span>
+                <span>
+                  <strong>{item.title}</strong>
+                  <small>{item.body}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <section className={layout.steps} aria-labelledby="buy-steps-title">
+            <h2 id="buy-steps-title">
+              {localeFa ? "از پرداخت تا ورود" : "From payment to sign-in"}
+            </h2>
+            <ol>
+              <li>{localeFa ? "پلن را انتخاب کن" : "Choose a plan"}</li>
+              <li>
+                {payment?.digipay
+                  ? localeFa
+                    ? "پرداخت امن یا قسطی"
+                    : "Pay securely or in instalments"
+                  : localeFa
+                    ? "پرداخت امن"
+                    : "Pay securely"}
+              </li>
+              <li>{localeFa ? "تحویل در پنل کاربری" : "Delivered to your account"}</li>
+            </ol>
+          </section>
         </div>
       </div>
 
@@ -1116,4 +1176,21 @@ function InfoIcon() {
       <path d="M12 11v5M12 8h.01" />
     </svg>
   );
+}
+
+// Delivery note while the online gateway is unavailable: only methods that are switched
+// on are mentioned (card-to-card can be turned off from the admin panel).
+function offlineDeliveryNote(payment: CheckoutMethods, fa: boolean): string {
+  const methods = [
+    payment.digipay ? (fa ? "درگاه اقساطی دیجی‌پی آنی" : "instant via DigiPay") : null,
+    payment.cardToCard
+      ? fa
+        ? "کارت‌به‌کارت در ساعات ۹ تا ۲۱ حدود ۳۰ دقیقه"
+        : "~30 min for card transfer during 09:00–21:00"
+      : null,
+  ].filter(Boolean);
+  const via = methods.length ? ` (${methods.join(" · ")})` : "";
+  return fa
+    ? `تحویل خودکار پس از تأیید پرداخت${via} · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری`
+    : `Automatic delivery after payment approval${via} · Refund if undelivered: within 72 business hours`;
 }

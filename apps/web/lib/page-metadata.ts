@@ -172,6 +172,39 @@ export function homeJsonLd(locale: Locale, name: string, description: string) {
   };
 }
 
+// The home page's visible product picks and FAQ as structured data. Product URLs use the
+// canonical (Persian) product path; only text that is shown on the page is included.
+export function homeListingsJsonLd(products: { name: string; slug: string }[], faqs: string[][]) {
+  const site = siteUrl();
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...(products.length
+        ? [
+            {
+              "@type": "ItemList",
+              name: "منتخب اوستا",
+              itemListElement: products.map((product, index) => ({
+                "@type": "ListItem",
+                position: index + 1,
+                name: product.name,
+                url: `${site}/${CONTENT_LOCALE}/products/${encodeURIComponent(product.slug)}`,
+              })),
+            },
+          ]
+        : []),
+      {
+        "@type": "FAQPage",
+        mainEntity: faqs.map(([question, answer]) => ({
+          "@type": "Question",
+          name: question,
+          acceptedAnswer: { "@type": "Answer", text: answer },
+        })),
+      },
+    ],
+  };
+}
+
 // JSON for a <script type="application/ld+json">: `<` is escaped so stored
 // text can never close the script element.
 export function safeJsonLd(value: unknown): string {

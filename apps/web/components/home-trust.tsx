@@ -7,7 +7,7 @@ export type TrustPayment = Pick<PaymentConfig, "online" | "digipay" | "cardToCar
 
 // Shared by both home variants. Every line restates the published warranty/refund policy
 // (lib/site-policies.ts); the installment line follows the live DigiPay switch.
-function TrustIcon({ kind }: { kind: string }) {
+export function TrustIcon({ kind }: { kind: string }) {
   return (
     <svg
       width="22"
@@ -55,11 +55,13 @@ function TrustIcon({ kind }: { kind: string }) {
   );
 }
 
-export function HomeTrust({ locale, payment }: { locale: Locale; payment: TrustPayment }) {
+export type TrustItem = { icon: string; title: string; body: string };
+
+/** Payment, delivery and refund promises shared by the home pages and the product page. */
+export function trustItems(locale: Locale, payment: TrustPayment): TrustItem[] {
   const fa = locale === "fa";
-  const base = `/${locale}`;
   const installments = Boolean(payment?.digipay);
-  const trust = (
+  return (
     fa
       ? [
           {
@@ -115,7 +117,13 @@ export function HomeTrust({ locale, payment }: { locale: Locale; payment: TrustP
             body: "If delivery is not possible, you are refunded within 72 business hours of ticket review.",
           },
         ]
-  ).filter((item) => item !== false);
+  ).filter((item): item is TrustItem => item !== false);
+}
+
+export function HomeTrust({ locale, payment }: { locale: Locale; payment: TrustPayment }) {
+  const fa = locale === "fa";
+  const base = `/${locale}`;
+  const trust = trustItems(locale, payment);
 
   return (
     <section className={styles.trust} aria-labelledby="trust-title">

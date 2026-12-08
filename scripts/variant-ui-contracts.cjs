@@ -115,6 +115,7 @@ let publishedPosts = [];
 let signedIn = true;
 let viewedProduct = p;
 let paymentOptions = { online: false, cardToCard: false, card: null };
+let homePayment = null;
 let requestedCatalog = "";
 Module._load = function (request, ...args) {
   if (request === "react") return interactionReact;
@@ -123,7 +124,9 @@ Module._load = function (request, ...args) {
     return { notifyNotificationsChanged: () => noticeChanges++ };
   if (request === "@/lib/seo")
     return {
+      siteUrl: () => "https://example.invalid",
       fetchJson: async (url) => {
+        if (url === "/payments/config") return homePayment;
         if (url === "/blog") return { posts: publishedPosts };
         if (url === "/categories") return { categories: [{ ...p.category, productCount: 1 }] };
         if (url.startsWith("/products?")) {
@@ -182,6 +185,7 @@ const { StockAlertButton } = require("../apps/web/components/stock-alert-button.
 const { AccountNotifications } = require("../apps/web/components/account-notifications.tsx");
 const { HomeCatalog } = require("../apps/web/components/home-catalog.tsx");
 const { HomeSections } = require("../apps/web/components/home-sections.tsx");
+const { Landing3DSections } = require("../apps/web/components/landing-3d-sections.tsx");
 const {
   ProductsBrowser,
   readCatalogFilters,
@@ -420,7 +424,10 @@ assert.equal(
 assert(html.includes(">موجود<"));
 assert(html.includes("افزودن به سبد خرید"));
 assert(!html.includes("استعلام قیمت"));
-assert(html.includes("فقط ۲ عدد باقی مانده"), "Render low-stock urgency for matching supplier <= 5");
+assert(
+  html.includes("فقط ۲ عدد باقی مانده"),
+  "Render low-stock urgency for matching supplier <= 5",
+);
 assert(!html.includes("۷۷۷٬۷۷۷"), "Stored placeholder price must never appear for supplier offers");
 function renderReturn(requestedPlanId, product = p) {
   return renderToStaticMarkup(
@@ -719,6 +726,20 @@ const open = renderProduct();
 assert(open.includes("آمادهٔ خرید"));
 assert(open.includes(cartButton));
 assert(!open.includes(`>${dict.checkout.payCardToCard}</button>`));
+assert(open.includes("کارت‌به‌کارت در ساعات ۹ تا ۲۱"));
+// With card-to-card switched off, the offline delivery note names only DigiPay.
+paymentOptions = { online: false, digipay: true, cardToCard: false, card: null };
+const digipayOnly = renderProduct();
+assert(digipayOnly.includes("درگاه اقساطی دیجی‌پی آنی"));
+assert(!digipayOnly.includes("کارت‌به‌کارت در ساعات"));
+// The dark product stage carries the shared payment promises; instalments follow DigiPay.
+assert(digipayOnly.includes('<div class="dark">'), "product stage renders in the dark theme");
+assert(digipayOnly.includes("پرداخت از طریق امن‌ترین درگاه‌های مجاز بانکی."));
+assert(digipayOnly.includes("پرداخت قسطی"));
+assert(digipayOnly.includes("پرداخت امن یا قسطی"));
+assert(digipayOnly.includes('aria-labelledby="buy-steps-title"'));
+assert(!open.includes("پرداخت قسطی"), "no instalment promise without DigiPay");
+assert(!open.includes("پرداخت امن یا قسطی"));
 paymentOptions = { online: true, cardToCard: true, card: null };
 assert(renderProduct().includes(cartButton));
 viewedProduct = {
@@ -889,6 +910,43 @@ async function checkHomepage() {
   assert(!empty.includes("/_next/image?url=%2Fbrand%2Foosta-ai-mark.png"));
   assert(empty.indexOf('id="home-catalog"') < empty.indexOf('id="prompt-lab"'));
   assert(!empty.includes("PERSIAN ROOTS. DIGITAL MIND."));
+  // Trust strip repeats only policy terms and links to the full warranty page.
+  assert(empty.includes('aria-labelledby="trust-title"'));
+  assert(empty.includes("۷۲ ساعت کاری"));
+  assert(empty.includes("امن‌ترین درگاه‌های مجاز"));
+  assert(!empty.includes("کارت‌به‌کارت"), "Home never advertises card-to-card");
+  assert(!empty.includes("پرداخت قسطی"), "No installment claim without the live config");
+  homePayment = { online: true, digipay: true, cardToCard: false };
+  const withDigipay = renderToStaticMarkup(await HomeSections(props));
+  assert(withDigipay.includes("پرداخت قسطی"));
+  assert(withDigipay.includes("دیجی‌پی"));
+  homePayment = { online: true, digipay: false, cardToCard: true };
+  assert(!renderToStaticMarkup(await HomeSections(props)).includes("پرداخت قسطی"));
+  // /fa renders the 3D home: it carries the same trust strip and no card-to-card copy.
+  homePayment = { online: true, digipay: true, cardToCard: false };
+  const landingHome = renderToStaticMarkup(await Landing3DSections(props));
+  assert(landingHome.includes('aria-labelledby="trust-title"'));
+  assert(landingHome.includes("امن‌ترین درگاه‌های مجاز"));
+  assert(landingHome.includes("پرداخت قسطی"));
+  assert(!landingHome.includes("کارت‌به‌کارت"), "3D home never advertises card-to-card");
+  homePayment = null;
+  assert(!renderToStaticMarkup(await Landing3DSections(props)).includes("پرداخت قسطی"));
+  assert(empty.includes('href="/fa/p/return-policy"'));
+  assert(
+    empty.indexOf('aria-labelledby="trust-title"') < empty.indexOf('id="home-catalog"'),
+    "Trust strip sits between the hero and the products",
+  );
+  assert(
+    empty.indexOf('id="catalog-title"') < empty.indexOf('id="categories-title"'),
+    "Product picks come before categories",
+  );
+  const listings = [...empty.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)]
+    .map(([, json]) => JSON.parse(json))
+    .find((data) => data["@graph"]?.some((node) => node["@type"] === "FAQPage"));
+  assert(listings, "Home exposes the visible FAQ as structured data");
+  const itemList = listings["@graph"].find((node) => node["@type"] === "ItemList");
+  assert.equal(itemList.itemListElement[0].url, `https://example.invalid/fa/products/${p.slug}`);
+  assert.equal(listings["@graph"].find((node) => node["@type"] === "FAQPage").mainEntity.length, 3);
   publishedPosts = [
     {
       id: "sample-id",

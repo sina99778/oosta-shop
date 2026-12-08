@@ -2,7 +2,9 @@ import Link from "next/link";
 import { assetUrl } from "@/lib/api";
 import { dedupePlans, plansByAvailability } from "@/lib/product-availability";
 import { fetchJson } from "@/lib/seo";
+import { homeListingsJsonLd, safeJsonLd } from "@/lib/page-metadata";
 import { HomeCatalog } from "./home-catalog";
+import { HomeTrust } from "./home-trust";
 import { HomeCompare, type CompareProduct } from "./home-compare";
 import { PromptLab } from "./prompt-lab";
 import { Button } from "@/components/ui/button";
@@ -10,6 +12,7 @@ import type { Locale } from "@/lib/i18n";
 import type {
   BlogPostSummary,
   Category,
+  PaymentConfig,
   Paginated,
   ProductDetail,
   ProductSummary,
@@ -36,7 +39,7 @@ export async function HomeSections({
   heroSubtitle: string;
   supportHref: string;
 }) {
-  const [categoryData, productData, blogData, compareData] = await Promise.all([
+  const [categoryData, productData, blogData, compareData, payment] = await Promise.all([
     fetchJson<{ categories: Category[] }>("/categories", 30),
     fetchJson<Paginated<ProductSummary>>("/products?pageSize=8&sort=recommended", 0),
     fetchJson<{ posts: BlogPostSummary[] }>("/blog", 30),
@@ -48,6 +51,8 @@ export async function HomeSections({
         plans: ProductDetail["plans"];
       }>;
     }>(`/products/compare?slugs=${COMPARE_SLUGS.join(",")}`, 0),
+    // Live switches: the installment line appears only while DigiPay is really enabled.
+    fetchJson<Pick<PaymentConfig, "online" | "digipay" | "cardToCard">>("/payments/config", 30),
   ]);
   // eslint-disable-next-line react-hooks/purity -- This server component validates cached prices at request time.
   const now = Date.now();
@@ -133,7 +138,7 @@ export async function HomeSections({
         ],
         [
           "اطلاعات خرید را کجا دریافت می‌کنم؟",
-          "پس از تأیید پرداخت، وضعیت سفارش و اطلاعات دسترسی در حساب کاربری نمایش داده می‌شود. رسید کارت‌به‌کارت ابتدا بررسی می‌شود.",
+          "پس از تأیید پرداخت، وضعیت سفارش و اطلاعات دسترسی در حساب کاربری نمایش داده می‌شود.",
         ],
         [
           "برای انتخاب ابزار چطور کمک بگیرم؟",
@@ -147,7 +152,7 @@ export async function HomeSections({
         ],
         [
           "Where will I receive my purchase?",
-          "Order status and access details appear in your account after payment confirmation. Bank transfer receipts require review.",
+          "Order status and access details appear in your account after payment confirmation.",
         ],
         [
           "How can I get help choosing?",
@@ -155,8 +160,17 @@ export async function HomeSections({
         ],
       ];
 
+  const listings = homeListingsJsonLd(
+    selections.map((product) => ({ name: product.name, slug: product.slug })),
+    faqs,
+  );
+
   return (
     <div className={styles.home}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(listings) }}
+      />
       <section className={styles.stage} aria-labelledby="home-title">
         <div className={styles.wrap}>
           <div className={styles.hero}>
@@ -174,7 +188,7 @@ export async function HomeSections({
                     : "Oosta AI: a Persian master with a digital brain and turquoise circuits"
                 }
                 fetchPriority="high"
-                sizes="(max-width: 700px) 220px, 360px"
+                sizes="(max-width: 700px) 160px, 360px"
               />
             </figure>
             <h1 id="home-title">
@@ -266,6 +280,7 @@ export async function HomeSections({
           </ol>
         </div>
       </section>
+      <HomeTrust locale={locale} payment={payment} />
       <HomeCatalog
         locale={locale}
         products={selections}
