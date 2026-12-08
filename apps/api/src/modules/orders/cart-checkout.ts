@@ -4,7 +4,7 @@ import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { getGatewayConfig } from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
-import { getPaymentProvider } from "../payments/provider";
+import { getPaymentProvider, getPaystarCheckoutProvider } from "../payments/provider";
 import {
   createDigipayTicket,
   digipayCallbackUrl,
@@ -40,7 +40,7 @@ export function cartPlanPrice(plan: { price: Prisma.Decimal; salePrice: Prisma.D
 export async function createInternalCartOrder(
   userId: string,
   payment: CartPayment,
-  method: "online" | "digipay" | "card_to_card",
+  method: "online" | "digipay" | "paystar" | "card_to_card",
   cellNumber?: string,
 ) {
   const gateway = method === "card_to_card" ? await getGatewayConfig() : null;
@@ -48,7 +48,12 @@ export async function createInternalCartOrder(
     throw new AppError(409, "METHOD_UNAVAILABLE", "Online payment is unavailable");
   if (method === "digipay" && !isDigipayEnabled())
     throw new AppError(409, "METHOD_UNAVAILABLE", "DigiPay payment is unavailable");
-  const provider = method === "online" ? await getPaymentProvider() : null;
+  const provider =
+    method === "online"
+      ? await getPaymentProvider()
+      : method === "paystar"
+        ? await getPaystarCheckoutProvider()
+        : null;
   if (
     gateway &&
     (!gateway.cardEnabled || !/^\d{16}$/.test(gateway.cardNumber) || !gateway.cardHolder.trim())
@@ -84,7 +89,8 @@ export async function createInternalCartOrder(
       if (JSON.stringify(existingIds) !== JSON.stringify(ids)) throw cartChanged();
       if (
         (existing.paymentProvider === "CARD_TO_CARD") !== (method === "card_to_card") ||
-        (existing.paymentProvider === "DIGIPAY") !== (method === "digipay")
+        (existing.paymentProvider === "DIGIPAY") !== (method === "digipay") ||
+        (existing.paymentProvider === "PAYSTAR") !== (provider?.name === "PAYSTAR")
       )
         throw cartChanged();
       if (!["PENDING", "PENDING_REVIEW", "PAID"].includes(existing.paymentStatus))

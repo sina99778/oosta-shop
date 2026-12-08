@@ -488,7 +488,7 @@ async function main() {
   assert.equal(privateReview.statusCode, 200, privateReview.body);
   const privateInvoice = privateReview.json().invoice;
   assert.equal(privateInvoice.total, "10050");
-  assert.deepEqual(privateInvoice.methods, { online: false, digipay: false, cardToCard: true });
+  assert.deepEqual(privateInvoice.methods, { online: false, digipay: false, paystar: false, cardToCard: true });
   const privatePayment = {
     total: privateInvoice.total,
     subtotal: privateInvoice.subtotal,

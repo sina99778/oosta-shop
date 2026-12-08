@@ -31,11 +31,21 @@ import {
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const CART_LIMIT = 10;
-const guestPreviewQuery = z.object({
-  planIds: z.string().max(CART_LIMIT * 101).transform((value) => value.split(",")).pipe(
-    z.array(id).min(1).max(CART_LIMIT).refine((ids) => new Set(ids).size === ids.length),
-  ),
-}).strict();
+const guestPreviewQuery = z
+  .object({
+    planIds: z
+      .string()
+      .max(CART_LIMIT * 101)
+      .transform((value) => value.split(","))
+      .pipe(
+        z
+          .array(id)
+          .min(1)
+          .max(CART_LIMIT)
+          .refine((ids) => new Set(ids).size === ids.length),
+      ),
+  })
+  .strict();
 const params = z.object({ id });
 const code = z
   .string()
@@ -53,7 +63,9 @@ const extraIds = z
 const notFound = () => new AppError(404, "NOT_FOUND", "Cart item not found");
 const unavailable = () => new AppError(409, "OUT_OF_STOCK", "Product is no longer available");
 const planInclude = {
-  product: { select: { id: true, name: true, slug: true, image: true, imageMimeType: true, isActive: true } },
+  product: {
+    select: { id: true, name: true, slug: true, image: true, imageMimeType: true, isActive: true },
+  },
 } as const;
 const cartInclude = {
   plan: { include: planInclude },
@@ -158,12 +170,16 @@ cartRouter.get("/", async (req, res) => {
 });
 cartRouter.post(
   "/items",
-  validate({ body: z.object({
-    planId: id,
-    renewalOrderItemId: id.optional(),
-    expectedCustomerId: id.optional(),
-    customerEmail: emailField.optional(),
-  }).strict() }),
+  validate({
+    body: z
+      .object({
+        planId: id,
+        renewalOrderItemId: id.optional(),
+        expectedCustomerId: id.optional(),
+        customerEmail: emailField.optional(),
+      })
+      .strict(),
+  }),
   async (req, res) => {
     const userId = req.user!.id;
     const expectedCustomerId: string | undefined = req.body.expectedCustomerId;
@@ -178,8 +194,12 @@ cartRouter.post(
       where: { id: idOfPlan },
       include: planInclude,
     });
-    if (!current || (expectedCustomerId && !current.isActive) ||
-      !(await isCartPlanAvailable(prisma, userId, current))) throw unavailable();
+    if (
+      !current ||
+      (expectedCustomerId && !current.isActive) ||
+      !(await isCartPlanAvailable(prisma, userId, current))
+    )
+      throw unavailable();
     const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
     let inviteEmail: string | null = null;
     if (current.source === "SUPPLIER") {
@@ -203,11 +223,12 @@ cartRouter.post(
       released = false;
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
       if (
-        (await tx.user.findFirst({
-          where: { id: userId, suspendedAt: null },
-          select: { role: true },
-        }))?.role !==
-        "USER"
+        (
+          await tx.user.findFirst({
+            where: { id: userId, suspendedAt: null },
+            select: { role: true },
+          })
+        )?.role !== "USER"
       )
         throw new AppError(403, "FORBIDDEN", "Customer account required");
       const plan = await tx.productPlan.findUnique({
@@ -347,6 +368,7 @@ cartRouter.post(
         ? {
             online: false,
             digipay: false,
+            paystar: false,
             cardToCard: firmList.every((firm) => firm.methods.cardToCard),
           }
         : await getPaymentConfig();
@@ -402,6 +424,7 @@ cartRouter.post(
         methods: {
           online: !privateStock && methods.online,
           digipay: !privateStock && Boolean(methods.digipay),
+          paystar: !privateStock && Boolean(methods.paystar),
           cardToCard: methods.cardToCard,
         },
       },
@@ -424,7 +447,7 @@ cartRouter.post(
           .string()
           .regex(/^[a-f0-9]{64}$/)
           .optional(),
-        method: z.enum(["online", "digipay", "card_to_card"]),
+        method: z.enum(["online", "digipay", "paystar", "card_to_card"]),
         cellNumber: z.string().trim().max(32).optional(),
       })
       .strict(),
@@ -474,7 +497,12 @@ cartRouter.post(
           })()
         : await (() => {
             if (req.body.quoteId || !req.body.quoteIds || !payment.revision) throw cartChanged();
-            return checkout.createCombinedOrder(userId, payment, req.body.quoteIds, req.body.method);
+            return checkout.createCombinedOrder(
+              userId,
+              payment,
+              req.body.quoteIds,
+              req.body.method,
+            );
           })();
     if (started) {
       await recordStorefrontStep(

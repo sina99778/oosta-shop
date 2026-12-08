@@ -136,6 +136,7 @@ async function gatewaysView() {
           `  سندباکس: ${gw.zarinpalSandbox ? "روشن ⚠️" : "خاموش ✅"}`,
         ]
       : []),
+    `پی‌استار در صفحهٔ پرداخت: ${gw.paystarEnabled ? "فعال ✅" : "غیرفعال ❌"}`,
     `پی‌استار: شناسهٔ درگاه ${gw.paystarGatewayIdSet ? "ثبت شده ✅" : "ثبت نشده ❌"} · کلید امضا ${
       gw.paystarSignKeySet ? "ثبت شده ✅" : "ثبت نشده ❌"
     }`,
@@ -157,7 +158,15 @@ async function gatewaysView() {
       ),
     ],
     ...(gw.provider !== "paystar" && gw.paystarGatewayIdSet && gw.paystarSignKeySet
-      ? [[Markup.button.callback("🔁 برو روی پی‌استار", "gw_paystar")]]
+      ? [
+          [
+            Markup.button.callback(
+              gw.paystarEnabled ? "❌ برداشتن پی‌استار از پرداخت" : "✅ افزودن پی‌استار به پرداخت",
+              "gw_paystar_toggle",
+            ),
+          ],
+          [Markup.button.callback("🔁 پی‌استار درگاه اصلی شود", "gw_paystar")],
+        ]
       : []),
     [
       Markup.button.callback(
@@ -703,6 +712,14 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
   });
   bot.action("gw_paystar", async (ctx) => {
     await gwToggle(ctx, () => patchGatewayConfig({ provider: "paystar" }), "✅ paystar");
+  });
+  bot.action("gw_paystar_toggle", async (ctx) => {
+    const gw = await getGatewayConfig();
+    await gwToggle(
+      ctx,
+      () => patchGatewayConfig({ paystarEnabled: !gw.paystarEnabled }),
+      gw.paystarEnabled ? "❌ غیرفعال شد" : "✅ فعال شد",
+    );
   });
   bot.action("gw_card", async (ctx) => {
     const gw = await getGatewayConfig();

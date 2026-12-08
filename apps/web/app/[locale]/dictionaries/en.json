@@ -363,6 +363,7 @@
       "paySandbox": "Zarinpal sandbox (test mode)",
       "payProviderPaystar": "PayStar",
       "payPaystar": "PayStar gateway",
+      "payPaystarEnabled": "Offer PayStar at checkout, next to the main online gateway",
       "payPaystarHint": "Enter both values from the PayStar merchant panel. They are stored on the server and never shown again; leave a field empty to keep the saved value.",
       "payPaystarGatewayId": "Gateway id",
       "payPaystarSignKey": "Signing key",

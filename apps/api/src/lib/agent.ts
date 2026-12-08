@@ -561,11 +561,12 @@ const TOOLS: Tool[] = [
   {
     name: "update_payment_settings",
     description:
-      'Change payment gateways live: provider ("zarinpal" or "paystar" = real gateway, "mock" = test mode; paystar needs its credentials saved in the admin panel first), zarinpalMerchantId, zarinpalSandbox (boolean), cardEnabled (boolean — offer card-to-card at checkout), cardNumber (16 digits), cardHolder, cardBank. Set a string key to "" (or null) to revert to the env default.',
+      'Change payment gateways live: provider ("zarinpal" or "paystar" = real gateway, "mock" = test mode; paystar needs its credentials saved in the admin panel first), paystarEnabled (boolean — offer PayStar as its own checkout option next to the main gateway), zarinpalMerchantId, zarinpalSandbox (boolean), cardEnabled (boolean — offer card-to-card at checkout), cardNumber (16 digits), cardHolder, cardBank. Set a string key to "" (or null) to revert to the env default.',
     parameters: obj({
       provider: { type: "string", enum: ["mock", "zarinpal", "paystar"] },
       zarinpalMerchantId: str(),
       zarinpalSandbox: bool(),
+      paystarEnabled: bool(),
       cardEnabled: bool(),
       cardNumber: str("16 digits"),
       cardHolder: str(),

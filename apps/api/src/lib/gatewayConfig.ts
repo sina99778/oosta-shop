@@ -15,6 +15,8 @@ export type GatewayConfig = {
   // PayStar credentials are write-only: reads only say whether each one is set.
   paystarGatewayIdSet: boolean;
   paystarSignKeySet: boolean;
+  // PayStar offered as its own checkout option next to the main online gateway.
+  paystarEnabled: boolean;
   cardEnabled: boolean;
   cardNumber: string;
   cardHolder: string;
@@ -28,6 +30,7 @@ const KEYS = [
   "zarinpalSandbox",
   "paystarGatewayId",
   "paystarSignKey",
+  "paystarEnabled",
   "cardEnabled",
   "cardNumber",
   "cardHolder",
@@ -58,6 +61,7 @@ export const gatewayPatchSchema = z
             .regex(/^[A-Za-z0-9_-]{6,64}$/, "PayStar gateway id must be 6-64 letters or digits"),
         ),
     ),
+    paystarEnabled: z.boolean().nullable(),
     paystarSignKey: clearable(
       z
         .string()
@@ -118,6 +122,7 @@ async function loadGatewayConfig(): Promise<GatewayConfig> {
     zarinpalSandbox: parseBool(map.get("zarinpalSandbox"), env.ZARINPAL_SANDBOX),
     paystarGatewayIdSet: Boolean(paystar.gatewayId),
     paystarSignKeySet: Boolean(paystar.signKey),
+    paystarEnabled: parseBool(map.get("paystarEnabled"), false),
     cardEnabled: parseBool(map.get("cardEnabled"), env.CARD_TO_CARD_ENABLED),
     cardNumber: map.get("cardNumber") ?? env.CARD_NUMBER ?? "",
     cardHolder: map.get("cardHolder") ?? env.CARD_HOLDER ?? "",
@@ -138,6 +143,16 @@ export function isOnlinePaymentBlocked(config: GatewayConfig): boolean {
     ((config.provider === "mock" &&
       (!env.ALLOW_MOCK_PAYMENTS_IN_PRODUCTION || env.BLU_STOCK_CHECKOUT_ENABLED)) ||
       (config.provider === "zarinpal" && config.zarinpalSandbox))
+  );
+}
+
+/** PayStar as a separate checkout option (not needed when it is already the online gateway). */
+export function isPaystarCheckoutAvailable(config: GatewayConfig): boolean {
+  return (
+    config.paystarEnabled &&
+    config.paystarGatewayIdSet &&
+    config.paystarSignKeySet &&
+    config.provider !== "paystar"
   );
 }
 
@@ -193,7 +208,9 @@ export async function patchGatewayConfig(patch: GatewayPatch): Promise<GatewayCo
   ) {
     throw new AppError(400, "MERCHANT_REQUIRED", "A valid production merchant UUID is required");
   }
-  if (next.provider === "paystar") {
+  const paystarOn =
+    patch.paystarEnabled === undefined ? current.paystarEnabled : patch.paystarEnabled === true;
+  if (next.provider === "paystar" || paystarOn) {
     const saved = await getPaystarCredentials();
     const pick = (value: string | null | undefined, current: string, fallback?: string) =>
       value === undefined ? current : (value ?? fallback ?? "");

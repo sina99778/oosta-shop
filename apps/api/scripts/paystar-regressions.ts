@@ -166,18 +166,20 @@ async function main() {
     throw new Error("unexpected PayStar path " + url.pathname);
   };
 
-  const startCheckout = async (planId: string, who = buyer) => {
+  let lastMethods: Record<string, boolean> = {};
+  const startCheckout = async (planId: string, who = buyer, method = "online") => {
     const added = await call("POST", "/cart/items", { planId }, who);
     assert.equal(added.statusCode, 201, added.body);
     const line = added.json().id as string;
     const review = await call("POST", `/cart/items/${line}/review`, {}, who);
     assert.equal(review.statusCode, 200, review.body);
     const { invoice } = review.json();
+    lastMethods = invoice.methods;
     return call(
       "POST",
       `/cart/items/${line}/pay`,
       {
-        method: "online",
+        method,
         subtotal: invoice.subtotal,
         total: invoice.total,
         revision: invoice.revision,
@@ -398,7 +400,48 @@ async function main() {
       "PASS: refused or out-of-range PayStar sessions release stock and redirect nowhere",
     );
 
+    // --- PayStar next to the main gateway: each order uses the gateway the buyer chose --
+    const sideBySide = await call(
+      "PATCH",
+      settingsUrl,
+      { provider: "mock", paystarEnabled: true },
+      admin,
+    );
+    assert.equal(sideBySide.statusCode, 200, sideBySide.body);
+    const both = (await inject(app, { method: "GET", url: "/payments/config" })).json();
+    assert.equal(both.online, true);
+    assert.equal(both.paystar, true);
+    const plan6 = await newPlan(2_600_000, 2);
+    const viaPaystar = await startCheckout(plan6.id, buyer, "paystar");
+    assert.equal(viaPaystar.statusCode, 201, viaPaystar.body);
+    assert.equal(lastMethods.online, true);
+    assert.equal(lastMethods.paystar, true);
+    const s6 = created.at(-1)!;
+    assert.equal((await order(s6.orderId)).paymentProvider, "PAYSTAR");
+    assert.equal(s6.orderId, viaPaystar.json().order.id);
+    const createsBefore = created.length;
+    const viaMain = await startCheckout(plan6.id, other, "online");
+    assert.equal(viaMain.statusCode, 201, viaMain.body);
+    assert.equal(created.length, createsBefore, "the main gateway order does not call PayStar");
+    assert.equal((await order(viaMain.json().order.id)).paymentProvider, "MANUAL");
+    const turnedOff = await call("PATCH", settingsUrl, { paystarEnabled: false }, admin);
+    assert.equal(turnedOff.statusCode, 200, turnedOff.body);
+    assert.equal(
+      (await inject(app, { method: "GET", url: "/payments/config" })).json().paystar,
+      false,
+    );
+    const plan7 = await newPlan(2_700_000);
+    const refusedMethod = await startCheckout(plan7.id, buyer, "paystar");
+    assert.equal(refusedMethod.statusCode, 409, refusedMethod.body);
+    assert.equal(lastMethods.paystar, false);
+    assert.equal(
+      (await prisma.inventoryItem.findFirstOrThrow({ where: { planId: plan7.id } })).status,
+      "AVAILABLE",
+    );
+    console.log("PASS: PayStar can sit next to the main gateway and is refused when switched off");
+
     // --- Credentials removed: online checkout is withdrawn, not attempted -----------
+    await call("PATCH", settingsUrl, { provider: "paystar" }, admin);
     await prisma.siteSetting.deleteMany({ where: { key: "pay.paystarSignKey" } });
     const savedKey = env.PAYSTAR_SIGN_KEY;
     env.PAYSTAR_SIGN_KEY = undefined;

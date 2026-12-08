@@ -9,7 +9,11 @@
 
 import type { PaymentProvider } from "@prisma/client";
 import { env } from "../../config/env";
-import { assertOnlinePaymentAllowed, getGatewayConfig } from "../../lib/gatewayConfig";
+import {
+  assertOnlinePaymentAllowed,
+  getGatewayConfig,
+  isPaystarCheckoutAvailable,
+} from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
 import {
   createPaystarPayment,
@@ -228,6 +232,13 @@ export async function getPaymentProvider(): Promise<PaymentProviderAdapter> {
   assertOnlinePaymentAllowed(gw);
   if (gw.provider === "paystar") return paystarProvider;
   return gw.provider === "zarinpal" ? zarinpalProvider : mockProvider;
+}
+
+/** PayStar chosen as its own checkout option (the "paystar" method). */
+export async function getPaystarCheckoutProvider(): Promise<PaymentProviderAdapter> {
+  if (!isPaystarCheckoutAvailable(await getGatewayConfig()))
+    throw new AppError(409, "METHOD_UNAVAILABLE", "PayStar payment is unavailable");
+  return paystarProvider;
 }
 
 /** Gateway-side state of a stored online session, or null when it cannot be known. */

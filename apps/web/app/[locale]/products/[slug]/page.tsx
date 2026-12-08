@@ -251,6 +251,7 @@ export default async function ProductDetailPage({
             ? {
                 online: payment.online,
                 digipay: Boolean(payment.digipay),
+                paystar: Boolean(payment.paystar),
                 cardToCard: payment.cardToCard,
               }
             : null

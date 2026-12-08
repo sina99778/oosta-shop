@@ -58,7 +58,7 @@ assert.equal(normalizeCellInput("9123456789"), "09123456789");
 assert.equal(normalizeCellInput("0912345"), null);
 assert.match(
   read("apps/web/components/supplier-quote-panel.tsx"),
-  /quote\.methods\?\.online \|\| quote\.methods\?\.digipay \|\| quote\.methods\?\.cardToCard/,
+  /quote\.methods\?\.online\s*\|\|\s*quote\.methods\?\.digipay\s*\|\|\s*quote\.methods\?\.paystar\s*\|\|\s*quote\.methods\?\.cardToCard/,
 );
 console.log("PASS: DigiPay checkout label, quote button and inline checkout validation");
 

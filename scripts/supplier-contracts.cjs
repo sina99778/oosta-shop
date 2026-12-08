@@ -703,7 +703,7 @@ async function hybridQuoteContracts() {
       path.resolve(__dirname, "../apps/api/src/modules/suppliers/checkout.ts"),
       "utf8",
     );
-    assert.match(checkoutSrc, /!methods\.online\s*&&\s*!methods\.digipay\s*&&\s*!methods\.cardToCard/);
+    assert.match(checkoutSrc, /!methods\.online\s*&&\s*!methods\.digipay\s*&&\s*!methods\.paystar\s*&&\s*!methods\.cardToCard/);
     const fulfillmentSrc = fs.readFileSync(
       path.resolve(__dirname, "../apps/api/src/modules/suppliers/fulfillment.ts"),
       "utf8",

@@ -18,7 +18,11 @@ import {
   verifyDigipayPurchase,
 } from "../payments/digipay";
 import type { SupplierCheckout } from "../suppliers/checkout";
-import { getGatewayConfig, isOnlinePaymentBlocked } from "../../lib/gatewayConfig";
+import {
+  getGatewayConfig,
+  isOnlinePaymentBlocked,
+  isPaystarCheckoutAvailable,
+} from "../../lib/gatewayConfig";
 import { lockOrder } from "../../lib/orderLock";
 import { notifyAdmin, notifyOrderCreated, notifyOrderReceipt } from "../../bot";
 import { readManualSupplier } from "../suppliers/manual-payment";
@@ -950,6 +954,7 @@ export async function getPaymentConfig() {
   return {
     online: !(env.isProduction && gw.provider === "mock") && !isOnlinePaymentBlocked(gw),
     digipay: isDigipayEnabled(),
+    paystar: isPaystarCheckoutAvailable(gw),
     cardToCard: gw.cardEnabled,
     card: gw.cardEnabled ? await cardToCardInfo() : null,
   };

@@ -8,14 +8,22 @@ import { AWAITING_STOCK, PRECHECK_REVIEW } from "./manual-admin";
 import { authenticate } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError } from "../../utils/httpError";
-import { getPaymentProvider, getPaymentProviderForOrder } from "../payments/provider";
+import {
+  getPaymentProvider,
+  getPaymentProviderForOrder,
+  getPaystarCheckoutProvider,
+} from "../payments/provider";
 import {
   createDigipayTicket,
   digipayCallbackUrl,
   isDigipayEnabled,
   normalizeIranCellNumber,
 } from "../payments/digipay";
-import { getGatewayConfig, isOnlinePaymentBlocked } from "../../lib/gatewayConfig";
+import {
+  getGatewayConfig,
+  isOnlinePaymentBlocked,
+  isPaystarCheckoutAvailable,
+} from "../../lib/gatewayConfig";
 import { readBluInvoice, reserveBluInvoice } from "../orders/blu-invoice";
 import { supplierCardReady } from "./card-checkout";
 import { manualSupplierCardReady, readManualSupplier } from "./manual-payment";
@@ -126,10 +134,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         !(env.isProduction && gateway.provider === "mock") &&
         !isOnlinePaymentBlocked(gateway),
       digipay: !manualSupplier && isDigipayEnabled(),
+      paystar: !manualSupplier && isPaystarCheckoutAvailable(gateway),
       cardToCard:
         (manualSupplier || supplierCardReady(gateway)) && selected.expiry - Date.now() >= 300000,
     };
-    if (!methods.online && !methods.digipay && !methods.cardToCard)
+    if (!methods.online && !methods.digipay && !methods.paystar && !methods.cardToCard)
       throw new AppError(503, "METHOD_UNAVAILABLE", "No safe payment method is available");
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
@@ -229,7 +238,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
   async function createWithStatus(
     userId: string,
     quoteId: string,
-    method: "online" | "digipay" | "card_to_card" = "online",
+    method: "online" | "digipay" | "paystar" | "card_to_card" = "online",
     cart?: CartPayment,
     cellNumber?: string,
   ) {
@@ -281,7 +290,12 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       )
         throw cart ? cartChanged() : expired();
     }
-    const provider = method === "online" ? await getPaymentProvider() : null;
+    const provider =
+      method === "online"
+        ? await getPaymentProvider()
+        : method === "paystar"
+          ? await getPaystarCheckoutProvider()
+          : null;
     const gateway = method === "card_to_card" ? await getGatewayConfig() : null;
     const reserved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
@@ -317,7 +331,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         });
         if (
           (method === "card_to_card") !== (existing.paymentProvider === "CARD_TO_CARD") ||
-          (method === "digipay") !== (existing.paymentProvider === "DIGIPAY")
+          (method === "digipay") !== (existing.paymentProvider === "DIGIPAY") ||
+          (provider?.name === "PAYSTAR") !== (existing.paymentProvider === "PAYSTAR")
         )
           throw new AppError(409, "QUOTE_ALREADY_USED", "This quote already has a payment method");
         if (!existing.paidAt && q.expiresAt.getTime() <= Date.now()) throw expired();
@@ -976,7 +991,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
   async function create(
     userId: string,
     quoteId: string,
-    method?: "online" | "digipay" | "card_to_card",
+    method?: "online" | "digipay" | "paystar" | "card_to_card",
     cart?: CartPayment,
     cellNumber?: string,
   ) {
@@ -1371,7 +1386,7 @@ export function supplierCheckoutRouter(checkout: SupplierCheckout) {
       body: z
         .object({
           quoteId: z.string().min(1).max(100),
-          method: z.enum(["online", "digipay", "card_to_card"]).default("online"),
+          method: z.enum(["online", "digipay", "paystar", "card_to_card"]).default("online"),
           cellNumber: z.string().trim().max(32).optional(),
         })
         .strict(),

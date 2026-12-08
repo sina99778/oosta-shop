@@ -1165,7 +1165,7 @@ async function main() {
     inject(manualApp, { method: "POST", url, headers: mHeaders, payload: JSON.stringify(body) });
   const mq = await call("/supplier-checkout/quotes", { planId: m.product.plans[0].id });
   assert.equal(mq.statusCode, 201, mq.body);
-  assert.deepEqual(mq.json().quote.methods, { online: false, digipay: false, cardToCard: true });
+  assert.deepEqual(mq.json().quote.methods, { online: false, digipay: false, paystar: false, cardToCard: true });
   process.env.OOSTA_DISCOUNT_CODES = "SUPPLIERCART:5";
   const line = await call("/cart/items", { planId: m.product.plans[0].id });
   assert.equal(line.statusCode, 201, line.body);

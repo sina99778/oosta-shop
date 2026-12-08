@@ -21,7 +21,7 @@ type Quote = {
   kind: "INDICATIVE" | "FIRM";
   checkoutEnabled: boolean;
   manualSupplier?: boolean;
-  methods?: { online: boolean; digipay?: boolean; cardToCard: boolean };
+  methods?: { online: boolean; digipay?: boolean; paystar?: boolean; cardToCard: boolean };
   fx?: null | {
     source: "NAVASAN_FREE";
     sampled: true;
@@ -229,7 +229,10 @@ export function SupplierQuotePanel({
                 : "This price is an estimate until the quote expires."}
           </p>
           {canBuyFirmQuote(quote, plan.id) &&
-            (quote.methods?.online || quote.methods?.digipay || quote.methods?.cardToCard) && (
+            (quote.methods?.online ||
+              quote.methods?.digipay ||
+              quote.methods?.paystar ||
+              quote.methods?.cardToCard) && (
               <Button type="button" onClick={addToCart} disabled={busy} className="mt-3 w-full">
                 {fa ? "افزودن به سبد خرید" : "Add to cart"}
               </Button>

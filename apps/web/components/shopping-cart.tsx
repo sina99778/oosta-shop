@@ -74,7 +74,7 @@ type Invoice = {
   quoteIds?: Record<string, string>;
   revision?: string;
   expiresAt: string;
-  methods: { online: boolean; digipay?: boolean; cardToCard: boolean };
+  methods: { online: boolean; digipay?: boolean; paystar?: boolean; cardToCard: boolean };
 };
 function alertText(notice: Notice, fa: boolean) {
   if (notice === "UNAVAILABLE")
@@ -193,9 +193,11 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
       indicativePrice: { amount: number; currency: string; expiresAt: string } | null;
     }[];
   }>(guestPlanIds ? "/cart/guest-preview?" + guestPlanIds : null);
-  const { data: guestPayment } = useApi<{ online?: boolean; digipay?: boolean; cardToCard?: boolean }>(
-    !authLoading && !user && guestCart.length > 0 ? "/payments/config" : null,
-  );
+  const { data: guestPayment } = useApi<{
+    online?: boolean;
+    digipay?: boolean;
+    cardToCard?: boolean;
+  }>(!authLoading && !user && guestCart.length > 0 ? "/payments/config" : null);
   const guestMethods = [
     guestPayment?.online ? (fa ? "درگاه بانکی آنلاین" : "Online bank gateway") : null,
     guestPayment?.digipay ? (fa ? "پرداخت اقساطی دیجی‌پی" : "DigiPay installment") : null,
@@ -207,7 +209,8 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
     if (sum === null) return null;
     const val = item.amount ?? item.indicativePrice?.amount ?? null;
     if (val === null) return sum;
-    const cur = item.amount !== null ? item.currency : (item.indicativePrice?.currency ?? item.currency);
+    const cur =
+      item.amount !== null ? item.currency : (item.indicativePrice?.currency ?? item.currency);
     if (cur === "IRT") return sum + val * 10;
     if (cur === "IRR") return sum + val;
     return null;
@@ -265,7 +268,9 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
           count: purchasableLines.length,
           subtotal: purchasableLines.reduce((sum, line) => {
             const amount = Number(line.amount);
-            return sum + (summaryCurrency === "IRR" && line.currency === "IRT" ? amount * 10 : amount);
+            return (
+              sum + (summaryCurrency === "IRR" && line.currency === "IRT" ? amount * 10 : amount)
+            );
           }, 0),
           href:
             purchasableLines.length > 1
@@ -505,13 +510,13 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                           </time>
                         </span>
                         {line.amount !== null && purchasableLines.length > 1 && (
-                            <Link
-                              className={styles.textLink}
-                              href={`/${locale}/cart/review/${line.id}`}
-                            >
-                              {fa ? "پرداخت فقط همین قلم" : "Pay for this item only"}
-                            </Link>
-                          )}
+                          <Link
+                            className={styles.textLink}
+                            href={`/${locale}/cart/review/${line.id}`}
+                          >
+                            {fa ? "پرداخت فقط همین قلم" : "Pay for this item only"}
+                          </Link>
+                        )}
                         {line.notice === "UNAVAILABLE" && (
                           <Link
                             className={styles.textLink}
@@ -643,8 +648,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
       const inbox = await api
         .get<{ welcomeGift: WelcomeGift | null }>("/auth/inbox", token)
         .catch(() => null);
-      const giftCode =
-        inbox?.welcomeGift?.state === "AVAILABLE" ? inbox.welcomeGift.code : "";
+      const giftCode = inbox?.welcomeGift?.state === "AVAILABLE" ? inbox.welcomeGift.code : "";
       if (giftCode) {
         try {
           const data = await api.post<{ invoice: Invoice }>(
@@ -663,11 +667,9 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
         } catch (error) {
           if (
             !(error instanceof ApiError) ||
-            ![
-              "WELCOME_GIFT_USED",
-              "WELCOME_GIFT_PENDING",
-              "INVALID_DISCOUNT_CODE",
-            ].includes(error.code ?? "")
+            !["WELCOME_GIFT_USED", "WELCOME_GIFT_PENDING", "INVALID_DISCOUNT_CODE"].includes(
+              error.code ?? "",
+            )
           ) {
             throw error;
           }
@@ -793,6 +795,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
   const methods: PaymentMethod[] = invoice
     ? [
         ...(invoice.methods.online ? (["online"] as const) : []),
+        ...(invoice.methods.paystar ? (["paystar"] as const) : []),
         ...(invoice.methods.digipay ? (["digipay"] as const) : []),
         ...(invoice.methods.cardToCard ? (["card_to_card"] as const) : []),
       ]
@@ -999,6 +1002,28 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     </span>
                   </label>
                 )}
+                {invoice.methods.paystar && (
+                  <label className={styles.method}>
+                    <input
+                      type="radio"
+                      name="payment-method"
+                      value="paystar"
+                      checked={method === "paystar"}
+                      onChange={() => selectMethod("paystar")}
+                    />
+                    <span className={styles.methodIcon} aria-hidden="true">
+                      <CardIcon />
+                    </span>
+                    <span>
+                      <strong>{fa ? "پرداخت آنلاین پی‌استار" : "Pay online with PayStar"}</strong>
+                      <small>
+                        {fa
+                          ? "درگاه پرداخت‌یاری پی‌استار؛ تحویل بلافاصله پس از تأیید"
+                          : "PayStar payment gateway; delivered right after confirmation"}
+                      </small>
+                    </span>
+                  </label>
+                )}
                 {invoice.methods.digipay && (
                   <label className={styles.method}>
                     <input
@@ -1014,7 +1039,9 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     <span>
                       <strong>
                         {fa ? "پرداخت اقساطی دیجی‌پی" : "DigiPay installment"}
-                        <span className={styles.fast}>{fa ? "اقساطی / اعتباری" : "Credit / BNPL"}</span>
+                        <span className={styles.fast}>
+                          {fa ? "اقساطی / اعتباری" : "Credit / BNPL"}
+                        </span>
                       </strong>
                       <small>
                         {fa
@@ -1096,7 +1123,11 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   {applied && (
                     <>
                       {" "}
-                      (<bdi dir="ltr" className="break-all">{applied}</bdi>)
+                      (
+                      <bdi dir="ltr" className="break-all">
+                        {applied}
+                      </bdi>
+                      )
                     </>
                   )}
                 </dt>

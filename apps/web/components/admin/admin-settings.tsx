@@ -24,6 +24,7 @@ type Payments = {
   // Read-only flags: the PayStar credentials themselves are write-only.
   paystarGatewayIdSet: boolean;
   paystarSignKeySet: boolean;
+  paystarEnabled: boolean;
   cardEnabled: boolean;
   cardNumber: string;
   cardHolder: string;
@@ -383,6 +384,14 @@ export function AdminSettings({ dict }: { dict: Dictionary }) {
 
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold">{t.payPaystar}</h3>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={pay.paystarEnabled}
+                    onChange={(e) => setPay({ ...pay, paystarEnabled: e.target.checked })}
+                  />
+                  {t.payPaystarEnabled}
+                </label>
                 <p className="text-xs text-muted">{t.payPaystarHint}</p>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="block">
