@@ -3,11 +3,21 @@
 import { useEffect, useState } from "react";
 import styles from "./site-chrome.module.css";
 
+function persistThemeCookie(isDark: boolean) {
+  try {
+    document.cookie = `oosta_theme=${isDark ? "dark" : "light"}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  } catch {
+    /* ignore */
+  }
+}
+
 export function ThemeToggle({ label }: { label: string }) {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
-    queueMicrotask(() => setDark(document.documentElement.classList.contains("dark")));
+    const isDark = document.documentElement.classList.contains("dark");
+    if (isDark) persistThemeCookie(true);
+    queueMicrotask(() => setDark(isDark));
   }, []);
 
   function toggle() {
@@ -18,6 +28,7 @@ export function ThemeToggle({ label }: { label: string }) {
     } catch {
       /* ignore */
     }
+    persistThemeCookie(next);
     setDark(next);
   }
 

@@ -373,7 +373,7 @@
 /* Tabs & Bento Details Surface */
 .detailsSurface {
   position: relative;
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--c-border);
   border-radius: 1.75rem;
   background: var(--c-card);
@@ -952,6 +952,7 @@
     column-gap: 2.25rem;
   }
 
+  .specsCard,
   .reviewForm {
     position: sticky;
     top: 5.5rem;

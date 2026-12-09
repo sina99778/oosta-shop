@@ -4,7 +4,7 @@ import { TITLE_SUFFIX } from "@/lib/site-brand";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import Script from "next/script";
 import { getDictionary } from "./dictionaries";
@@ -84,6 +84,7 @@ export default async function LocaleLayout({
   // Set by proxy.ts for the per-request CSP; reading it keeps every page dynamic so the
   // nonce can be applied to framework scripts.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const isDarkCookie = (await cookies()).get("oosta_theme")?.value === "dark";
   const fontClass = locale === "fa" ? "font-fa" : "font-sans";
 
   // Runtime overrides set by the admin / AI agent (theme colors + announcement).
@@ -97,7 +98,7 @@ export default async function LocaleLayout({
       lang={locale}
       dir={dirFor(locale)}
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${estedad.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${estedad.variable} h-full antialiased${isDarkCookie ? " dark" : ""}`}
     >
       <body className={`flex min-h-full flex-col bg-background text-foreground ${fontClass}`}>
         {/* Apply the saved preference before paint; the storefront defaults to light. */}
@@ -106,7 +107,7 @@ export default async function LocaleLayout({
           strategy="beforeInteractive"
           nonce={nonce}
           dangerouslySetInnerHTML={{
-            __html: `try{document.documentElement.classList.toggle('dark',localStorage.getItem('theme')==='dark')}catch(e){document.documentElement.classList.remove('dark')}`,
+            __html: `try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.classList.toggle('dark',t==='dark')}catch(e){}`,
           }}
         />
         {themeOverrides ? <style dangerouslySetInnerHTML={{ __html: themeOverrides }} /> : null}

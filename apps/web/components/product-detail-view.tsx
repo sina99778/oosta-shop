@@ -1178,7 +1178,20 @@ export function ProductDetailView({
                       <div className={layout.relatedFoot}>
                         <span className={layout.relatedPrice}>
                           {rpAvailability === "SUPPLIER_STOCK" ? (
-                            <IndicativePriceLabel price={rp.indicativePriceFrom} locale={locale} from />
+                            rp.indicativePriceFrom ? (
+                              <bdi>
+                                {localeFa ? "از " : "From "}
+                                {formatPrice(
+                                  rp.indicativePriceFrom.amount,
+                                  rp.indicativePriceFrom.currency,
+                                  locale,
+                                )}
+                              </bdi>
+                            ) : localeFa ? (
+                              "قیمت با استعلام"
+                            ) : (
+                              "Price on request"
+                            )
                           ) : rpAvailability === "ON_REQUEST" ||
                             (rpAvailability === "OUT_OF_STOCK" && rp.supplierStockUnconfirmed) ? (
                             localeFa ? (
