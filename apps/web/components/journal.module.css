@@ -2,15 +2,22 @@
    chips, a featured story card and rounded story cards. */
 .journal,
 .articlePage {
+  --girih: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"%3E%3Cg fill="none" stroke="%23b7ecd8" stroke-opacity=".07" stroke-width="1.2"%3E%3Cpolygon points="30.0,0.0 38.4,9.7 51.2,8.8 50.3,21.6 60.0,30.0 50.3,38.4 51.2,51.2 38.4,50.3 30.0,60.0 21.6,50.3 8.8,51.2 9.7,38.4 0.0,30.0 9.7,21.6 8.8,8.8 21.6,9.7"/%3E%3Cpolygon points="90.0,60.0 98.4,69.7 111.2,68.8 110.3,81.6 120.0,90.0 110.3,98.4 111.2,111.2 98.4,110.3 90.0,120.0 81.6,110.3 68.8,111.2 69.7,98.4 60.0,90.0 69.7,81.6 68.8,68.8 81.6,69.7"/%3E%3C/g%3E%3C/svg%3E');
   width: min(100%, 78rem);
   margin-inline: auto;
   padding: clamp(1rem, 3vw, 2.5rem) clamp(1rem, 4vw, 2.5rem) clamp(3rem, 8vw, 6rem);
 }
 
 .hero {
-  background: var(--c-navy);
+  --girih: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"%3E%3Cg fill="none" stroke="%23b7ecd8" stroke-opacity=".07" stroke-width="1.2"%3E%3Cpolygon points="30.0,0.0 38.4,9.7 51.2,8.8 50.3,21.6 60.0,30.0 50.3,38.4 51.2,51.2 38.4,50.3 30.0,60.0 21.6,50.3 8.8,51.2 9.7,38.4 0.0,30.0 9.7,21.6 8.8,8.8 21.6,9.7"/%3E%3Cpolygon points="90.0,60.0 98.4,69.7 111.2,68.8 110.3,81.6 120.0,90.0 110.3,98.4 111.2,111.2 98.4,110.3 90.0,120.0 81.6,110.3 68.8,111.2 69.7,98.4 60.0,90.0 69.7,81.6 68.8,68.8 81.6,69.7"/%3E%3C/g%3E%3C/svg%3E');
+  background-color: var(--c-navy);
+  background-image:
+    radial-gradient(circle at 14% 18%, rgb(54 185 198 / 26%), transparent 44%),
+    radial-gradient(circle at 86% 80%, rgb(183 236 216 / 16%), transparent 46%),
+    var(--girih);
   color: #eef9f8;
   border-block-end: 3px solid var(--c-mint);
+  box-shadow: inset 0 -1px 0 rgb(183 236 216 / 24%);
 }
 .heroInner {
   width: min(100%, 78rem);
@@ -46,15 +53,19 @@
   gap: 0.4rem;
   min-height: 2.75rem;
   padding-inline: 1rem;
-  border: 1px solid #3d5266;
+  border: 1px solid rgb(183 236 216 / 22%);
   border-radius: 999px;
-  background: #182a3f;
+  background: rgb(255 255 255 / 7%);
+  backdrop-filter: blur(8px);
   color: #e6eef2;
   font-size: 0.875rem;
   font-weight: 650;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
 }
 .tags a:hover {
   border-color: var(--c-mint);
+  background: rgb(183 236 216 / 14%);
+  transform: translateY(-1px);
 }
 .tags a span {
   color: #9fb4c3;
@@ -63,6 +74,7 @@
 .tags a[aria-current="page"] {
   background: var(--c-mint);
   border-color: var(--c-mint);
+  box-shadow: 0 8px 20px -8px rgb(183 236 216 / 65%);
   color: #102b28;
 }
 .tags a[aria-current="page"] span {
@@ -89,22 +101,35 @@
 }
 .featured,
 .story {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--c-border);
-  border-radius: var(--radius-card, 1.25rem);
+  border-radius: 1.4rem;
   background: var(--c-card);
-  box-shadow: var(--shadow-card, none);
+  box-shadow: var(--shadow-card, 0 12px 30px -22px rgb(10 24 38 / 28%));
   transition:
-    transform 0.15s ease,
-    border-color 0.15s ease;
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+.featured::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  z-index: 2;
+  height: 3px;
+  background: linear-gradient(90deg, var(--c-accent, #36b9c6), var(--c-mint, #b7ecd8));
+  pointer-events: none;
 }
 .story:hover,
 .featured:hover {
-  border-color: color-mix(in srgb, var(--c-primary) 45%, var(--c-border));
+  border-color: color-mix(in srgb, var(--c-primary) 55%, var(--c-border));
+  box-shadow: 0 24px 48px -26px rgb(10 24 38 / 46%);
 }
 .story:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
 }
 .storyLink {
   display: grid;
@@ -128,6 +153,13 @@
     radial-gradient(circle at 15% 20%, #ffffff14 0 18%, transparent 19%),
     radial-gradient(circle at 88% 92%, #ffffff12 0 14%, transparent 15%), var(--cover-tone, #112331);
 }
+.coverBox::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 50%, rgb(8 18 30 / 56%) 100%);
+  pointer-events: none;
+}
 .coverBox[data-tone="teal"] {
   --cover-tone: #1a6a7a;
 }
@@ -138,9 +170,15 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 320ms ease;
+}
+.story:hover .storyCover,
+.featured:hover .storyCover {
+  transform: scale(1.05);
 }
 .coverBadge {
   position: absolute;
+  z-index: 1;
   inset-block-end: 0.85rem;
   inset-inline-start: 0.85rem;
   display: inline-flex;
@@ -148,10 +186,11 @@
   gap: 0.35rem;
   border-radius: 999px;
   background: var(--c-mint);
-  padding: 0.15rem 0.65rem;
+  padding: 0.18rem 0.7rem;
   font-size: 0.75rem;
-  font-weight: 750;
+  font-weight: 800;
   color: #102b28;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 28%);
 }
 .coverBadge::before {
   content: "";
@@ -202,16 +241,19 @@
   align-items: center;
   min-height: 2.75rem;
   margin-block-start: 0.25rem;
-  border-radius: var(--radius-control, 0.75rem);
-  background: var(--c-surface);
-  padding-inline: 1.25rem;
+  border-radius: 0.85rem;
+  background: var(--c-mint);
+  border: 1px solid color-mix(in srgb, var(--c-mint) 80%, var(--c-navy));
+  box-shadow: 0 2px 0 rgb(9 20 32 / 18%);
+  padding-inline: 1.35rem;
   font-size: 0.875rem;
-  font-weight: 750;
-  color: var(--c-primary);
+  font-weight: 800;
+  color: #102b28;
+  transition: background-color 150ms ease, transform 150ms ease;
 }
 .featured:hover .readButton {
-  background: var(--c-primary);
-  color: var(--c-on-primary);
+  background: #d7f8ea;
+  transform: translateY(-1px);
 }
 .date,
 .articleMeta {
@@ -337,7 +379,9 @@ a.read:hover {
   aspect-ratio: 16 / 9;
   max-height: 32rem;
   margin-block-start: clamp(1.25rem, 3vw, 2rem);
-  border-radius: var(--radius-card, 1.25rem);
+  border: 1px solid var(--c-border);
+  border-radius: 1.5rem;
+  box-shadow: 0 24px 56px -26px rgb(6 14 24 / 45%);
   object-fit: cover;
   background: var(--c-navy);
 }
@@ -352,6 +396,11 @@ a.read:hover {
 }
 .articleMain {
   min-width: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 1.5rem;
+  background: var(--c-card);
+  box-shadow: var(--shadow-card, 0 14px 36px -24px rgb(10 24 38 / 28%));
+  padding: clamp(1.25rem, 3.5vw, 2.25rem);
 }
 .articleAside {
   display: grid;
@@ -360,10 +409,22 @@ a.read:hover {
   min-width: 0;
 }
 .asideCard {
+  position: relative;
+  overflow: hidden;
   border: 1px solid var(--c-border);
-  border-radius: 1rem;
+  border-radius: 1.25rem;
   background: var(--c-card);
-  padding: 1.1rem 1.25rem;
+  box-shadow: var(--shadow-card, 0 12px 28px -20px rgb(10 24 38 / 25%));
+  padding: 1.15rem 1.25rem;
+}
+.asideCard::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--c-accent, #36b9c6), var(--c-mint, #b7ecd8));
+  pointer-events: none;
 }
 .asideCard > h2 {
   margin-block-end: 0.6rem;
@@ -414,17 +475,19 @@ a.read:hover {
 .asideTile {
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--c-mint) 45%, var(--c-card));
+  width: 2.65rem;
+  height: 2.65rem;
+  border-radius: 0.85rem;
+  background: linear-gradient(145deg, #13283f, #0b1829);
+  border: 1.5px solid rgb(183 236 216 / 34%);
+  box-shadow: 0 8px 18px -8px rgb(6 14 24 / 55%);
   font-size: 0.8125rem;
-  font-weight: 800;
-  color: var(--c-navy);
+  font-weight: 850;
+  color: var(--c-mint);
 }
 :global(.dark) .asideTile {
-  background: #1d3b3a;
-  color: #c9f3e2;
+  background: linear-gradient(145deg, #152c44, #0b1829);
+  color: var(--c-mint);
 }
 .asideProductText {
   display: grid;
@@ -476,6 +539,8 @@ a.read:hover {
 }
 .prose h2 {
   scroll-margin-top: 6rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--c-primary);
   font-size: clamp(1.35rem, 2.4vw, 1.75rem);
   font-weight: 850;
   line-height: 1.5;
@@ -511,23 +576,29 @@ a.read:hover {
   justify-content: space-between;
   gap: 1rem;
   margin-block-start: 2rem;
-  border-radius: 1rem;
-  background: var(--c-mint);
-  padding: 1.4rem 1.5rem;
-  color: #102b28;
+  border: 1px solid rgb(183 236 216 / 28%);
+  border-radius: 1.35rem;
+  background-color: var(--c-navy);
+  background-image:
+    radial-gradient(circle at 85% 20%, rgb(54 185 198 / 26%), transparent 48%),
+    var(--girih);
+  box-shadow: 0 24px 48px -28px rgb(6 14 24 / 65%);
+  padding: 1.5rem 1.65rem;
+  color: #f3f6f8;
 }
 .consult h2 {
-  font-size: 1.125rem;
+  font-size: 1.15rem;
   font-weight: 850;
+  color: var(--c-mint);
 }
 .consult p {
   margin-block-start: 0.25rem;
   font-size: 0.875rem;
-  color: #24443f;
+  color: #c8dce6;
 }
 .consult a {
-  background: var(--c-navy);
-  color: #f3f6f8;
+  background: var(--c-mint);
+  color: #102b28;
 }
 .articleFooter {
   margin-block-start: 1.5rem;
@@ -571,5 +642,23 @@ a.read:hover {
 @media (max-width: 36rem) {
   .storyGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story,
+  .featured,
+  .storyCover,
+  .tags a,
+  .readButton {
+    transition: none;
+  }
+
+  .story:hover,
+  .story:hover .storyCover,
+  .featured:hover .storyCover,
+  .tags a:hover,
+  .featured:hover .readButton {
+    transform: none;
   }
 }
