@@ -470,10 +470,10 @@ export async function ProductsBento({
         <p>
           {productsData === null
             ? fa
-              ? "دریافت محصولات ممکن نشد."
+              ? "الان نتونستیم محصولات رو بیاریم."
               : "Could not load products right now."
             : fa
-              ? "محصولی با این فیلترها پیدا نشد."
+              ? "با این فیلترها محصولی پیدا نشد."
               : "No products match these filters."}
         </p>
         {hasFilters && (
@@ -587,7 +587,7 @@ export async function ProductsBento({
             )}
             <p>
               {fa
-                ? "دسترسی کامل به جدیدترین مدل‌های هوش مصنوعی با تحویل خودکار، ضمانت شفاف و پشتیبانی مستقیم در تلگرام."
+                ? "دسترسی به بهترین ابزارهای هوش مصنوعی با تحویل سریع، ضمانت مشخص و پشتیبانی تو تلگرام."
                 : "Instant automatic access to leading AI models with clear plan terms and dedicated Telegram support."}
             </p>
             <div className={styles.spotlightActions}>
@@ -596,7 +596,7 @@ export async function ProductsBento({
                 href={spotlight ? `/${locale}/products/${spotlight.slug}` : `/${locale}${basePath}`}
                 className={`oosta-button ${styles.spotlightBtn}`}
               >
-                <span>{fa ? "مشاهده و خرید پلن‌ها" : "Explore flagship plans"}</span>
+                <span>{fa ? "دیدن پلن‌ها" : "Explore flagship plans"}</span>
                 <span aria-hidden="true">{arrow}</span>
               </Link>
               {spotlight && (

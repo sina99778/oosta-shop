@@ -716,7 +716,7 @@ export function ProductDetailView({
                       />
                       <p className="text-xs leading-6 text-muted">
                         {localeFa
-                          ? "پس از تأیید پرداخت، دعوت‌نامهٔ فعال‌سازی به‌طور خودکار برای همین ایمیل ثبت و ارسال می‌شود."
+                          ? "بعد از تأیید پرداخت، دعوت‌نامه فعال‌سازی مستقیم به همین ایمیل فرستاده می‌شه."
                           : "After payment approval, the activation invite is sent automatically to this email."}
                       </p>
                     </div>
@@ -756,12 +756,12 @@ export function ProductDetailView({
                   <p className={layout.purchaseNote}>
                     {plan.variant?.delivery === "MANUAL"
                       ? localeFa
-                        ? "تحویل دستی: حداکثر ۲ ساعت در ساعات کاری (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                        ? "تحویل دستی حداکثر ۲ ساعت (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل تا ۷۲ ساعت کاری"
                         : "Manual delivery: up to 2h (09:00–21:00) · Refund if undelivered: within 72 business hours"
                       : payment && !payment.online
                         ? offlineDeliveryNote(payment, localeFa)
                         : localeFa
-                          ? "بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری"
+                          ? "بازگشت وجه در صورت عدم تحویل تا ۷۲ ساعت کاری"
                           : "Refund if undelivered: within 72 business hours"}
                   </p>
                 </div>
@@ -792,7 +792,7 @@ export function ProductDetailView({
                   </Link>
                   <p className={layout.purchaseNote}>
                     {localeFa
-                      ? "پیش از پرداخت، موجودی، قیمت و شرایط فعال‌سازی را با پشتیبانی نهایی کنید."
+                      ? "قبل از پرداخت، موجودی و شرایط فعال‌سازی رو با پشتیبانی چک کن."
                       : "Confirm availability, price, and activation requirements with support before payment."}
                   </p>
                 </div>
@@ -886,7 +886,7 @@ export function ProductDetailView({
                     }}
                   >
                     {locale === "fa"
-                      ? "خواندن توضیحات و شرایط کامل محصول"
+                      ? "توضیحات کامل محصول"
                       : "Read the full product description and terms"}
                   </button>
                 </div>
@@ -902,7 +902,7 @@ export function ProductDetailView({
                   ? "این گزینه فعلاً ناموجود است."
                   : "This option is currently unavailable."
                 : localeFa
-                  ? "نوع دسترسی و شرایط پلن را پیش از خرید بررسی کن."
+                  ? "قبل از خرید نوع دسترسی و شرایط پلن رو یه نگاه بنداز."
                   : "Review access type and plan terms before buying."}
             </span>
             <a href={supportHref} target="_blank" rel="noopener noreferrer">
@@ -911,7 +911,7 @@ export function ProductDetailView({
                   ? "پیگیری موجودی در تلگرام"
                   : "Ask about availability on Telegram"
                 : localeFa
-                  ? "پرسش پیش از خرید در تلگرام"
+                  ? "سؤال قبل از خرید تو تلگرام"
                   : "Ask before buying on Telegram"}{" "}
               ↗
             </a>
@@ -937,10 +937,10 @@ export function ProductDetailView({
           </ul>
           <section className={layout.steps} aria-labelledby="buy-steps-title">
             <h2 id="buy-steps-title">
-              {localeFa ? "از پرداخت تا ورود" : "From payment to sign-in"}
+              {localeFa ? "مراحل خرید" : "From payment to sign-in"}
             </h2>
             <ol>
-              <li>{localeFa ? "پلن را انتخاب کن" : "Choose a plan"}</li>
+              <li>{localeFa ? "انتخاب پلن" : "Choose a plan"}</li>
               <li>
                 {payment?.digipay
                   ? localeFa
@@ -950,7 +950,7 @@ export function ProductDetailView({
                     ? "پرداخت امن"
                     : "Pay securely"}
               </li>
-              <li>{localeFa ? "تحویل در پنل کاربری" : "Delivered to your account"}</li>
+              <li>{localeFa ? "تحویل تو پنل کاربری" : "Delivered to your account"}</li>
             </ol>
           </section>
         </div>

@@ -274,7 +274,7 @@ export function HeaderSearch({
                   }}
                   placeholder={
                     fa
-                      ? "جست‌وجوی سریع (ChatGPT، Claude، Cursor...)"
+                      ? "جست‌وجوی سرویس یا محصول..."
                       : "Quick search (ChatGPT, Claude, Cursor...)"
                   }
                   className={styles.input}
@@ -326,7 +326,7 @@ export function HeaderSearch({
                 ) : error ? (
                   <p className={styles.status}>
                     {fa
-                      ? "خطا در دریافت نتایج؛ با اینتر در صفحه محصولات ببین."
+                      ? "نتونستیم نتایج رو بیاریم؛ اینتر بزن تا تو صفحه محصولات ببینی."
                       : "Could not load quick results; press Enter to search the catalog."}
                   </p>
                 ) : results.length === 0 ? (

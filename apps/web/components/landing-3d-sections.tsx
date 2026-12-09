@@ -281,16 +281,16 @@ export async function Landing3DSections({
   const deliverySteps = fa
     ? [
         {
-          title: "انتخاب پلن و مقایسه شفاف",
-          body: "نوع اکانت (شخصی یا اشتراکی)، مدت اشتراک و شرایط ضمانت را پیش از پرداخت دقیق ببین.",
+          title: "پلنت رو انتخاب کن",
+          body: "نوع اکانت، مدت زمان و ضمانت هر پلن رو قبل از خرید شفاف ببین.",
         },
         {
-          title: "پرداخت امن ریالی",
-          body: "پرداخت از طریق امن‌ترین درگاه‌های مجاز بانکی، با پیگیری شفاف سفارش در پنل کاربری.",
+          title: "راحت و امن پرداخت کن",
+          body: "با درگاه بانکی یا قسطی پرداخت کن و سفارشت رو توی پنل پیگیری کن.",
         },
         {
-          title: "تحویل آنی و خودکار",
-          body: "اطلاعات دسترسی محصولات موجود به‌صورت خودکار پس از تأیید پرداخت در حسابت ثبت می‌شود.",
+          title: "آنی تحویل بگیر",
+          body: "اطلاعات اکانت‌های موجود بلافاصله بعد از پرداخت توی حسابت میاد.",
         },
       ]
     : [
@@ -311,24 +311,24 @@ export async function Landing3DSections({
   const benefits = fa
     ? [
         {
-          tag: "تحویل خودکار",
-          title: "دسترسی سریع بدون معطلی",
-          body: "سفارش‌های دارای موجودی فوری بدون انتظار دستی و بلافاصله بعد از تأیید در داشبورد تحویل می‌شوند.",
+          tag: "تحویل آنی",
+          title: "بدون معطلی تحویل بگیر",
+          body: "سفارش‌های موجود بدون انتظار، بلافاصله بعد از پرداخت توی داشبوردت آماده می‌شن.",
         },
         {
-          tag: "شفافیت پلن‌ها",
-          title: "مقایسه واقعی پیش از خرید",
-          body: "تفاوت پلن‌های اختصاصی، تیمی و لایسنس‌ها را واضح ببین تا دقیقاً مطابق نیازت انتخاب کنی.",
+          tag: "شفاف",
+          title: "مقایسه واقعی قبل از خرید",
+          body: "تفاوت اکانت شخصی، اشتراکی و لایسنس رو روشن ببین تا دقیقاً چیزی که می‌خوای بگیری.",
         },
         {
           tag: "آزمایشگاه پرامپت",
-          title: "یادگیری و تمرین رایگان",
-          body: "قبل از خرید اشتراک، پرامپت‌نویسی را در آزمایشگاه اوستا امتحان کن و خروجی حرفه‌ای بگیر.",
+          title: "رایگان تمرین کن",
+          body: "قبل از خرید اشتراک، توی آزمایشگاه اوستا پرامپت بنویس و نتیجه بهتری بگیر.",
         },
         {
-          tag: "پشتیبانی انسانی",
-          title: "مشاوره واقعی در تلگرام و تیکت",
-          body: "اگر نمی‌دانی کدام ابزار به کار تو می‌آید، قبل از خرید بپرس یا هر سفارش را با تیکت پیگیری کن.",
+          tag: "پشتیبانی واقعی",
+          title: "مشاوره تو تلگرام و تیکت",
+          body: "اگه بین ابزارها شک داری، قبل از خرید ازمون بپرس یا سفارشت رو با تیکت پیگیری کن.",
         },
       ]
     : [
@@ -385,7 +385,7 @@ export async function Landing3DSections({
           <div className={styles.heroGrid}>
             <div className={styles.heroCopy}>
               <span className={styles.heroPill}>
-                {fa ? "تجربهٔ سه‌بعدی اوستا ای‌آی" : "Oosta AI • 3D Storefront"}
+                {fa ? "اوستا ای‌آی · فروشگاه ابزارهای هوش مصنوعی" : "Oosta AI • 3D Storefront"}
               </span>
 
               <h1 id="landing-3d-title">
@@ -459,7 +459,7 @@ export async function Landing3DSections({
                   href={`${base}/products`}
                   className={`oosta-button ${styles.heroCtaPrimary}`}
                 >
-                  <span>{fa ? "ورود به فروشگاه اکانت‌ها" : "Browse AI accounts"}</span>
+                  <span>{fa ? "دیدن اکانت‌ها و پلن‌ها" : "Browse AI accounts"}</span>
                   <span aria-hidden="true">{arrow}</span>
                 </Link>
                 <a href="#landing-prompt-lab" className={styles.heroCtaSecondary}>
@@ -482,20 +482,12 @@ export async function Landing3DSections({
         <div className={styles.wrap}>
           <div className={styles.sectionHead}>
             <div>
-              <span className={styles.eyebrow}>
-                {fa ? "کارت‌های تعاملی سه‌بعدی" : "Interactive 3D showcase"}
-              </span>
               <h2 id="showcase-title">
-                {fa ? "محبوب‌ترین اشتراک‌ها و ابزارهای AI" : "Featured AI accounts & tools"}
+                {fa ? "پرفروش‌ترین ابزارهای هوش مصنوعی" : "Featured AI accounts & tools"}
               </h2>
-              <p>
-                {fa
-                  ? "هر کارت با حرکت نشانگر زاویه و عمق می‌گیرد و شما را مستقیم به صفحهٔ مقایسه و خرید آن محصول می‌برد."
-                  : "Move your pointer across any card for live 3D depth, then jump straight to plan specs and checkout."}
-              </p>
             </div>
             <Link prefetch={false} href={`${base}/products`} className={styles.textLink}>
-              {fa ? "مشاهدهٔ همهٔ محصولات" : "All products"}
+              {fa ? "همه محصولات" : "All products"}
               <span aria-hidden="true">{arrow}</span>
             </Link>
           </div>
@@ -568,11 +560,11 @@ export async function Landing3DSections({
           <div className={styles.sectionHead}>
             <div>
               <span className={styles.eyebrow}>
-                {fa ? "فرآیند خرید در اوستا" : "How Oosta delivers"}
+                {fa ? "چطور کار می‌کنه؟" : "How Oosta delivers"}
               </span>
               <h2 id="flow-title">
                 {fa
-                  ? "از انتخاب ابزار تا تحویل خودکار در ۳ قدم"
+                  ? "خرید و تحویل تو ۳ قدم"
                   : "From selection to instant access in 3 steps"}
               </h2>
             </div>
@@ -667,7 +659,7 @@ export async function Landing3DSections({
               <span className={styles.eyebrow}>{fa ? "چرا اوستا؟" : "Why Oosta AI"}</span>
               <h2 id="benefits-title">
                 {fa
-                  ? "طراحی‌شده برای انتخاب مطمئن و استفادهٔ واقعی"
+                  ? "چرا کاربرا اوستا رو انتخاب می‌کنن؟"
                   : "Built for confident choice and real work"}
               </h2>
             </div>
@@ -700,12 +692,12 @@ export async function Landing3DSections({
               <div className={styles.bandCopy}>
                 <h2 id="landing-cta-title">
                   {fa
-                    ? "آمادهٔ شروع با ابزار درست هستی؟"
+                    ? "هنوز مطمئن نیستی کدوم ابزار به کارت میاد؟"
                     : "Ready to start with the right AI tool?"}
                 </h2>
                 <p>
                   {fa
-                    ? "اگر برای انتخاب بین ChatGPT، Gemini، Claude یا Cursor مطمئن نیستی، پیش از خرید در تلگرام بپرس یا مستقیم وارد فروشگاه شو."
+                    ? "بگو برای چه کاری می‌خوای تا تو تلگرام راهنماییت کنیم، یا مستقیم برو سراغ فروشگاه."
                     : "Not sure whether ChatGPT, Gemini, Claude, or Cursor fits best? Ask on Telegram before buying or explore the store."}
                 </p>
               </div>
@@ -723,7 +715,7 @@ export async function Landing3DSections({
                   href={`${base}/products`}
                   className={styles.heroCtaSecondary}
                 >
-                  {fa ? "مشاهدهٔ فروشگاه" : "Open store"} <span aria-hidden="true">{arrow}</span>
+                  {fa ? "رفتن به فروشگاه" : "Open store"} <span aria-hidden="true">{arrow}</span>
                 </Link>
               </div>
             </div>
