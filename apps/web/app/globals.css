@@ -64,12 +64,12 @@
 /* ---- Dark theme ---- */
 .dark {
   --c-on-primary: #102c2d;
-  --c-bg: #101e20;
-  --c-surface: #142629;
-  --c-card: #182d30;
-  --c-fg: #e7f2ef;
-  --c-muted: #a0b6b3;
-  --c-border: #31494b;
+  --c-bg: #1b1b1d;
+  --c-surface: #222226;
+  --c-card: #26262a;
+  --c-fg: #f2f4f5;
+  --c-muted: #a1a4ac;
+  --c-border: #36363c;
   --c-primary: #55cebd;
   --c-primary-hover: #80dfd0;
   --c-accent: #36b9c6;
@@ -79,7 +79,7 @@
   --c-warning: #fbbf24;
   --c-warning-bg: #3a2a12;
   --c-danger-bg: #3b1a1c;
-  --c-info-bg: #163034;
+  --c-info-bg: #20282c;
   --c-primary-soft: rgb(85 206 189 / 14%);
   --c-tint-ai: #22392e;
   --c-on-tint-ai: #bfe3cf;

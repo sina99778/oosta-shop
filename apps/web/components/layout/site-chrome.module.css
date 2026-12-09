@@ -31,8 +31,13 @@
   background: linear-gradient(90deg, transparent, rgb(94 230 181 / 58%), transparent);
   pointer-events: none;
 }
-.header[data-tone="stage"],
 :global(.dark) .header {
+  background: rgb(27 27 29 / 82%);
+  backdrop-filter: blur(16px);
+  border-block-end: 1px solid rgb(255 255 255 / 10%);
+  box-shadow: 0 14px 34px -18px rgb(0 0 0 / 85%);
+}
+.header[data-tone="stage"] {
   background: rgb(10 24 41 / 80%);
   backdrop-filter: blur(16px);
   border-block-end: 1px solid rgb(183 236 216 / 14%);
