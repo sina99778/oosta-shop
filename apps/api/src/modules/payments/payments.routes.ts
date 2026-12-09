@@ -1,14 +1,109 @@
-// Public payment-verification route. The frontend's checkout callback page reads the
-// gateway's redirect params (Authority + Status) and POSTs them here to finalize the
-// order (verify + instant delivery).
+// Public payment-verification routes.
+// - `/verify`: handles ZarinPal/mock callback from the frontend callback page.
+// - `/digipay/callback`: handles direct POST/GET return from DigiPay UPG, verifies & delivers, and redirects.
+// - `/paystar/callback`: records PayStar's return, verifies at once (10-minute window), and redirects.
 
 import { Router } from "express";
+import multer from "multer";
+import { env } from "../../config/env";
 import { validate } from "../../middleware/validate";
+import { AppError } from "../../utils/httpError";
 import { verifyPaymentSchema } from "../orders/orders.schemas";
+import * as orders from "../orders/orders.service";
 import { verifyPayment, paymentConfig } from "../orders/orders.controller";
+import type { SupplierCheckout } from "../suppliers/checkout";
+import { isPaystarRefNum, recordPaystarReturn } from "./paystar";
 
 export const paymentsRouter = Router();
 
 // Public: which payment methods the storefront should offer (+ card details).
 paymentsRouter.get("/config", paymentConfig);
 paymentsRouter.post("/verify", validate({ body: verifyPaymentSchema }), verifyPayment);
+
+function callbackField(req: import("express").Request, key: string): string {
+  const fromBody =
+    req.body && typeof req.body === "object"
+      ? (req.body as Record<string, unknown>)[key]
+      : undefined;
+  if (typeof fromBody === "string" && fromBody.trim()) return fromBody.trim();
+  const fromQuery = req.query[key];
+  if (typeof fromQuery === "string" && fromQuery.trim()) return fromQuery.trim();
+  return "";
+}
+
+paymentsRouter.all("/digipay/callback", async (req, res) => {
+  const base = env.WEB_BASE_URL.replace(/\/$/, "");
+  const providerId = callbackField(req, "providerId");
+  const trackingCode = callbackField(req, "trackingCode");
+  const typeRaw = callbackField(req, "type");
+  const result = callbackField(req, "result");
+  const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
+  if (!providerId) {
+    res.redirect(303, `${base}/fa/checkout/cancel`);
+    return;
+  }
+  try {
+    const outcome = await orders.handleDigipayCallback({
+      providerId,
+      trackingCode,
+      type: typeRaw ? Number(typeRaw) : NaN,
+      result,
+      supplierCheckout: checkout,
+    });
+    if (outcome.status === "failed") {
+      res.redirect(303, `${base}/fa/checkout/cancel`);
+      return;
+    }
+    res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(outcome.orderId)}`);
+  } catch (error) {
+    // No DigiPay order with this id: nothing to show. Otherwise the outcome is unknown and
+    // the order page shows its pending state.
+    if (error instanceof AppError && error.code === "NOT_FOUND") {
+      res.redirect(303, `${base}/fa/checkout/cancel`);
+      return;
+    }
+    res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(providerId)}`);
+  }
+});
+
+// PayStar posts its return as form data by default (urlencoded is parsed app-wide; this
+// accepts multipart too). Text fields only, no files.
+const paystarForm = multer({ limits: { fields: 20, fieldSize: 512, files: 0, parts: 20 } }).none();
+
+paymentsRouter.all("/paystar/callback", paystarForm, async (req, res) => {
+  const base = env.WEB_BASE_URL.replace(/\/$/, "");
+  const cancel = () => res.redirect(303, `${base}/fa/checkout/cancel`);
+  const refNum = callbackField(req, "ref_num");
+  if (!isPaystarRefNum(refNum)) {
+    cancel();
+    return;
+  }
+  const status = callbackField(req, "status") === "1" ? "OK" : "NOK";
+  let orderId: string | null = null;
+  try {
+    orderId = await recordPaystarReturn({
+      refNum,
+      orderId: callbackField(req, "order_id"),
+      status: callbackField(req, "status"),
+      cardNumber: callbackField(req, "card_number"),
+      trackingCode: callbackField(req, "tracking_code"),
+      transactionId: callbackField(req, "transaction_id"),
+    });
+    if (!orderId) {
+      cancel();
+      return;
+    }
+    const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
+    const outcome =
+      (await checkout.verify(refNum, status)) ?? (await orders.verifyAndDeliver(refNum, status));
+    if (outcome.status === "failed") {
+      cancel();
+      return;
+    }
+    res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(outcome.orderId)}`);
+  } catch {
+    // Unknown outcome: the order page shows the pending state and the recovery job settles it.
+    if (orderId) res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(orderId)}`);
+    else cancel();
+  }
+});

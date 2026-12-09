@@ -6,6 +6,7 @@
 
 import { env } from "../config/env";
 import { ZodError } from "zod";
+import { randomBytes } from "node:crypto";
 import * as adminSvc from "../modules/admin/admin.service";
 import * as blogSvc from "../modules/blog/blog.service";
 import * as pagesSvc from "../modules/pages/pages.service";
@@ -42,7 +43,35 @@ import {
 import { getAgentModels, parseModelHints } from "./agentPrefs";
 
 export type PendingImage = { buffer: Buffer; mimeType: string };
-type ToolCtx = { image?: PendingImage; imageModel?: string };
+type ToolCtx = { image?: PendingImage; imageModel?: string; approvals?: Set<string> };
+const pendingActions = new Map<
+  string,
+  { tool: string; args: Record<string, unknown>; ctx: ToolCtx; expires: number }
+>();
+
+// Model output is never sufficient permission to mutate the store. Approval is
+// bound to one concrete operation and can only be consumed once by the admin bot.
+export async function approveAgentAction(
+  id: string,
+): Promise<{ message: string; image?: PendingImage }> {
+  const action = pendingActions.get(id);
+  pendingActions.delete(id);
+  if (!action || action.expires < Date.now()) throw new Error("Action approval expired");
+  const tool = TOOLS.find((item) => item.name === action.tool);
+  if (!tool) throw new Error("Unknown action");
+  await tool.run(action.args, action.ctx);
+  return {
+    message: `Completed: ${action.tool}`,
+    image: action.tool === "generate_image" ? action.ctx.image : undefined,
+  };
+}
+
+export function pendingAgentActions(ids: Set<string>) {
+  return [...ids].flatMap((id) => {
+    const action = pendingActions.get(id);
+    return action ? [{ id, description: `${action.tool}\n${JSON.stringify(action.args)}` }] : [];
+  });
+}
 
 type JsonSchema = Record<string, unknown>;
 type Tool = {
@@ -297,7 +326,7 @@ const TOOLS: Tool[] = [
   {
     name: "generate_image",
     description:
-      "Generate an image from a text prompt (product shots, blog covers, illustrations). The result becomes the ATTACHED image — place it afterwards with set_product_image, add_product_gallery_image, set_blog_cover or upload_blog_image. Write the prompt in English and make it detailed (subject, style, background, lighting).",
+      "Request approval to generate an image from text. The approved image is sent to the administrator's Telegram chat. Write a detailed English prompt (subject, style, background, lighting).",
     parameters: obj({ prompt: str("detailed English description of the desired image") }, [
       "prompt",
     ]),
@@ -309,7 +338,7 @@ const TOOLS: Tool[] = [
       ctx.image = { buffer: image.buffer, mimeType: image.mimeType };
       return {
         ok: true,
-        note: "Image generated and attached. Now place it with set_product_image / add_product_gallery_image / set_blog_cover / upload_blog_image.",
+        note: "Image generated for the administrator.",
       };
     },
   },
@@ -444,7 +473,16 @@ const TOOLS: Tool[] = [
       planId: str(),
       status: { type: "string", enum: ["AVAILABLE", "RESERVED", "SOLD"] },
     }),
-    run: (a) => adminSvc.listInventory(inventoryQuerySchema.parse(a)),
+    run: async (a) => {
+      const inventory = await adminSvc.listInventory(inventoryQuerySchema.parse(a));
+      return {
+        ...inventory,
+        items: inventory.items.map(
+          ({ accountPassword: _password, licenseKey: _license, giftCardCode: _gift, ...item }) =>
+            item,
+        ),
+      };
+    },
   },
   {
     name: "list_orders",
@@ -516,24 +554,30 @@ const TOOLS: Tool[] = [
   {
     name: "get_payment_settings",
     description:
-      "Read the payment-gateway config: provider (mock|zarinpal), Zarinpal merchant id + sandbox, card-to-card enabled + destination card details.",
+      "Read the payment-gateway config: provider (mock|zarinpal|paystar), Zarinpal merchant id + sandbox, whether the PayStar gateway id and signing key are set, card-to-card enabled + destination card details.",
     parameters: obj({}),
     run: () => getGatewayConfig(),
   },
   {
     name: "update_payment_settings",
     description:
-      'Change payment gateways live: provider ("zarinpal" = real gateway, "mock" = test mode), zarinpalMerchantId, zarinpalSandbox (boolean), cardEnabled (boolean — offer card-to-card at checkout), cardNumber (16 digits), cardHolder, cardBank. Set a string key to "" (or null) to revert to the env default.',
+      'Change payment gateways live: provider ("zarinpal" or "paystar" = real gateway, "mock" = test mode; paystar needs its credentials saved in the admin panel first), paystarEnabled (boolean — offer PayStar as its own checkout option next to the main gateway), zarinpalMerchantId, zarinpalSandbox (boolean), cardEnabled (boolean — offer card-to-card at checkout), cardNumber (16 digits), cardHolder, cardBank. Set a string key to "" (or null) to revert to the env default.',
     parameters: obj({
-      provider: { type: "string", enum: ["mock", "zarinpal"] },
+      provider: { type: "string", enum: ["mock", "zarinpal", "paystar"] },
       zarinpalMerchantId: str(),
       zarinpalSandbox: bool(),
+      paystarEnabled: bool(),
       cardEnabled: bool(),
       cardNumber: str("16 digits"),
       cardHolder: str(),
       cardBank: str(),
     }),
-    run: (a) => patchGatewayConfig(gatewayPatchSchema.parse(a)),
+    // PayStar credentials are entered only in the admin panel, never through chat.
+    run: (a) => {
+      const { paystarGatewayId: _id, paystarSignKey: _key, ...patch } = gatewayPatchSchema.parse(a);
+      if (!Object.keys(patch).length) throw new Error("No payment settings to update");
+      return patchGatewayConfig(patch);
+    },
   },
   {
     name: "get_visit_stats",
@@ -554,12 +598,12 @@ Rules:
 - Write all human content (descriptions, blog posts, excerpts) in the SAME language the user used (usually Persian), unless asked otherwise. Make it high quality and SEO-friendly.
 - New blog posts/products can be created as DRAFT unless the user asks to publish.
 - When a photo is attached (see [context]): use set_product_image (or add_product_gallery_image) for a product, or set_blog_cover for a blog post. To place a photo INSIDE blog text, call upload_blog_image to get a URL and then update_blog_post with the content containing ![alt](url). If the user doesn't say which item, use the most recent product/post id from [context].
-- When the user wants an image but NO photo is attached, call generate_image with a detailed ENGLISH prompt (subject, style, background, lighting), then place the result exactly like an attached photo. For product shots prefer clean e-commerce hero style.
+- When the user wants a new image, call generate_image with a detailed ENGLISH prompt (subject, style, background, lighting), then stop for approval. The admin can reply to the generated image to request placement. For product shots prefer clean e-commerce hero style.
 - Standalone pages (about, terms, FAQ, guides): create_page / update_page. They appear at /<locale>/p/<slug>.
 - Site look & feel: update_site_settings changes theme colors (hex), home hero/announcement copy, footer about text and contact info live, per language (En/Fa keys). Read get_site_settings first when modifying.
 - Product display order: update_product sortOrder (higher = earlier) or reorder_products with the full desired order.
 - Store operations: orders (list_orders/get_order), stock (list_inventory/add_inventory), reviews moderation (list_reviews/set_review_status), support tickets (list_tickets/get_ticket/reply_ticket — reply politely in the customer's language), and traffic (get_visit_stats).
-- Payments: get_payment_settings / update_payment_settings control the gateway (zarinpal vs mock, merchant id, sandbox) and card-to-card (enable + destination card). Confirm the values back to the user after changing them.
+- Payments: get_payment_settings / update_payment_settings control the gateway (zarinpal, paystar or mock, merchant id, sandbox; PayStar credentials only in the admin panel) and card-to-card (enable + destination card). Confirm the values back to the user after changing them.
 - Destructive tools (delete_product, delete_category, delete_plan, delete_page): only when the user explicitly asks to delete; otherwise prefer deactivating.
 - If a tool returns an error, read it, fix the arguments, and try again.
 - When finished, reply with a SHORT summary in Persian of exactly what you did (names, ids, links). Keep it concise.`;
@@ -649,6 +693,24 @@ async function runTool(
 ): Promise<Record<string, unknown>> {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) return { error: `Unknown tool: ${name}` };
+  if (!name.startsWith("get_") && !name.startsWith("list_")) {
+    for (const [id, action] of pendingActions)
+      if (action.expires < Date.now()) pendingActions.delete(id);
+    if (pendingActions.size >= 20)
+      return { error: "Too many pending actions; review them before requesting more" };
+    const id = randomBytes(12).toString("hex");
+    pendingActions.set(id, {
+      tool: name,
+      args,
+      ctx: { image: ctx.image, imageModel: ctx.imageModel },
+      expires: Date.now() + 120000,
+    });
+    ctx.approvals?.add(id);
+    return {
+      approvalRequired: true,
+      note: "Stop here. The administrator must approve the displayed operation before it runs.",
+    };
+  }
   try {
     const result = await tool.run(args ?? {}, ctx);
     return { result: result ?? { ok: true } };
@@ -753,13 +815,13 @@ async function runOpenRouterLoop(
 // to the image tools; opts.onStep is called with each tool name (for progress UI).
 export async function runAgent(
   instruction: string,
-  opts: { image?: PendingImage; onStep?: (note: string) => void } = {},
+  opts: { image?: PendingImage; onStep?: (note: string) => void; approvals?: Set<string> } = {},
 ): Promise<string> {
   if (!isAgentEnabled()) {
     return "هوش مصنوعی تنظیم نشده است (OPENROUTER_API_KEY یا GEMINI_API_KEY).";
   }
 
-  const ctx: ToolCtx = { image: opts.image };
+  const ctx: ToolCtx = { image: opts.image, approvals: opts.approvals };
   const notes: string[] = [];
   if (opts.image) notes.push("A photo is attached to this message.");
   if (lastProductId) notes.push(`Most recent product id: ${lastProductId}.`);

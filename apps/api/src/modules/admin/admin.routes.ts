@@ -1,18 +1,47 @@
+import { supplierAdminRouter } from "../suppliers/suppliers.routes";
 // Admin routes — all require a valid JWT AND the ADMIN role.
 
 import { Router } from "express";
+import { z } from "zod";
+import { AppError } from "../../utils/httpError";
+import { issuePrivateBluInvoice } from "../orders/blu-invoice";
+import { readBluPollStatus } from "../orders/blu-poll-status";
+import {
+  deliverPendingOrder,
+  refundPendingOrder,
+  refundTrackingSchema,
+} from "../orders/paid-pending-admin";
 import { authenticate, requireRole } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { uploadProductImage } from "../../middleware/upload";
 import * as schemas from "./admin.schemas";
 import * as ctrl from "./admin.controller";
+import { adminUsersRouter } from "./admin-users.routes";
+import { ticketAttachmentParamsSchema } from "../tickets/tickets.schemas";
+import { getVisitStats } from "../analytics/analytics.service";
 
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, requireRole("ADMIN"));
+adminRouter.use("/users", adminUsersRouter);
+adminRouter.use("/suppliers", supplierAdminRouter);
+adminRouter.get("/blu/status", async (_req, res) => {
+  res.json(await readBluPollStatus());
+});
+adminRouter.post("/blu/qa-invoice", validate({ body: z.object({}).strict() }), async (req, res) => {
+  const address = req.socket.remoteAddress;
+  if (address !== "127.0.0.1" && address !== "::1" && address !== "::ffff:127.0.0.1") {
+    throw new AppError(404, "NOT_FOUND", "Route not found");
+  }
+  res.json({ invoice: await issuePrivateBluInvoice() });
+});
 
 // Dashboard
 adminRouter.get("/stats", ctrl.stats);
+adminRouter.get("/visits", async (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({ stats: await getVisitStats() });
+});
 
 // API keys (programmatic admin access)
 adminRouter.get("/api-keys", ctrl.listApiKeys);
@@ -108,6 +137,31 @@ adminRouter.get(
 // Orders overview
 adminRouter.get("/orders", validate({ query: schemas.ordersQuerySchema }), ctrl.listOrders);
 adminRouter.get("/orders/:id", validate({ params: schemas.idParamSchema }), ctrl.getOrder);
+adminRouter.get(
+  "/orders/:id/delivery-codes",
+  validate({ params: schemas.idParamSchema }),
+  ctrl.getOrderDeliveryCodes,
+);
+
+// Paid internal orders that could not be delivered automatically (session only).
+const sessionOnly: import("express").RequestHandler = (req, _res, next) => {
+  if (req.authMethod === "api-key")
+    throw new AppError(403, "FORBIDDEN", "Administrator session required");
+  next();
+};
+adminRouter.post(
+  "/orders/:id/deliver-pending",
+  sessionOnly,
+  validate({ params: schemas.idParamSchema, body: z.object({}).strict() }),
+  async (req, res) => res.json(await deliverPendingOrder(String(req.params.id), req.user!.id)),
+);
+adminRouter.post(
+  "/orders/:id/refund-pending",
+  sessionOnly,
+  validate({ params: schemas.idParamSchema, body: refundTrackingSchema }),
+  async (req, res) =>
+    res.json(await refundPendingOrder(String(req.params.id), req.user!.id, req.body.tracking)),
+);
 
 // Card-to-card receipts (review queue + permanent history)
 adminRouter.get("/receipts", validate({ query: schemas.receiptsQuerySchema }), ctrl.listReceipts);
@@ -144,6 +198,11 @@ adminRouter.delete("/reviews/:id", validate({ params: schemas.idParamSchema }), 
 // Support tickets
 adminRouter.get("/tickets", validate({ query: schemas.ticketsQuerySchema }), ctrl.listTickets);
 adminRouter.get("/tickets/:id", validate({ params: schemas.idParamSchema }), ctrl.getTicket);
+adminRouter.get(
+  "/tickets/:id/messages/:messageId/attachment",
+  validate({ params: ticketAttachmentParamsSchema }),
+  ctrl.getTicketAttachment,
+);
 adminRouter.post(
   "/tickets/:id/messages",
   validate({ params: schemas.idParamSchema, body: schemas.ticketReplySchema }),

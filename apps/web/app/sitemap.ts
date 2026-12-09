@@ -1,6 +1,9 @@
 import type { MetadataRoute } from "next";
 import { fetchJson, siteUrl } from "@/lib/seo";
 import { locales } from "@/lib/i18n";
+import { CONTENT_LOCALE } from "@/lib/page-metadata";
+import { PRODUCT_REDIRECTS } from "@/lib/catalog-editorial";
+import { indexedPolicySlugs, siteInfoSlugs } from "@/lib/site-policies";
 
 export const revalidate = 3600;
 
@@ -16,44 +19,57 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Page through the whole catalog (the API caps pageSize at 50) so products
   // beyond the first page still appear in the sitemap.
-  type ProductsPage = { items: { slug: string }[]; pagination: { totalPages: number } };
-  const first = await fetchJson<ProductsPage>("/products?pageSize=50&page=1", 0);
+  type ProductsPage = {
+    items: { slug: string; updatedAt?: string }[];
+    pagination: { totalPages: number };
+  };
+  // Cached with the sitemap's own revalidate window; a no-store fetch here would turn
+  // every crawler hit into up to 50 live catalog queries.
+  const first = await fetchJson<ProductsPage>("/products?pageSize=50&page=1", revalidate);
   const productSlugs = [...(first?.items ?? [])];
   const totalPages = Math.min(first?.pagination?.totalPages ?? 1, 50); // hard cap, safety
-  for (let page = 2; page <= totalPages; page++) {
-    const next = await fetchJson<ProductsPage>(`/products?pageSize=50&page=${page}`, 0);
-    productSlugs.push(...(next?.items ?? []));
-  }
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+      fetchJson<ProductsPage>(`/products?pageSize=50&page=${index + 2}`, revalidate),
+    ),
+  );
+  for (const next of rest) productSlugs.push(...(next?.items ?? []));
+  // Products, posts and CMS pages are single-language (Persian); their /en
+  // copies canonicalize to /fa, so only the canonical URL is listed.
   for (const product of productSlugs) {
-    for (const locale of locales) {
-      entries.push({
-        url: `${site}/${locale}/products/${product.slug}`,
-        changeFrequency: "weekly",
-        priority: 0.7,
-      });
-    }
+    if (Object.hasOwn(PRODUCT_REDIRECTS, product.slug)) continue;
+    const updatedAt = product.updatedAt ? new Date(product.updatedAt) : undefined;
+    entries.push({
+      url: `${site}/${CONTENT_LOCALE}/products/${encodeURIComponent(product.slug)}`,
+      lastModified: updatedAt && Number.isFinite(updatedAt.getTime()) ? updatedAt : undefined,
+      changeFrequency: "weekly",
+      priority: 0.7,
+    });
   }
 
-  const blog = await fetchJson<{ posts: { slug: string }[] }>("/blog", 0);
+  const blog = await fetchJson<{ posts: { slug: string; updatedAt?: string }[] }>("/blog", revalidate);
   for (const post of blog?.posts ?? []) {
-    for (const locale of locales) {
-      entries.push({
-        url: `${site}/${locale}/blog/${post.slug}`,
-        changeFrequency: "weekly",
-        priority: 0.6,
-      });
-    }
+    const updatedAt = post.updatedAt ? new Date(post.updatedAt) : undefined;
+    entries.push({
+      url: `${site}/${CONTENT_LOCALE}/blog/${encodeURIComponent(post.slug)}`,
+      lastModified: updatedAt && Number.isFinite(updatedAt.getTime()) ? updatedAt : undefined,
+      changeFrequency: "weekly",
+      priority: 0.6,
+    });
   }
 
-  const pages = await fetchJson<{ pages: { slug: string }[] }>("/pages", 0);
-  for (const page of pages?.pages ?? []) {
-    for (const locale of locales) {
-      entries.push({
-        url: `${site}/${locale}/p/${page.slug}`,
-        changeFrequency: "monthly",
-        priority: 0.5,
-      });
-    }
+  const pages = await fetchJson<{ pages: { slug: string }[] }>("/pages", revalidate);
+  const pageSlugs = new Set([
+    ...indexedPolicySlugs,
+    ...siteInfoSlugs,
+    ...(pages?.pages ?? []).map((page) => page.slug),
+  ]);
+  for (const slug of pageSlugs) {
+    entries.push({
+      url: `${site}/${CONTENT_LOCALE}/p/${encodeURIComponent(slug)}`,
+      changeFrequency: "monthly",
+      priority: 0.5,
+    });
   }
 
   return entries;

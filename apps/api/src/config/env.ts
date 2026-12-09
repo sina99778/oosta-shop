@@ -15,6 +15,8 @@ const EnvSchema = z.object({
   JWT_EXPIRES_IN: z.string().default("7d"),
   BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
   CORS_ORIGIN: z.string().default("http://localhost:3000"),
+  // Trust nginx's Docker subnet only; nginx normalizes the CDN client address.
+  TRUST_PROXY: z.string().default("loopback,172.30.0.0/24"),
 
   PAYMENT_PROVIDER: z.enum(["mock", "zarinpal"]).default("mock"),
   ALLOW_MOCK_PAYMENTS_IN_PRODUCTION: z
@@ -28,6 +30,31 @@ const EnvSchema = z.object({
     .transform((v) => v.toLowerCase() === "true"),
   ZARINPAL_CURRENCY: z.enum(["IRR", "IRT"]).default("IRR"),
   WEB_BASE_URL: z.string().default("http://localhost:3000"),
+  INTERNAL_RENDER_SECRET: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().min(16).optional(),
+  ),
+
+  // DigiPay Unified Payment Gateway (installment/credit/wallet)
+  DIGIPAY_ENABLED: z
+    .string()
+    .default("false")
+    .transform((v) => v.toLowerCase() === "true"),
+  DIGIPAY_BASE_URL: z.string().url().default("https://api.mydigipay.com/digipay/api"),
+  DIGIPAY_USERNAME: z.string().trim().optional(),
+  DIGIPAY_PASSWORD: z.string().trim().optional(),
+  DIGIPAY_CLIENT_ID: z.string().trim().optional(),
+  DIGIPAY_CLIENT_SECRET: z.string().trim().optional(),
+
+  // PayStar (pardakht-yari) gateway. The admin panel can also save the gateway id and
+  // signing key; these env values are the defaults. Use https://core.paystar.click/api/pardakht
+  // when the server cannot reach the Iranian CDN.
+  PAYSTAR_BASE_URL: z.string().url().default("https://core.paystar.ir/api/pardakht"),
+  // Where buyers are sent to pay. Kept on the Iranian domain even when the server's own
+  // API calls must use the foreign CDN.
+  PAYSTAR_PAYMENT_BASE_URL: z.string().url().default("https://core.paystar.ir/api/pardakht"),
+  PAYSTAR_GATEWAY_ID: z.string().trim().optional(),
+  PAYSTAR_SIGN_KEY: z.string().trim().optional(),
 
   // Manual card-to-card payment (buyer transfers, uploads a receipt, admin approves).
   // When enabled, the storefront offers it as a payment option and shows the card below.
@@ -38,6 +65,34 @@ const EnvSchema = z.object({
   CARD_NUMBER: z.string().optional(),
   CARD_HOLDER: z.string().optional(),
   CARD_BANK: z.string().optional(),
+  BLU_INVOICE_QA_USER_ID: z.string().trim().optional(),
+  BLU_INVOICE_CARD_NUMBER: z.string().trim().optional(),
+  BLU_INVOICE_IBAN: z.string().trim().optional(),
+  BLU_QA_CARD_HOLDER_B64: z.string().trim().optional(),
+  BLU_QA_INVOICE_CAMPAIGN: z.string().trim().optional(),
+  BLU_QA_AMOUNT_IRR: z.string().trim().optional(),
+  BLU_EVENT_PUBLIC_KEY: z.string().trim().optional(),
+  BLU_TRACKING_HMAC_KEY: z.string().trim().optional(),
+  BLU_POLL_STATUS_FILE: z.string().trim().optional(),
+  BLU_AUTO_APPROVE_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  SUPPLIER_MANUAL_APPROVAL: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  SUPPLIER_MANUAL_DELIVERY_HOURS: z.coerce.number().int().min(0).max(168).default(0),
+  // Test-only: lets the legacy smoke suite start gateway payments via POST /orders.
+  // Ignored in production; real online payments go through cart checkout.
+  LEGACY_DIRECT_ONLINE_ORDERS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  BLU_STOCK_CHECKOUT_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
 
   // AI SEO assistant (Google Gemini). Optional — the deterministic analyzer always
   // works; AI generation is enabled only when GEMINI_API_KEY is set.
@@ -70,7 +125,9 @@ const EnvSchema = z.object({
     z.coerce.number().int().positive().optional(),
   ),
 
-  // Automatic Telegram DB backups: send a dump every N hours (0 disables).
+  // Public age recipient only. The corresponding private identity stays off-server.
+  BACKUP_AGE_RECIPIENT: z.string().trim().optional(),
+  // Automatic encrypted Telegram DB backups: send every N hours (0 disables).
   // Only runs when the bot is enabled.
   BACKUP_INTERVAL_HOURS: z.preprocess(
     (value) => (value === "" || value === undefined ? undefined : value),
@@ -92,7 +149,10 @@ function loadEnv() {
   // Production safety guards: refuse to boot with insecure placeholder values.
   if (data.NODE_ENV === "production") {
     const problems: string[] = [];
-    if (data.JWT_SECRET === "dev-only-secret-change-me") {
+    if (
+      data.JWT_SECRET.length < 32 ||
+      ["dev-only-secret-change-me", "replace-with-a-long-random-secret"].includes(data.JWT_SECRET)
+    ) {
       problems.push("JWT_SECRET must be set to a strong, unique value in production");
     }
     if (data.PAYMENT_PROVIDER === "mock" && !data.ALLOW_MOCK_PAYMENTS_IN_PRODUCTION) {
@@ -102,11 +162,17 @@ function loadEnv() {
     }
     if (
       data.PAYMENT_PROVIDER === "zarinpal" &&
-      data.ZARINPAL_MERCHANT_ID === "00000000-0000-0000-0000-000000000000"
+      (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        data.ZARINPAL_MERCHANT_ID,
+      ) ||
+        data.ZARINPAL_MERCHANT_ID === "00000000-0000-0000-0000-000000000000")
     ) {
       problems.push(
         "ZARINPAL_MERCHANT_ID must be set when PAYMENT_PROVIDER=zarinpal in production",
       );
+    }
+    if (data.PAYMENT_PROVIDER === "zarinpal" && data.ZARINPAL_SANDBOX) {
+      problems.push("ZARINPAL_SANDBOX must be false in production");
     }
     if (problems.length > 0) {
       throw new Error(

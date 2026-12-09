@@ -1,19 +1,24 @@
 // Telegram admin bot (Telegraf). Disabled unless TELEGRAM_BOT_TOKEN and
 // TELEGRAM_ADMIN_ID are set. Access is restricted strictly to the admin id.
-// Features: stats, recent orders, on-demand + scheduled DB backups, and restore
-// (admin sends a backup file captioned "restore"). Fully button-driven; /start opens the menu.
+// Features: stats, recent orders, and on-demand + scheduled encrypted backups.
 
-import { Telegraf, Markup } from "telegraf";
+import { Telegraf, Markup, type Context } from "telegraf";
 import { message } from "telegraf/filters";
-import { unlink, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
+import { bold, code, fmt, type FmtString } from "telegraf/format";
 import { env } from "./config/env";
 import { prisma } from "./lib/prisma";
-import { createBackup, restoreFromFile } from "./lib/backup";
-import { isAgentEnabled, runAgent } from "./lib/agent";
+import { isMaintenance } from "./lib/maintenance";
+import { createEncryptedBackup } from "./lib/backup";
+import { deliverBackup } from "./lib/telegram-backup";
+import {
+  approveAgentAction,
+  pendingAgentActions,
+  isAgentEnabled,
+  runAgent,
+  type PendingImage,
+} from "./lib/agent";
 import { isOpenRouterEnabled } from "./lib/openrouter";
-import { getVisitStats } from "./modules/analytics/analytics.service";
+import { getVisitStats, funnelStepLabels } from "./modules/analytics/analytics.service";
 import {
   IMAGE_MODELS,
   TEXT_MODELS,
@@ -30,18 +35,40 @@ import {
   rejectReceipt,
 } from "./modules/admin/admin.service";
 import { getGatewayConfig, maskCard, patchGatewayConfig } from "./lib/gatewayConfig";
+import { readBluPollStatus } from "./modules/orders/blu-poll-status";
+import type { SupplierRegistry } from "./modules/suppliers/fulfillment";
+import { liveSupplierRegistry } from "./modules/suppliers/live-adapters";
+import { supplierEndpoints, type SupplierId } from "./modules/suppliers/catalog";
+import { registerSupplierTelegram } from "./modules/suppliers/telegram-actions";
 
 let bot: Telegraf | undefined;
+let sendPaidSupplierCard: ReturnType<typeof registerSupplierTelegram> | undefined;
 let backupTimer: ReturnType<typeof setInterval> | undefined;
+let backupInProgress = false;
+
+const shortcuts = {
+  orders: "🧾 سفارش‌های اخیر",
+  blu: "💳 وضعیت بلو",
+  receipts: "📥 رسیدهای در انتظار",
+  tools: "⚙️ همه ابزارها",
+};
+
+const quickKeyboard = Markup.keyboard([
+  [shortcuts.orders, shortcuts.blu],
+  [shortcuts.receipts, shortcuts.tools],
+])
+  .resize()
+  .persistent();
 
 function mainMenu() {
   return Markup.inlineKeyboard([
     [
       Markup.button.callback("📊 آمار فروش", "stats"),
-      Markup.button.callback("🧾 سفارش‌های اخیر", "orders"),
+      Markup.button.callback(shortcuts.orders, "orders"),
     ],
+    [Markup.button.callback(shortcuts.blu, "blu_status")],
     [
-      Markup.button.callback("🧾 رسیدهای در انتظار", "receipts"),
+      Markup.button.callback(shortcuts.receipts, "receipts"),
       Markup.button.callback("🗂 تاریخچه رسیدها", "receipts_history"),
     ],
     [
@@ -61,19 +88,58 @@ function mainMenu() {
 
 const fmtAmount = (n: number) => new Intl.NumberFormat("fa-IR").format(Math.round(n));
 
+async function bluStatusMessage(): Promise<string> {
+  const { state, checkedAt } = await readBluPollStatus();
+  const labels: Record<string, string> = {
+    disabled: "جمع‌آوری وضعیت تنظیم نشده",
+    waiting: "در انتظار اولین بررسی",
+    idle: "رسیدی در صف بررسی نیست",
+    matched: "آخرین بررسی، واریز مطابق رسید پیدا کرد",
+    pending: "هنوز واریزی مطابق رسید پیدا نشده",
+    review: "آخرین نتیجه نیاز به بررسی مدیر دارد",
+    enrollmentRequired: "ورود مجدد به بلو لازم است",
+    unavailable: "وضعیت بررسی در دسترس نیست",
+    stale: "بیش از ۱۰ دقیقه از آخرین بررسی گذشته",
+  };
+  const lines = [
+    "💳 وضعیت بلو",
+    `تأیید خودکار: ${env.BLU_AUTO_APPROVE_ENABLED ? "روشن" : "خاموش"}`,
+    `بررسی رسید: ${labels[state] ?? labels.unavailable}`,
+  ];
+  if (checkedAt) {
+    const lastCheck = new Intl.DateTimeFormat("fa-IR", {
+      dateStyle: "short",
+      timeStyle: "short",
+      timeZone: "Asia/Tehran",
+    }).format(new Date(checkedAt));
+    lines.push(`آخرین بررسی به وقت تهران: ${lastCheck}`);
+  }
+  return lines.join("\n");
+}
+
 // Gateway status + one-tap toggles. Card details change via the AI agent in chat.
 async function gatewaysView() {
   const gw = await getGatewayConfig();
   const text = [
     "💳 درگاه‌های پرداخت",
     "",
-    `درگاه آنلاین: ${gw.provider === "zarinpal" ? "زرین‌پال ✅" : "تستی (mock) ⚠️"}`,
+    `درگاه آنلاین: ${
+      gw.provider === "zarinpal"
+        ? "زرین‌پال ✅"
+        : gw.provider === "paystar"
+          ? "پی‌استار ✅"
+          : "تستی (mock) ⚠️"
+    }`,
     ...(gw.provider === "zarinpal"
       ? [
           `  مرچنت: ${gw.zarinpalMerchantId.slice(0, 8)}…`,
           `  سندباکس: ${gw.zarinpalSandbox ? "روشن ⚠️" : "خاموش ✅"}`,
         ]
       : []),
+    `پی‌استار در صفحهٔ پرداخت: ${gw.paystarEnabled ? "فعال ✅" : "غیرفعال ❌"}`,
+    `پی‌استار: شناسهٔ درگاه ${gw.paystarGatewayIdSet ? "ثبت شده ✅" : "ثبت نشده ❌"} · کلید امضا ${
+      gw.paystarSignKeySet ? "ثبت شده ✅" : "ثبت نشده ❌"
+    }`,
     "",
     `کارت‌به‌کارت: ${gw.cardEnabled ? "فعال ✅" : "غیرفعال ❌"}`,
     ...(gw.cardEnabled
@@ -91,6 +157,17 @@ async function gatewaysView() {
         "gw_provider",
       ),
     ],
+    ...(gw.provider !== "paystar" && gw.paystarGatewayIdSet && gw.paystarSignKeySet
+      ? [
+          [
+            Markup.button.callback(
+              gw.paystarEnabled ? "❌ برداشتن پی‌استار از پرداخت" : "✅ افزودن پی‌استار به پرداخت",
+              "gw_paystar_toggle",
+            ),
+          ],
+          [Markup.button.callback("🔁 پی‌استار درگاه اصلی شود", "gw_paystar")],
+        ]
+      : []),
     [
       Markup.button.callback(
         gw.cardEnabled ? "❌ غیرفعال‌کردن کارت‌به‌کارت" : "✅ فعال‌کردن کارت‌به‌کارت",
@@ -140,6 +217,12 @@ async function visitsMessage(): Promise<string> {
       );
     }
   }
+  if (s.stepsWeek.length) {
+    lines.push("", "مراحل انتخاب تا شروع پرداخت در ۷ روز اخیر (تعداد رخداد)");
+    const counts = new Map(s.stepsWeek.map(({ step, count }) => [step, count]));
+    for (const [step, label] of Object.entries(funnelStepLabels))
+      lines.push(`${label}: ${counts.get(step) ?? 0}`);
+  }
   if (s.month.views === 0) {
     lines.push(
       "",
@@ -175,12 +258,10 @@ function receiptCaption(r: {
     user: { name: string; email: string | null; phone: string | null };
   };
 }): string {
-  const who = r.order.user.email ?? r.order.user.phone ?? r.order.user.name;
   const when = new Date(r.createdAt).toISOString().replace("T", " ").slice(0, 16);
   const statusIcon = r.status === "APPROVED" ? "✅" : r.status === "REJECTED" ? "❌" : "🕒";
   return [
     `🧾 Receipt — order #${r.order.id.slice(-8)}`,
-    `👤 ${r.order.user.name} (${who})`,
     `💰 ${r.order.totalAmount} ${r.order.currency}`,
     `🏷 Note: ${r.reference ?? "—"}`,
     `${statusIcon} Status: ${r.status}`,
@@ -195,7 +276,7 @@ async function sendReceipts(chatId: number, status: "PENDING" | undefined): Prom
   if (items.length === 0) {
     await bot.telegram.sendMessage(
       chatId,
-      status === "PENDING" ? "✅ No receipts awaiting review." : "No receipts yet.",
+      status === "PENDING" ? "✅ رسیدی در انتظار بررسی نیست." : "هنوز رسیدی ثبت نشده.",
       mainMenu(),
     );
     return;
@@ -203,11 +284,14 @@ async function sendReceipts(chatId: number, status: "PENDING" | undefined): Prom
   await bot.telegram.sendMessage(
     chatId,
     status === "PENDING"
-      ? `🧾 ${pendingCount} receipt(s) awaiting review:`
-      : `🗂 Showing ${items.length} most recent receipt(s):`,
+      ? `🧾 ${fmtAmount(pendingCount)} رسید در انتظار بررسی`
+      : `🗂 ${fmtAmount(items.length)} رسید اخیر`,
   );
   for (const r of items) {
-    const caption = receiptCaption(r);
+    const details = await orderAlertDetails(r.order.id).catch(() => null);
+    const caption = details
+      ? ["🧾 رسید سفارش", ...details].join("\n").slice(0, 1000)
+      : receiptCaption(r);
     const buttons =
       r.status === "PENDING"
         ? Markup.inlineKeyboard([
@@ -268,31 +352,52 @@ async function statsMessage(): Promise<string> {
 async function ordersMessage(): Promise<string> {
   const orders = await prisma.order.findMany({
     take: 8,
-    orderBy: { createdAt: "desc" },
-    include: { user: { select: { email: true, phone: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      paymentStatus: true,
+      totalAmount: true,
+      currency: true,
+      items: {
+        take: 3,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { quantity: true, product: { select: { name: true } } },
+      },
+    },
   });
   if (orders.length === 0) return "هنوز سفارشی ثبت نشده.";
-  const icon: Record<string, string> = {
-    PAID: "✅",
-    PENDING: "🕒",
-    PENDING_REVIEW: "🧾",
-    FAILED: "❌",
-    REJECTED: "🚫",
-    REFUNDED: "↩️",
-    EXPIRED: "⌛",
+  const status = {
+    PAID: "✅ تحویل‌شده",
+    PENDING: "🕒 در انتظار پرداخت",
+    PENDING_REVIEW: "🧾 در انتظار بررسی رسید",
+    PAID_PENDING_FULFILLMENT: "📦 پرداخت شده، در انتظار تحویل",
+    FAILED: "❌ پرداخت ناموفق",
+    REJECTED: "🚫 رسید رد شده",
+    REFUNDED: "↩️ سفارش بازگشت داده شده",
+    EXPIRED: "⌛ مهلت گذشته",
   };
+  const money = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
   const lines = orders.map((order) => {
-    const who = order.user.email ?? order.user.phone ?? "ناشناس";
-    return `${icon[order.paymentStatus] ?? "•"} #${order.id.slice(-8)} · ${who} · ${fmtAmount(Number(order.totalAmount))} ${order.currency}`;
+    const amount = Number(order.totalAmount) / (order.currency === "IRR" ? 10 : 1);
+    const currency = ["IRR", "IRT"].includes(order.currency) ? "تومان" : order.currency;
+    const products = order.items.slice(0, 2).map(({ product, quantity }) => {
+      const name = product.name.replace(/\s+/g, " ").trim().slice(0, 80);
+      return `${name} × ${fmtAmount(quantity)}`;
+    });
+    if (order.items.length > 2) products.push("و موارد دیگر");
+    const summary = `${status[order.paymentStatus]} · #${order.id.slice(-8)} · ${money.format(amount)} ${currency}`;
+    return products.length ? `${summary}\n${products.join("، ")}` : summary;
   });
-  return `🧾 ${orders.length} سفارش اخیر\n\n${lines.join("\n")}`;
+  return `🧾 ${fmtAmount(orders.length)} سفارش اخیر\n\n${lines.join("\n\n")}`;
 }
 
 async function ticketsMessage(): Promise<string> {
   const { items, openCount } = await listTickets({ status: "OPEN", page: 1, pageSize: 10 });
   if (items.length === 0) return "🎫 تیکت بازی وجود ندارد. ✅";
-  const lines = items.map(
-    (t) => `• #${t.id.slice(-8)} — ${t.subject}\n  از ${t.user.name} · ${t.messageCount} پیام`,
+  const lines = items.map((t) =>
+    t.user
+      ? `• #${t.id.slice(-8)} — ${t.subject}\n  از ${t.user.name} · ${t.messageCount} پیام`
+      : `• #${t.id.slice(-8)} — تیکت مهمان · پاسخ از پنل سایت`,
   );
   const header =
     openCount > items.length
@@ -308,31 +413,181 @@ async function ticketsMessage(): Promise<string> {
 }
 
 async function sendBackup(chatId: number): Promise<void> {
-  if (!bot) return;
-  const { file, cleanup } = await createBackup();
+  if (!bot || backupInProgress) return;
+  const telegram = bot.telegram;
+  backupInProgress = true;
   try {
-    await bot.telegram.sendDocument(
+    await deliverBackup({
       chatId,
-      { source: file, filename: path.basename(file) },
-      { caption: "🗄️ oostaAI database backup" },
-    );
+      recipient: env.BACKUP_AGE_RECIPIENT,
+      create: createEncryptedBackup,
+      send: (id, document, caption) => telegram.sendDocument(id, document, { caption }),
+    });
   } finally {
-    await cleanup();
+    backupInProgress = false;
   }
 }
 
 // Fire-and-forget notification to the admin (used by e.g. the tickets module).
-export async function notifyAdmin(text: string): Promise<void> {
+export async function notifyAdmin(
+  text: string | FmtString,
+  button?: { label: string; data: string },
+): Promise<void> {
   const adminId = env.TELEGRAM_ADMIN_ID;
   if (!bot || !adminId) return;
   try {
-    await bot.telegram.sendMessage(adminId, text);
-  } catch (error) {
-    console.error("[telegram] notifyAdmin failed", error);
+    await bot.telegram.sendMessage(
+      adminId,
+      text,
+      button
+        ? Markup.inlineKeyboard([Markup.button.callback(button.label, button.data)])
+        : undefined,
+    );
+  } catch {
+    console.error("[telegram] notifyAdmin failed");
   }
 }
 
-export function startBot(): void {
+const signupTime = new Intl.DateTimeFormat("fa-IR", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: "Asia/Tehran",
+});
+
+export function notifyNewSignup(user: {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  createdAt: Date;
+}) {
+  const method = user.email ? (user.phone ? "ایمیل و شمارهٔ موبایل" : "ایمیل") : "شمارهٔ موبایل";
+  return notifyAdmin(fmt`${bold("👤 ثبت‌نام جدید در اوستا")}
+
+${bold("شناسهٔ عضو:")} ${code(user.id.slice(-8))}
+${bold("روش ثبت‌نام:")} ${method}
+${bold("ایمیل:")} ${user.email ? code(user.email) : "ثبت نشده"}
+${bold("شمارهٔ موبایل:")} ${user.phone ? code(user.phone) : "ثبت نشده"}
+${bold("زمان ثبت‌نام (تهران):")} ${signupTime.format(user.createdAt)}`);
+}
+
+async function orderAlertDetails(orderId: string) {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: {
+      paymentProvider: true,
+      totalAmount: true,
+      currency: true,
+      items: {
+        orderBy: { id: "asc" },
+        take: 10,
+        select: {
+          id: true,
+          product: { select: { name: true } },
+          plan: { select: { label: true } },
+        },
+      },
+      supplierFulfillments: {
+        orderBy: { id: "asc" },
+        take: 10,
+        select: {
+          orderItemId: true,
+          supplier: true,
+          externalId: true,
+          maximumCost: true,
+          currency: true,
+        },
+      },
+    },
+  });
+  if (!order) return null;
+  const clean = (value: string) =>
+    value
+      .replace(/[\s\u202a-\u202e\u2066-\u2069]+/g, " ")
+      .trim()
+      .slice(0, 85);
+  const provider = {
+    CARD_TO_CARD: "کارت‌به‌کارت",
+    ZARINPAL: "زرین‌پال",
+    PAYSTAR: "پی‌استار",
+    DIGIPAY: "دیجی‌پی",
+    STRIPE: "استرایپ",
+    MANUAL: "پرداخت دستی",
+  }[order.paymentProvider ?? "MANUAL"];
+  const items = order.items.map(
+    (item) => `• ${clean(item.product.name)} · ${clean(item.plan.label)}`,
+  );
+  const suppliers = order.supplierFulfillments.map((job) => {
+    const label =
+      job.supplier === "ventebot"
+        ? "StoreBat"
+        : (supplierEndpoints[job.supplier as SupplierId]?.label ?? clean(job.supplier));
+    const item = order.items.find((candidate) => candidate.id === job.orderItemId);
+    return `تأمین: ${label} · کد ${clean(job.externalId)} · ${job.maximumCost.toString()} ${job.currency}${item ? " · " + clean(item.plan.label) : ""}`;
+  });
+  return [
+    `#${orderId.slice(-8)} · ${provider ?? "پرداخت"} · ${fmtAmount(Number(order.totalAmount) / (order.currency === "IRR" ? 10 : 1))} ${["IRR", "IRT"].includes(order.currency) ? "تومان" : order.currency}`,
+    ...suppliers,
+    ...items,
+    new URL(`/fa/admin/orders/${encodeURIComponent(orderId)}`, env.WEB_BASE_URL).href,
+  ];
+}
+
+export async function notifyOrderCreated(orderId: string) {
+  if (!bot || !env.TELEGRAM_ADMIN_ID) return;
+  try {
+    const details = await orderAlertDetails(orderId);
+    if (details) await notifyAdmin(["🧾 سفارش جدید · در انتظار پرداخت", ...details].join("\n"));
+  } catch {
+    console.error("[telegram] order notification failed");
+  }
+}
+
+export async function notifyOrderReceipt(receiptId: string, orderId: string) {
+  const chatId = env.TELEGRAM_ADMIN_ID;
+  if (!bot || !chatId) return;
+  const details = await orderAlertDetails(orderId).catch(() => null);
+  const caption = [
+    "📥 رسید ثبت شد · نیازمند بررسی",
+    ...(details ?? ["#" + orderId.slice(-8)]),
+  ].join("\n");
+  const buttons = Markup.inlineKeyboard([
+    [
+      Markup.button.callback("تأیید رسید", "rcp_ok_" + receiptId),
+      Markup.button.callback("رد رسید", "rcp_no_" + receiptId),
+    ],
+  ]);
+  try {
+    const { data, mimeType } = await getReceiptImage(receiptId);
+    await bot.telegram.sendDocument(
+      chatId,
+      {
+        source: data,
+        filename:
+          mimeType === "application/pdf"
+            ? "receipt.pdf"
+            : mimeType === "image/png"
+              ? "receipt.png"
+              : "receipt.jpg",
+      },
+      { caption: caption.slice(0, 1000), ...buttons },
+    );
+  } catch {
+    await bot.telegram.sendMessage(chatId, caption, buttons).catch(() => {
+      console.error("[telegram] receipt notification failed");
+    });
+  }
+}
+
+export async function notifyPaidSupplierOrder(orderId: string, fulfillmentId?: string) {
+  try {
+    return (await sendPaidSupplierCard?.(orderId, fulfillmentId)) ?? false;
+  } catch {
+    console.error("[telegram] paid supplier notification failed");
+    return false;
+  }
+}
+
+export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry): void {
   const token = env.TELEGRAM_BOT_TOKEN;
   const adminId = env.TELEGRAM_ADMIN_ID;
 
@@ -347,8 +602,12 @@ export function startBot(): void {
 
   // Restrict every incoming update (messages AND button taps) strictly to the admin.
   bot.use(async (ctx, next) => {
-    if (ctx.from?.id !== adminId) {
+    if (ctx.from?.id !== adminId || ctx.chat?.type !== "private" || ctx.chat.id !== adminId) {
       await ctx.reply("⛔ Unauthorized.");
+      return;
+    }
+    if (isMaintenance()) {
+      await ctx.reply("A database restore is in progress. Please retry shortly.");
       return;
     }
     return next();
@@ -363,13 +622,20 @@ export function startBot(): void {
       .catch(() => {});
   });
 
-  // /start opens the button menu. Plain text messages go to the AI agent.
-  bot.start((ctx) =>
-    ctx.reply(
-      "👋 پنل ادمین oostaAI\n\nیک گزینه را انتخاب کن، یا همین‌جا فارسی دستور بده تا دستیار هوش مصنوعی انجامش بده — مثلاً:\n«یک محصول اکانت اسپاتیفای با قیمت ۱۵۰۰۰۰ بساز» یا «یک پست وبلاگ درباره‌ی خرید امن بنویس».\n\n🧠 از دکمه‌ی «مدل‌ها» مدل هوش مصنوعی را عوض کن، یا در خود دستور بگو: «با کلود …»، «با جی‌پی‌تی …»، «با جمنای …».",
-      mainMenu(),
-    ),
+  // Register keyboard labels before the generic AI text handler.
+  bot.command(["start", "menu"], (ctx) =>
+    ctx.reply("پنل مدیریت اوستا\nیکی از دکمه‌های پایین را انتخاب کن.", quickKeyboard),
   );
+  bot.command("blu", async (ctx) => ctx.reply(await bluStatusMessage(), mainMenu()));
+  bot.command("orders", async (ctx) => ctx.reply(await ordersMessage(), mainMenu()));
+  bot.hears(shortcuts.blu, async (ctx) => ctx.reply(await bluStatusMessage()));
+  bot.hears(shortcuts.orders, async (ctx) => ctx.reply(await ordersMessage()));
+  bot.hears(shortcuts.receipts, async (ctx) => sendReceipts(ctx.chat.id, "PENDING"));
+  bot.hears(shortcuts.tools, (ctx) => ctx.reply("ابزارهای مدیریت اوستا", mainMenu()));
+  bot.action("blu_status", async (ctx) => {
+    await ctx.answerCbQuery();
+    await ctx.reply(await bluStatusMessage(), mainMenu());
+  });
 
   bot.action("stats", async (ctx) => {
     await ctx.answerCbQuery();
@@ -380,13 +646,27 @@ export function startBot(): void {
     await ctx.reply(await ordersMessage(), mainMenu());
   });
   bot.action("backup", async (ctx) => {
-    await ctx.answerCbQuery("Creating backup…");
-    await sendBackup(ctx.chat?.id ?? adminId);
+    if (!env.BACKUP_AGE_RECIPIENT) {
+      await ctx.answerCbQuery();
+      await ctx.reply("کلید عمومی بکاپ تنظیم نشده است.", mainMenu());
+      return;
+    }
+    if (backupInProgress) {
+      await ctx.answerCbQuery("بکاپ در حال آماده‌سازی است.");
+      return;
+    }
+    await ctx.answerCbQuery("آماده‌سازی بکاپ رمزنگاری‌شده…");
+    try {
+      await sendBackup(adminId);
+    } catch {
+      console.error("[telegram] encrypted backup failed");
+      await ctx.reply("تهیه یا ارسال بکاپ انجام نشد. وضعیت سرور را بررسی کن.", mainMenu());
+    }
   });
   bot.action("restore", async (ctx) => {
     await ctx.answerCbQuery();
     await ctx.reply(
-      "♻️ To restore, send me a backup file (.sql or .sql.gz) with the caption: restore",
+      "بازیابی از تلگرام غیرفعال است. فایل بکاپ را با کلید بازیابی باز کن و طبق راهنمای سرور پیش برو.",
       mainMenu(),
     );
   });
@@ -429,6 +709,17 @@ export function startBot(): void {
     const gw = await getGatewayConfig();
     const next = gw.provider === "zarinpal" ? "mock" : "zarinpal";
     await gwToggle(ctx, () => patchGatewayConfig({ provider: next }), `✅ ${next}`);
+  });
+  bot.action("gw_paystar", async (ctx) => {
+    await gwToggle(ctx, () => patchGatewayConfig({ provider: "paystar" }), "✅ paystar");
+  });
+  bot.action("gw_paystar_toggle", async (ctx) => {
+    const gw = await getGatewayConfig();
+    await gwToggle(
+      ctx,
+      () => patchGatewayConfig({ paystarEnabled: !gw.paystarEnabled }),
+      gw.paystarEnabled ? "❌ غیرفعال شد" : "✅ فعال شد",
+    );
   });
   bot.action("gw_card", async (ctx) => {
     const gw = await getGatewayConfig();
@@ -513,14 +804,20 @@ export function startBot(): void {
     await sendReceipts(ctx.chat?.id ?? adminId, undefined);
   });
 
-  bot.action(/^rcp_ok_(.+)$/, async (ctx) => {
+  sendPaidSupplierCard = registerSupplierTelegram(bot, adminId, registry);
+  bot.action(/^rcp_ok_([a-z0-9]{1,100})$/, async (ctx) => {
     const id = ctx.match[1];
     try {
-      const receipt = await approveReceipt(id, {});
-      await ctx.answerCbQuery("✅ Approved & delivered");
+      const receipt = await approveReceipt(
+        id,
+        {},
+        false,
+        process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID,
+      );
+      await ctx.answerCbQuery("✅ Approved");
       await ctx.editMessageReplyMarkup(undefined).catch(() => {});
       await ctx.reply(
-        `✅ Approved — order #${receipt.order.id.slice(-8)} is now PAID and delivered.`,
+        `✅ Approved — order #${receipt.order.id.slice(-8)}: ${receipt.order.paymentStatus}.`,
         mainMenu(),
       );
     } catch (error) {
@@ -532,10 +829,10 @@ export function startBot(): void {
     }
   });
 
-  bot.action(/^rcp_no_(.+)$/, async (ctx) => {
+  bot.action(/^rcp_no_([a-z0-9]{1,100})$/, async (ctx) => {
     const id = ctx.match[1];
     try {
-      const receipt = await rejectReceipt(id, {});
+      const receipt = await rejectReceipt(id, {}, process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID);
       await ctx.answerCbQuery("❌ Rejected");
       await ctx.editMessageReplyMarkup(undefined).catch(() => {});
       await ctx.reply(
@@ -551,30 +848,14 @@ export function startBot(): void {
     }
   });
 
-  // Restore: admin sends a .sql/.sql.gz dump with the caption "restore".
   bot.on(message("document"), async (ctx) => {
-    const caption = ctx.message.caption ?? "";
-    if (!/restore/i.test(caption)) {
-      await ctx.reply('📥 To restore this backup, resend the file with the caption: "restore"');
-      return;
-    }
-    await ctx.reply("⏳ Restoring database… the site may be briefly unavailable.");
-    try {
-      const link = await ctx.telegram.getFileLink(ctx.message.document.file_id);
-      const response = await fetch(link.href);
-      const buffer = Buffer.from(await response.arrayBuffer());
-      const name = ctx.message.document.file_name ?? "restore.sql.gz";
-      const tmp = path.join(os.tmpdir(), `oosta-restore-${name}`);
-      await writeFile(tmp, buffer);
-      await restoreFromFile(tmp);
-      await unlink(tmp).catch(() => {});
-      await ctx.reply("✅ Restore complete.");
-    } catch (error) {
-      await ctx.reply(
-        `❌ Restore failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    if ((ctx.message.caption ?? "").trim().toLowerCase() === "restore") {
+      await ctx.reply("بازیابی از تلگرام غیرفعال است.", mainMenu());
     }
   });
+  bot.action(/^restore_confirm_[a-f0-9]{24}$/, (ctx) =>
+    ctx.answerCbQuery("بازیابی از تلگرام غیرفعال است."),
+  );
 
   // Run the agent for a chat message (optionally with an attached photo) and reply.
   async function runAgentForChat(
@@ -594,7 +875,9 @@ export function startBot(): void {
     await bot.telegram.sendChatAction(chatId, "typing").catch(() => {});
     const thinking = await bot.telegram.sendMessage(chatId, "🤖 در حال انجام…").catch(() => null);
     try {
+      const approvals = new Set<string>();
       const result = await runAgent(instruction, {
+        approvals,
         image,
         onStep: (note) => {
           void bot?.telegram.sendChatAction(chatId, "typing").catch(() => {});
@@ -602,7 +885,26 @@ export function startBot(): void {
         },
       });
       if (thinking) await bot.telegram.deleteMessage(chatId, thinking.message_id).catch(() => {});
-      await bot.telegram.sendMessage(chatId, result.slice(0, 3800), mainMenu());
+      await bot.telegram.sendMessage(
+        chatId,
+        approvals.size
+          ? "تغییرات پیشنهادی آماده‌اند و فقط پس از تأیید عملیات مشخص توسط شما اجرا می‌شوند."
+          : result.slice(0, 3800),
+        mainMenu(),
+      );
+      for (const action of pendingAgentActions(approvals)) {
+        const chunks = Array.from(action.description);
+        for (let offset = 0; offset < chunks.length; offset += 1800) {
+          await bot.telegram.sendMessage(chatId, chunks.slice(offset, offset + 1800).join(""));
+        }
+        await bot.telegram.sendMessage(
+          chatId,
+          "Approve only the operation shown above (expires in 2 minutes).",
+          Markup.inlineKeyboard([
+            [Markup.button.callback("Approve this operation", `agent_confirm_${action.id}`)],
+          ]),
+        );
+      }
     } catch (error) {
       await bot.telegram.sendMessage(
         chatId,
@@ -612,11 +914,57 @@ export function startBot(): void {
     }
   }
 
+  let lastGenerated: { messageId?: number; image: PendingImage } | undefined;
+  let forgetGenerated: ReturnType<typeof setTimeout> | undefined;
+
+  async function sendLastGenerated(ctx: Context) {
+    const generated = lastGenerated;
+    if (!generated) {
+      await ctx.reply("تصویر آماده‌ای برای ارسال وجود ندارد.");
+      return;
+    }
+    try {
+      const { buffer, mimeType } = generated.image;
+      const sent = await ctx.replyWithDocument(
+        { source: buffer, filename: `oosta-image.${mimeType.split("/")[1]}` },
+        { caption: "تصویر آماده است. برای استفاده از تصویر، به همین پیام پاسخ دهید." },
+      );
+      generated.messageId = sent.message_id;
+    } catch {
+      await ctx.reply("تصویر ساخته شد ولی ارسال نشد. برای ارسال دوباره /lastimage را بفرستید.");
+    }
+  }
+
+  bot.command("lastimage", sendLastGenerated);
+  bot.action(/^agent_confirm_([a-f0-9]{24})$/, async (ctx) => {
+    await ctx.answerCbQuery();
+    try {
+      const { message, image } = await approveAgentAction(ctx.match[1]);
+      if (!image) {
+        await ctx.reply(message);
+        return;
+      }
+      lastGenerated = { image };
+      clearTimeout(forgetGenerated);
+      forgetGenerated = setTimeout(
+        () => {
+          lastGenerated = undefined;
+        },
+        10 * 60 * 1000,
+      ).unref();
+      await sendLastGenerated(ctx);
+    } catch (error) {
+      await ctx.reply(error instanceof Error ? error.message : String(error));
+    }
+  });
+
   // AI agent: any plain text message (not a command) is treated as an instruction.
   bot.on(message("text"), async (ctx) => {
     const text = ctx.message.text?.trim() ?? "";
     if (!text || text.startsWith("/")) return;
-    await runAgentForChat(ctx.chat.id, text);
+    const replyTo = ctx.message.reply_to_message?.message_id;
+    const image = replyTo && lastGenerated?.messageId === replyTo ? lastGenerated.image : undefined;
+    await runAgentForChat(ctx.chat.id, text, image);
   });
 
   // AI agent with a photo: the caption is the instruction; the image is attached.
@@ -636,11 +984,11 @@ export function startBot(): void {
   });
 
   // Scheduled automatic backups.
-  if (env.BACKUP_INTERVAL_HOURS > 0) {
+  if (env.BACKUP_INTERVAL_HOURS > 0 && env.BACKUP_AGE_RECIPIENT) {
     backupTimer = setInterval(
       () => {
-        sendBackup(adminId).catch((error) =>
-          console.error("[telegram] scheduled backup failed", error),
+        sendBackup(adminId).catch(() =>
+          console.error("[telegram] scheduled encrypted backup failed"),
         );
       },
       env.BACKUP_INTERVAL_HOURS * 60 * 60 * 1000,

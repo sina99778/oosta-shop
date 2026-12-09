@@ -1,0 +1,422 @@
+.header[data-tone="stage"],
+.footer {
+  --c-bg: var(--c-navy);
+  --c-card: #182a3f;
+  --c-surface: #223a50;
+  --c-fg: #f3f6f8;
+  --c-muted: #bacbd8;
+  --c-border: #3d5266;
+  --c-primary: var(--c-mint);
+  --c-primary-hover: #d5f7e9;
+  --c-on-primary: #102b28;
+  background: var(--c-bg);
+  color: var(--c-fg);
+}
+.header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--c-card) 82%, transparent);
+  backdrop-filter: blur(16px);
+  color: var(--c-fg);
+  border-block-end: 1px solid color-mix(in srgb, var(--c-border) 80%, transparent);
+  box-shadow: 0 10px 30px -22px rgb(10 24 38 / 28%);
+}
+.header::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgb(94 230 181 / 58%), transparent);
+  pointer-events: none;
+}
+:global(.dark) .header {
+  background: rgb(27 27 29 / 82%);
+  backdrop-filter: blur(16px);
+  border-block-end: 1px solid rgb(255 255 255 / 10%);
+  box-shadow: 0 14px 34px -18px rgb(0 0 0 / 85%);
+}
+.header[data-tone="stage"] {
+  background: rgb(10 24 41 / 80%);
+  backdrop-filter: blur(16px);
+  border-block-end: 1px solid rgb(183 236 216 / 14%);
+  box-shadow: 0 14px 34px -18px rgb(3 10 20 / 85%);
+}
+.headerRow,
+.mobileInner,
+.footerGrid,
+.footerBaseRow {
+  max-width: 78rem;
+  padding-inline: clamp(1rem, 4vw, 2.5rem);
+}
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 70px;
+  gap: 0.75rem;
+}
+.brand {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding-block: 0.35rem;
+}
+.desktopNav,
+.desktopAccount {
+  display: none;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tool,
+.menuButton {
+  width: 44px;
+  height: 44px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 0.85rem;
+  font-size: 0.8rem;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+.header[data-tone="stage"] :is(.tool, .menuButton),
+:global(.dark) .header :is(.tool, .menuButton) {
+  background: rgb(255 255 255 / 7%);
+  border-color: rgb(183 236 216 / 20%);
+}
+.header[data-tone="stage"] :is(.tool, .menuButton):hover,
+:global(.dark) .header :is(.tool, .menuButton):hover {
+  background: rgb(255 255 255 / 14%);
+  border-color: rgb(183 236 216 / 45%);
+  transform: translateY(-1px);
+}
+.menuButton[aria-expanded="true"] {
+  color: var(--c-primary);
+  border-color: var(--c-primary);
+}
+.menuButton {
+  position: relative;
+}
+.unreadDot {
+  position: absolute;
+  inset-block-start: 0.35rem;
+  inset-inline-end: 0.35rem;
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-radius: 50%;
+  background: var(--c-mint);
+}
+.unreadPill {
+  margin-inline-start: 0.3rem;
+  min-width: 1.2rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: var(--c-mint);
+  color: var(--c-navy);
+  font-size: 0.72rem;
+  font-weight: 750;
+  line-height: 1.2rem;
+}
+.navLink,
+.accountAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.navLink {
+  color: var(--c-fg);
+  font-weight: 650;
+  border-radius: 999px;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+.header[data-tone="stage"] .navLink,
+:global(.dark) .header .navLink {
+  color: #cfe0eb;
+}
+.cartTool {
+  position: relative;
+}
+/* Inbox shortcut: desktop toolbar only; the phone menu lists it as a link. */
+.desktopOnly {
+  display: none;
+}
+.cartCount {
+  position: absolute;
+  inset-block-start: -0.22rem;
+  inset-inline-end: -0.2rem;
+  min-width: 1.14rem;
+  padding-inline: 0.3rem;
+  border-radius: 999px;
+  background: var(--c-mint);
+  color: var(--c-navy);
+  font-size: 0.75rem;
+  font-weight: 750;
+  line-height: 1.14rem;
+  font-variant-numeric: tabular-nums;
+}
+.cartTool[aria-current="page"] {
+  color: var(--c-primary);
+  border-color: var(--c-primary);
+}
+.navLink:hover {
+  background: color-mix(in srgb, var(--c-primary) 10%, transparent);
+  color: var(--c-fg);
+}
+.header[data-tone="stage"] .navLink:hover,
+:global(.dark) .header .navLink:hover {
+  background: rgb(255 255 255 / 8%);
+  color: #ffffff;
+}
+/* Active nav pill inside the centered capsule. */
+.navLink[aria-current="page"] {
+  background: var(--c-navy);
+  color: var(--c-mint);
+  font-weight: 800;
+  border-radius: 999px;
+  box-shadow: 0 6px 16px -6px rgb(10 24 38 / 55%);
+}
+.header[data-tone="stage"] .navLink[aria-current="page"],
+:global(.dark) .header .navLink[aria-current="page"] {
+  background: var(--c-mint);
+  color: #08241d;
+  box-shadow: 0 4px 14px -4px rgb(183 236 216 / 70%);
+}
+.header[data-tone="stage"] .navLink[aria-current="page"]:hover,
+:global(.dark) .header .navLink[aria-current="page"]:hover {
+  background: #d7f8ea;
+  color: #08241d;
+}
+.mobileNav {
+  border-block-start: 1px solid var(--c-border);
+  max-height: calc(100dvh - 68px);
+  overflow: auto;
+}
+.mobileInner {
+  display: grid;
+  gap: 0.8rem;
+  padding-block: 0.8rem 1rem;
+}
+.mobileLinks,
+.mobileAccount {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.mobileLinks .navLink {
+  justify-content: flex-start;
+  border: 1px solid var(--c-border);
+}
+.mobileAccount {
+  padding-block-start: 0.8rem;
+  border-block-start: 1px solid var(--c-border);
+}
+.header :is(a, button):focus-visible,
+.footer a:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 3px;
+}
+
+.footer {
+  --girih: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"%3E%3Cg fill="none" stroke="%23b7ecd8" stroke-opacity=".07" stroke-width="1.2"%3E%3Cpolygon points="30.0,0.0 38.4,9.7 51.2,8.8 50.3,21.6 60.0,30.0 50.3,38.4 51.2,51.2 38.4,50.3 30.0,60.0 21.6,50.3 8.8,51.2 9.7,38.4 0.0,30.0 9.7,21.6 8.8,8.8 21.6,9.7"/%3E%3Cpolygon points="90.0,60.0 98.4,69.7 111.2,68.8 110.3,81.6 120.0,90.0 110.3,98.4 111.2,111.2 98.4,110.3 90.0,120.0 81.6,110.3 68.8,111.2 69.7,98.4 60.0,90.0 69.7,81.6 68.8,68.8 81.6,69.7"/%3E%3C/g%3E%3C/svg%3E');
+  margin-block-start: clamp(3rem, 7vw, 6rem);
+  border-block-start: 3px solid var(--c-primary);
+  background-color: var(--c-bg);
+  background-image:
+    radial-gradient(circle at 14% 18%, rgb(54 185 198 / 18%), transparent 44%),
+    radial-gradient(circle at 86% 82%, rgb(183 236 216 / 12%), transparent 46%),
+    var(--girih);
+}
+.footerGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem 1.2rem;
+  padding-block: clamp(1.5rem, 5vw, 3.25rem);
+}
+.footerBrand {
+  grid-column: 1/-1;
+}
+.footerBrand > a {
+  display: inline-flex;
+}
+.footerBrand p {
+  max-width: 37ch;
+  color: var(--c-muted);
+  font-size: 0.875rem;
+  line-height: 1.85;
+  margin-block-start: 0.65rem;
+}
+.footerColumn {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.15rem;
+}
+.footerColumn h2 {
+  font-size: 0.9rem;
+  font-weight: 800;
+  margin-block-end: 0.45rem;
+}
+.footerColumn > a:not(.contactAction) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--c-muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.footerColumn > a:hover {
+  color: var(--c-primary);
+}
+.contactAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 0.45rem;
+  padding-inline: 0.65rem;
+  font-size: 0.85rem;
+}
+.supportHours {
+  color: var(--c-muted);
+  font-size: 0.8rem;
+  margin-block-start: 0.25rem;
+}
+.badge {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+  color: var(--c-muted);
+  font-size: 0.75rem;
+  margin-block-start: 0.6rem;
+}
+.trustMarks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0.75rem;
+}
+.trustMark {
+  object-fit: contain;
+  padding: 0.3rem;
+  border-radius: 0.4rem;
+  background: white;
+}
+.footerBase {
+  border-block-start: 1px solid var(--c-border);
+}
+.footerBaseRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: 0.5rem;
+  gap: 0.35rem 1rem;
+  color: var(--c-muted);
+  font-size: 0.8rem;
+}
+.rights {
+  margin-inline-start: 0.65rem;
+}
+.backToTop {
+  color: var(--c-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+.backToTop:hover {
+  text-decoration: underline;
+}
+@media (max-width: 26rem) {
+  .headerRow {
+    padding-inline: 0.75rem;
+    gap: 0.35rem;
+  }
+  .toolbar {
+    gap: 4px;
+  }
+}
+@media (min-width: 48rem) {
+  .footerGrid {
+    grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  }
+  .footerBrand {
+    grid-column: auto;
+  }
+}
+@media (min-width: 64rem) {
+  .headerRow {
+    min-height: 76px;
+  }
+  .desktopNav,
+  .desktopAccount {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .desktopNav {
+    padding: 0.28rem;
+    gap: 0.25rem;
+    border-radius: 999px;
+    background: var(--c-surface);
+    border: 1px solid var(--c-border);
+  }
+  .header[data-tone="stage"] .desktopNav,
+  :global(.dark) .header .desktopNav {
+    background: rgb(255 255 255 / 6%);
+    border-color: rgb(183 236 216 / 20%);
+    backdrop-filter: blur(10px);
+  }
+  .desktopNav .navLink {
+    min-height: 38px;
+    padding: 0.35rem 0.9rem;
+  }
+  .desktopAccount {
+    padding-inline-start: 0.5rem;
+    gap: 0.4rem;
+    border-inline-start: 1px solid var(--c-border);
+  }
+  .desktopAccount .accountAction:only-child {
+    border-radius: 0.85rem;
+    background: var(--c-mint);
+    color: #08241d;
+    border-color: color-mix(in srgb, var(--c-mint) 80%, var(--c-navy));
+    font-weight: 800;
+    box-shadow: 0 6px 18px -6px rgb(183 236 216 / 55%);
+    transition: background-color 150ms ease, transform 150ms ease;
+  }
+  .desktopAccount .accountAction:only-child:hover {
+    background: #d7f8ea;
+    transform: translateY(-1px);
+  }
+  .menuButton,
+  .mobileNav {
+    display: none;
+  }
+  .desktopOnly {
+    display: inline-grid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool,
+  .menuButton,
+  .navLink,
+  .desktopAccount .accountAction:only-child {
+    transition: none;
+  }
+  .header[data-tone="stage"] :is(.tool, .menuButton):hover,
+  :global(.dark) .header :is(.tool, .menuButton):hover,
+  .desktopAccount .accountAction:only-child:hover {
+    transform: none;
+  }
+}

@@ -1,0 +1,886 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, initial-scale=1.0" />
+    <title>oostaAI — Instagram Story (1080×1920)</title>
+    <style>
+      @font-face {
+        font-family: "Estedad";
+        src: url("../../apps/web/app/fonts/Estedad-storefront.woff2") format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: block;
+      }
+
+      :root {
+        --navy: #101d2e;
+        --mint: #b7ecd8;
+        --primary: #176c80;
+        --primary-hover: #11586a;
+        --teal-bright: #55cebd;
+        --bg: #f8fbfc;
+        --surface: #eef4f6;
+        --card: #ffffff;
+        --fg: #173342;
+        --muted: #5c717e;
+        --border: #dce7eb;
+        --success: #16a34a;
+        --success-bg: #e7f6ec;
+        --info-bg: #e6f3f6;
+        --tint-ai: #e1ede5;
+        --on-tint-ai: #29463a;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: #08101a;
+        font-family: "Estedad", Tahoma, system-ui, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .viewport-shell {
+        width: 1080px;
+        height: 1920px;
+        position: relative;
+        overflow: hidden;
+        background: var(--navy);
+        transform-origin: center center;
+      }
+
+      .stage {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        user-select: none;
+      }
+
+      .scene {
+        position: absolute;
+        inset: 0;
+        width: 1080px;
+        height: 1920px;
+        opacity: 0;
+        pointer-events: none;
+        will-change: transform, opacity;
+      }
+
+      .navy-bg {
+        background: radial-gradient(circle at 50% 24%, #1a354d 0%, #101d2e 58%, #09131f 100%);
+      }
+
+      .grid-overlay {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(to right, rgba(183, 236, 216, 0.055) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(183, 236, 216, 0.055) 1px, transparent 1px);
+        background-size: 72px 72px;
+        mask-image: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.9) 25%, transparent 82%);
+      }
+
+      .light-bg {
+        background: linear-gradient(180deg, #f8fbfc 0%, #eef4f6 100%);
+      }
+
+      .light-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(to right, rgba(23, 108, 128, 0.045) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(23, 108, 128, 0.045) 1px, transparent 1px);
+        background-size: 72px 72px;
+      }
+
+      /* Bottom progress line inside safe area edge */
+      .progress-track {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 8px;
+        background: rgba(255, 255, 255, 0.12);
+        z-index: 50;
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--teal-bright), var(--mint));
+      }
+
+      /* Safe zone top brand bar (below Instagram story header ~190px) */
+      .story-top-bar {
+        position: absolute;
+        top: 200px;
+        left: 60px;
+        right: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        z-index: 30;
+      }
+
+      .brand-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 24px;
+        border-radius: 999px;
+        font-size: 23px;
+        font-weight: 800;
+      }
+
+      .brand-pill.light {
+        background: var(--navy);
+        color: var(--mint);
+        box-shadow: 0 10px 24px -10px rgba(16, 29, 46, 0.45);
+      }
+
+      .brand-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--teal-bright);
+      }
+
+      .handle-pill {
+        font-size: 22px;
+        font-weight: 700;
+        padding: 11px 22px;
+        border-radius: 999px;
+        direction: ltr;
+        color: var(--primary);
+        background: var(--card);
+        border: 1.5px solid var(--border);
+      }
+
+      /* ================= SCENE 1: VERTICAL HOOK ================= */
+      #scene1 {
+        padding: 230px 64px 250px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+
+      .mascot-frame {
+        width: 340px;
+        height: 340px;
+        border-radius: 56px;
+        background: var(--navy);
+        border: 2.5px solid rgba(183, 236, 216, 0.44);
+        box-shadow:
+          0 32px 72px -18px rgba(0, 0, 0, 0.8),
+          0 0 0 14px rgba(183, 236, 216, 0.06);
+        overflow: hidden;
+        margin-bottom: 48px;
+      }
+
+      .mascot-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      .s1-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        background: rgba(183, 236, 216, 0.14);
+        border: 1.5px solid rgba(183, 236, 216, 0.36);
+        color: var(--mint);
+        padding: 13px 28px;
+        border-radius: 999px;
+        font-size: 25px;
+        font-weight: 700;
+        margin-bottom: 42px;
+      }
+
+      .s1-title {
+        font-size: 82px;
+        font-weight: 800;
+        line-height: 1.32;
+        color: #ffffff;
+        margin-bottom: 34px;
+      }
+
+      .s1-title .accent {
+        color: var(--mint);
+        display: block;
+      }
+
+      .s1-sub {
+        font-size: 32px;
+        font-weight: 500;
+        color: #b7cbd4;
+        line-height: 1.6;
+        margin-bottom: 54px;
+      }
+
+      .s1-gift-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 14px;
+        padding: 20px 36px;
+        border-radius: 22px;
+        background: rgba(183, 236, 216, 0.14);
+        border: 1.5px solid rgba(183, 236, 216, 0.35);
+        color: var(--mint);
+        font-size: 28px;
+        font-weight: 800;
+      }
+
+      /* ================= SCENE 2: LIVE OFFERS (CHATGPT & GEMINI + COVERAGE) ================= */
+      #scene2 {
+        padding: 295px 60px 245px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      .s2-head {
+        margin-bottom: 24px;
+      }
+
+      .eyebrow {
+        display: inline-block;
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--primary);
+        background: var(--info-bg);
+        padding: 8px 20px;
+        border-radius: 999px;
+        margin-bottom: 14px;
+      }
+
+      .sec-title {
+        font-size: 54px;
+        font-weight: 800;
+        color: var(--fg);
+        line-height: 1.28;
+      }
+
+      .stack-cards {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        flex: 1;
+        justify-content: center;
+      }
+
+      .offer-card {
+        background: var(--card);
+        border: 2px solid var(--border);
+        border-radius: 28px;
+        padding: 32px 34px;
+        box-shadow: 0 18px 38px -24px rgba(16, 29, 46, 0.25);
+      }
+
+      .offer-card.featured {
+        border-color: var(--primary);
+        box-shadow: 0 22px 46px -22px rgba(23, 108, 128, 0.35);
+      }
+
+      .offer-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+      }
+
+      .tag-mint {
+        background: var(--mint);
+        color: var(--navy);
+        font-size: 20px;
+        font-weight: 800;
+        padding: 7px 18px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+
+      .tag-soft {
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 20px;
+        font-weight: 700;
+        padding: 7px 18px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+
+      .offer-name {
+        font-size: 38px;
+        font-weight: 800;
+        color: var(--fg);
+        margin-bottom: 10px;
+      }
+
+      .offer-meta {
+        font-size: 24px;
+        color: var(--muted);
+        margin-bottom: 20px;
+      }
+
+      .offer-price-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 18px;
+        border-top: 1.5px dashed var(--border);
+      }
+
+      .price-big {
+        font-size: 40px;
+        font-weight: 800;
+        color: var(--primary);
+      }
+
+      .welcome-strip {
+        margin-top: 18px;
+        background: var(--success-bg);
+        border: 1.5px solid #9ddcb4;
+        border-radius: 16px;
+        padding: 14px 20px;
+        color: #14532d;
+        font-size: 23px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .tool-pills-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        direction: ltr;
+        justify-content: flex-end;
+        margin: 16px 0 20px;
+      }
+
+      .tool-pill {
+        font-size: 23px;
+        font-weight: 700;
+        padding: 12px 20px;
+        border-radius: 14px;
+        background: var(--surface);
+        color: var(--fg);
+        border: 1.5px solid var(--border);
+      }
+
+      .tool-pill.dark {
+        background: var(--navy);
+        color: var(--mint);
+        border-color: var(--navy);
+      }
+
+      .coverage-footer {
+        padding-top: 16px;
+        border-top: 1.5px dashed var(--border);
+        font-size: 21px;
+        font-weight: 700;
+        color: var(--primary);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        white-space: nowrap;
+      }
+
+      /* ================= SCENE 3: 3-STEP EXPERIENCE ================= */
+      #scene3 {
+        padding: 295px 60px 245px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      .flow-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        flex: 1;
+        justify-content: center;
+      }
+
+      .flow-card {
+        background: var(--card);
+        border: 2px solid var(--border);
+        border-radius: 28px;
+        padding: 34px 36px;
+        display: flex;
+        align-items: flex-start;
+        gap: 24px;
+        box-shadow: 0 18px 38px -24px rgba(16, 29, 46, 0.22);
+      }
+
+      .flow-card.active {
+        border-color: var(--primary);
+        box-shadow: 0 22px 46px -20px rgba(23, 108, 128, 0.35);
+      }
+
+      .flow-num {
+        width: 68px;
+        height: 68px;
+        border-radius: 20px;
+        background: var(--surface);
+        color: var(--fg);
+        font-size: 32px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .flow-card.active .flow-num {
+        background: var(--navy);
+        color: var(--mint);
+      }
+
+      .flow-title {
+        font-size: 33px;
+        font-weight: 800;
+        color: var(--fg);
+        margin-bottom: 10px;
+      }
+
+      .flow-desc {
+        font-size: 24px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+
+      .flow-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 14px;
+        padding: 8px 18px;
+        border-radius: 999px;
+        background: var(--info-bg);
+        color: var(--primary);
+        font-size: 20px;
+        font-weight: 700;
+      }
+
+      .flow-card.active .flow-badge {
+        background: var(--success-bg);
+        color: var(--success);
+      }
+
+      /* ================= SCENE 4: OUTRO + LINK STICKER ZONE ================= */
+      #scene4 {
+        padding: 220px 64px 250px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        text-align: center;
+      }
+
+      .outro-top {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin-top: 30px;
+      }
+
+      .outro-mascot {
+        width: 260px;
+        height: 260px;
+        border-radius: 48px;
+        background: var(--navy);
+        border: 2.5px solid rgba(183, 236, 216, 0.45);
+        box-shadow:
+          0 28px 65px -18px rgba(0, 0, 0, 0.78),
+          0 0 0 12px rgba(183, 236, 216, 0.06);
+        overflow: hidden;
+        margin-bottom: 42px;
+      }
+
+      .outro-mascot img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      .outro-rhythm {
+        font-size: 34px;
+        font-weight: 700;
+        color: var(--mint);
+        margin-bottom: 24px;
+      }
+
+      .outro-title {
+        font-size: 66px;
+        font-weight: 800;
+        color: #ffffff;
+        line-height: 1.35;
+      }
+
+      .sticker-zone {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 22px;
+      }
+
+      .chevron-cue {
+        color: var(--mint);
+        opacity: 0.9;
+      }
+
+      .sticker-box {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: var(--mint);
+        color: var(--navy);
+        font-size: 40px;
+        font-weight: 800;
+        padding: 28px 64px;
+        border-radius: 26px;
+        box-shadow: 0 24px 52px -12px rgba(85, 206, 189, 0.5);
+        direction: ltr;
+      }
+
+      .sticker-sub {
+        font-size: 25px;
+        font-weight: 600;
+        color: #d6e6ec;
+      }
+
+      .tg-footer-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 28px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1.5px solid rgba(183, 236, 216, 0.28);
+        color: #e7f2ef;
+        font-size: 24px;
+        font-weight: 600;
+      }
+
+      .tg-footer-pill b {
+        color: var(--mint);
+        direction: ltr;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="viewport-shell" id="shell">
+      <div class="stage">
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+        <!-- SCENE 1: HOOK -->
+        <section id="scene1" class="scene navy-bg">
+          <div class="grid-overlay"></div>
+          <div style="position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center">
+            <div class="mascot-frame" id="s1Mascot">
+              <img src="../../apps/web/public/brand/oosta-hero-v1-640.webp" alt="oostaAI" />
+            </div>
+            <div class="s1-badge" id="s1Badge">
+              <span class="brand-dot"></span>
+              <span>oostaAI • فروشگاه ابزارهای هوش مصنوعی</span>
+            </div>
+            <h1 class="s1-title" id="s1Title">
+              همه ابزارهای AI
+              <span class="accent">با پرداخت ریالی</span>
+              <span class="accent">و تحویل آنی</span>
+            </h1>
+            <p class="s1-sub" id="s1Sub">بدون کارت ارزی · مقایسه شفاف پلن‌ها پیش از خرید</p>
+            <div class="s1-gift-pill" id="s1Gift">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></svg>
+              <span>۱۵٪ هدیه خوش‌آمدگویی خرید اول</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- SCENE 2: CHATGPT & GEMINI + COVERAGE -->
+        <section id="scene2" class="scene light-bg">
+          <div class="light-grid"></div>
+          <div class="story-top-bar">
+            <div class="brand-pill light"><span class="brand-dot"></span><span>oostaAI</span></div>
+            <div class="handle-pill">oostaai.store</div>
+          </div>
+
+          <div style="position: relative; z-index: 2; display: flex; flex-direction: column; flex: 1">
+            <div class="s2-head" id="s2Head">
+              <span class="eyebrow">قیمت‌های به‌روز و تومانی</span>
+              <h2 class="sec-title">اشتراک‌های محبوب اوستا</h2>
+            </div>
+
+            <div class="stack-cards">
+              <!-- Card 1: ChatGPT Plus Live Price -->
+              <div class="offer-card featured" id="s2Card1">
+                <div class="offer-top">
+                  <span class="tag-mint">Best Seller · موجود</span>
+                  <span style="font-size: 21px; font-weight: 700; color: var(--primary)">تحویل خودکار</span>
+                </div>
+                <div class="offer-name">ChatGPT Plus (۱ ماهه)</div>
+                <div class="offer-meta">اکانت اختصاصی · ۳۰ روز ضمانت پوشش کامل</div>
+                <div class="offer-price-bar">
+                  <span style="font-size: 23px; color: var(--muted)">قیمت فعلی:</span>
+                  <span class="price-big">۲,۲۸۷,۴۲۱ تومان</span>
+                </div>
+                <div class="welcome-strip">
+                  <span>با ۱۵٪ هدیه خرید اول (WELCOME-15):</span>
+                  <span>۱,۹۴۴,۳۰۸ تومان</span>
+                </div>
+              </div>
+
+              <!-- Card 2: Gemini Pro -->
+              <div class="offer-card" id="s2Card2">
+                <div class="offer-top">
+                  <span class="tag-soft">دعوت خانوادگی / کد فعال‌سازی</span>
+                  <span style="font-size: 21px; font-weight: 700; color: var(--muted)">استعلام لحظه‌ای</span>
+                </div>
+                <div class="offer-name">Gemini Pro (۱ ماهه / ۱ ساله)</div>
+                <div class="offer-meta" style="margin-bottom: 0">
+                  اکانت Gemini Pro و Google AI Pro · فعال‌سازی اعلان «موجود شد خبرم کن»
+                </div>
+              </div>
+
+              <!-- Card 3: Other Creator & Dev Tools -->
+              <div class="offer-card" id="s2Card3">
+                <div style="font-size: 28px; font-weight: 800; color: var(--fg)">سایر ابزارهای هوش مصنوعی و تولید محتوا</div>
+                <div class="tool-pills-wrap">
+                  <span class="tool-pill dark">Claude Pro</span>
+                  <span class="tool-pill dark">Cursor</span>
+                  <span class="tool-pill">Canva Pro</span>
+                  <span class="tool-pill">CapCut</span>
+                  <span class="tool-pill">Freepik</span>
+                  <span class="tool-pill">Spotify</span>
+                </div>
+                <div class="coverage-footer">
+                  <span>شروع Canva از ۲۷۶,۹۱۹ تومان</span>
+                  <span>Spotify از ۴۵۵,۲۰۸ تومان</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SCENE 3: 3-STEP EXPERIENCE -->
+        <section id="scene3" class="scene light-bg">
+          <div class="light-grid"></div>
+          <div class="story-top-bar">
+            <div class="brand-pill light"><span class="brand-dot"></span><span>تجربه خرید در اوستا</span></div>
+            <div class="handle-pill">@oostaAi</div>
+          </div>
+
+          <div style="position: relative; z-index: 2; display: flex; flex-direction: column; flex: 1">
+            <div class="s2-head" id="s3Head">
+              <span class="eyebrow">ساده، سریع و شفاف</span>
+              <h2 class="sec-title">خرید در ۳ گام کوتاه</h2>
+            </div>
+
+            <div class="flow-stack">
+              <div class="flow-card active" id="flow1">
+                <div class="flow-num">۱</div>
+                <div>
+                  <div class="flow-title">انتخاب شفاف پلن</div>
+                  <div class="flow-desc">مقایسه نوع دسترسی (اختصاصی، تیمی، دعوتی)، مدت و ضمانت واقعی پیش از پرداخت.</div>
+                  <div class="flow-badge">بدون ابهام پیش از خرید</div>
+                </div>
+              </div>
+
+              <div class="flow-card" id="flow2">
+                <div class="flow-num">۲</div>
+                <div>
+                  <div class="flow-title">پرداخت ریالی با تأیید بلوبانک</div>
+                  <div class="flow-desc">درگاه بانکی آنلاین یا کارت‌به‌کارت هوشمند با تطبیق و تأیید خودکار تراکنش.</div>
+                  <div class="flow-badge">تأیید خودکار بدون انتظار</div>
+                </div>
+              </div>
+
+              <div class="flow-card" id="flow3">
+                <div class="flow-num">۳</div>
+                <div>
+                  <div class="flow-title">تحویل آنی + آزمایشگاه پرامپت</div>
+                  <div class="flow-desc">نمایش فوری اطلاعات اکانت در داشبورد، یادآور ۳ روزه تمدید و پرامپت‌ساز رایگان فارسی.</div>
+                  <div class="flow-badge">✓ تحویل فوری در لحظه</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SCENE 4: OUTRO + LINK STICKER TARGET -->
+        <section id="scene4" class="scene navy-bg">
+          <div class="grid-overlay"></div>
+          <div class="outro-top" style="position: relative; z-index: 2">
+            <div class="outro-mascot" id="s4Mascot">
+              <img src="../../apps/web/public/brand/oosta-hero-v1-640.webp" alt="oostaAI" />
+            </div>
+            <div class="outro-rhythm" id="s4Rhythm">یاد بگیر. تمرین کن. ابزار مناسب را بگیر.</div>
+            <h2 class="outro-title" id="s4Title">
+              ابزارت رو همین الان
+              <br />
+              فعال کن
+            </h2>
+          </div>
+
+          <div class="sticker-zone" style="position: relative; z-index: 2">
+            <div class="chevron-cue" id="s4Cue">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+            </div>
+            <div class="sticker-box" id="s4Sticker">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+              <span>oostaai.store</span>
+            </div>
+            <div class="sticker-sub" id="s4Sub">لینک مستقیم فروشگاه و دریافت ۱۵٪ تخفیف خرید اول</div>
+            <div class="tg-footer-pill" id="s4Tg">
+              <span>کانال تلگرام و مشاوره:</span>
+              <b>@oostaAi</b>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      const DURATION = 15.0;
+
+      const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t), 3);
+      const easeInOutCubic = (t) => {
+        const x = clamp(t);
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      };
+      const easeOutBack = (t) => {
+        const x = clamp(t);
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      };
+      const seg = (t, start, end) => clamp((t - start) / (end - start));
+
+      function showScene(id, t, inStart, inEnd, outStart, outEnd) {
+        const el = document.getElementById(id);
+        if (t < inStart - 0.05 || (outEnd !== null && t > outEnd + 0.05)) {
+          el.style.opacity = 0;
+          return false;
+        }
+        let op = 1;
+        let ty = 0;
+        if (t < inEnd) {
+          const p = easeOutCubic(seg(t, inStart, inEnd));
+          op = p;
+          ty = lerp(28, 0, p);
+        } else if (outStart !== null && t > outStart) {
+          const p = easeInOutCubic(seg(t, outStart, outEnd));
+          op = 1 - p;
+          ty = lerp(0, -28, p);
+        }
+        el.style.opacity = op;
+        el.style.transform = `translate3d(0, ${ty.toFixed(2)}px, 0)`;
+        return true;
+      }
+
+      function animIn(el, t, start, end, yFrom = 30, scaleFrom = 0.95, back = false) {
+        const p = (back ? easeOutBack : easeOutCubic)(seg(t, start, end));
+        const op = clamp(seg(t, start, start + (end - start) * 0.6));
+        el.style.opacity = op;
+        el.style.transform = `translate3d(0, ${lerp(yFrom, 0, p).toFixed(2)}px, 0) scale(${lerp(scaleFrom, 1, p).toFixed(4)})`;
+      }
+
+      window.__seek = function seek(rawT) {
+        const t = ((rawT % DURATION) + DURATION) % DURATION;
+        document.getElementById("progressFill").style.width = `${(t / DURATION) * 100}%`;
+
+        // SCENE 1 (0.0 -> 3.6)
+        if (showScene("scene1", t, 0.0, 0.35, 3.2, 3.6)) {
+          animIn(document.getElementById("s1Mascot"), t, 0.05, 0.65, 28, 0.8, true);
+          animIn(document.getElementById("s1Badge"), t, 0.3, 0.75, 20, 0.95);
+          animIn(document.getElementById("s1Title"), t, 0.5, 1.05, 32, 0.96);
+          animIn(document.getElementById("s1Sub"), t, 0.85, 1.35, 22, 0.98);
+          animIn(document.getElementById("s1Gift"), t, 1.15, 1.7, 24, 0.92, true);
+        }
+
+        // SCENE 2 (3.3 -> 7.8)
+        if (showScene("scene2", t, 3.3, 3.75, 7.4, 7.8)) {
+          animIn(document.getElementById("s2Head"), t, 3.4, 3.9, 24, 0.98);
+          animIn(document.getElementById("s2Card1"), t, 3.65, 4.25, 36, 0.93, true);
+          animIn(document.getElementById("s2Card2"), t, 4.1, 4.7, 36, 0.93, true);
+          animIn(document.getElementById("s2Card3"), t, 4.55, 5.15, 36, 0.93, true);
+        }
+
+        // SCENE 3 (7.5 -> 11.7)
+        if (showScene("scene3", t, 7.5, 7.95, 11.3, 11.7)) {
+          animIn(document.getElementById("s3Head"), t, 7.6, 8.1, 24, 0.98);
+          animIn(document.getElementById("flow1"), t, 7.85, 8.35, 32, 0.95);
+          animIn(document.getElementById("flow2"), t, 8.2, 8.7, 32, 0.95);
+          animIn(document.getElementById("flow3"), t, 8.55, 9.05, 32, 0.95);
+
+          const activeIdx = t < 8.95 ? 1 : t < 10.1 ? 2 : 3;
+          document.getElementById("flow1").className = activeIdx === 1 ? "flow-card active" : "flow-card";
+          document.getElementById("flow2").className = activeIdx === 2 ? "flow-card active" : "flow-card";
+          document.getElementById("flow3").className = activeIdx === 3 ? "flow-card active" : "flow-card";
+        }
+
+        // SCENE 4 (11.4 -> 15.0)
+        if (showScene("scene4", t, 11.4, 11.85, null, null)) {
+          animIn(document.getElementById("s4Mascot"), t, 11.5, 12.1, 24, 0.82, true);
+          animIn(document.getElementById("s4Rhythm"), t, 11.8, 12.3, 20, 0.96);
+          animIn(document.getElementById("s4Title"), t, 12.0, 12.55, 28, 0.96);
+          animIn(document.getElementById("s4Sticker"), t, 12.35, 12.95, 24, 0.9, true);
+          animIn(document.getElementById("s4Sub"), t, 12.6, 13.1, 18, 0.98);
+          animIn(document.getElementById("s4Tg"), t, 12.85, 13.35, 18, 0.98);
+
+          const cue = document.getElementById("s4Cue");
+          const cueOp = clamp(seg(t, 12.4, 12.8));
+          const bob = Math.sin((t - 12.4) * 5.2) * 8;
+          cue.style.opacity = cueOp;
+          cue.style.transform = `translate3d(0, ${bob.toFixed(2)}px, 0)`;
+        }
+      };
+
+      function fitViewport() {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("capture") === "1") return;
+        const shell = document.getElementById("shell");
+        const s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
+        shell.style.transform = `scale(${s})`;
+      }
+      window.addEventListener("resize", fitViewport);
+      fitViewport();
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("capture") === "1") {
+        window.__manualMode = true;
+        window.__seek(0);
+      } else {
+        let start = null;
+        function loop(ts) {
+          if (!start) start = ts;
+          if (!window.__manualMode) {
+            window.__seek((ts - start) / 1000);
+          }
+          requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+      }
+    </script>
+  </body>
+</html>
