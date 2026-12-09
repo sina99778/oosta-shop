@@ -11,6 +11,7 @@ import { notificationsChangedEvent } from "@/lib/notification-events";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/ui/container";
 import { LocaleSwitcher } from "./locale-switcher";
+import { HeaderSearch } from "./header-search";
 import { ThemeToggle } from "./theme-toggle";
 import { Wordmark } from "@/components/wordmark";
 import type { Locale } from "@/lib/i18n";
@@ -328,6 +329,7 @@ export function Header({
         </nav>
         <div className={styles.toolbar}>
           {cartLink()}
+          <HeaderSearch locale={locale} buttonClassName={styles.tool} />
           {inboxLink()}
           <ThemeToggle label={themeLabel} />
           <LocaleSwitcher current={locale} />
