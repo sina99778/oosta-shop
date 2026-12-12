@@ -1,0 +1,442 @@
+/* Oosta 3D landing: the navy/mint stage with a CSS 3D orbit of real catalog items.
+   The orbit is decorative (aria-hidden); every action on the page is plain HTML.
+   Motion is opt-in: it runs only after landing-3d-motion.tsx sets data-motion="on". */
+.landing {
+  --navy: var(--c-navy);
+  --mint: var(--c-mint);
+  --girih: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"%3E%3Cg fill="none" stroke="%23b7ecd8" stroke-opacity=".08" stroke-width="1.2"%3E%3Cpolygon points="30.0,0.0 38.4,9.7 51.2,8.8 50.3,21.6 60.0,30.0 50.3,38.4 51.2,51.2 38.4,50.3 30.0,60.0 21.6,50.3 8.8,51.2 9.7,38.4 0.0,30.0 9.7,21.6 8.8,8.8 21.6,9.7"/%3E%3Cpolygon points="90.0,60.0 98.4,69.7 111.2,68.8 110.3,81.6 120.0,90.0 110.3,98.4 111.2,111.2 98.4,110.3 90.0,120.0 81.6,110.3 68.8,111.2 69.7,98.4 60.0,90.0 69.7,81.6 68.8,68.8 81.6,69.7"/%3E%3C/g%3E%3C/svg%3E');
+  overflow: clip;
+  padding-block-end: clamp(2.5rem, 6vw, 4.5rem);
+}
+.landing :is(a, button):focus-visible {
+  outline: 3px solid var(--c-accent);
+  outline-offset: 4px;
+}
+.wrap {
+  max-width: 1168px;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}
+.title {
+  font-size: clamp(1.5rem, 2.6vw, 2.1rem);
+  font-weight: 800;
+  line-height: 1.4;
+  margin-block-end: 1.5rem;
+}
+
+/* ---------------- Hero ---------------- */
+.hero {
+  background-color: var(--navy);
+  background-image:
+    radial-gradient(60% 70% at 28% 45%, rgb(183 236 216 / 16%), transparent 70%), var(--girih);
+  color: #f3f6f8;
+  border-block-end: 3px solid var(--mint);
+  padding-block: clamp(2rem, 5vw, 4rem);
+}
+.heroGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 3rem);
+}
+.copy {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.kicker {
+  display: inline-block;
+  color: var(--mint);
+  border: 1px solid rgb(183 236 216 / 40%);
+  border-radius: 999px;
+  padding: 0.3rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.copy h1 {
+  display: grid;
+  font-size: clamp(2rem, 5vw, 3.4rem);
+  font-weight: 900;
+  line-height: 1.3;
+}
+.accent {
+  color: var(--mint);
+}
+.copy p {
+  color: #c9d6de;
+  font-size: clamp(1rem, 1.4vw, 1.125rem);
+  line-height: 2;
+  max-width: 36rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block-start: 0.5rem;
+}
+.ghost {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: 1.4rem;
+  border-radius: var(--radius-control);
+  border: 1px solid rgb(183 236 216 / 45%);
+  color: var(--mint);
+  font-weight: 700;
+}
+.ghost:hover {
+  background: rgb(183 236 216 / 10%);
+}
+
+/* ---------------- 3D scene ---------------- */
+.scene {
+  --pointer-x: 0;
+  --pointer-y: 0;
+  --r: 115px;
+  --spin: 36s;
+  position: relative;
+  justify-self: center;
+  width: min(100%, 300px);
+  aspect-ratio: 1; /* reserves the space: no layout shift when motion starts */
+  perspective: 1000px;
+  container-type: inline-size;
+  user-select: none;
+  pointer-events: none;
+}
+@supports (width: 1cqi) {
+  .scene {
+    --r: 33cqi;
+  }
+}
+.rig {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(calc(-22deg - var(--pointer-y) * 14deg))
+    rotateY(calc(var(--pointer-x) * 24deg));
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 42cqi;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #1d3550, var(--navy) 70%);
+  box-shadow:
+    0 0 0 2px rgb(183 236 216 / 55%),
+    0 0 60px 6px rgb(183 236 216 / 22%);
+  transform: translate(-50%, -50%) translateZ(0);
+}
+.core img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(84cqi + var(--ring) * 12cqi);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1.5px solid rgb(183 236 216 / calc(38% - var(--ring) * 18%));
+  transform: translate(-50%, -50%) rotateX(90deg);
+}
+.orbit {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.slot {
+  --a: calc(var(--i) * 360deg / var(--n));
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-style: preserve-3d;
+  /* Placed on the ring, then turned back so every tile faces the viewer when still. */
+  transform: translate(-50%, -50%) rotateY(var(--a)) translateZ(var(--r))
+    rotateY(calc(-1 * var(--a)));
+}
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem;
+  border-radius: 0.9rem;
+  background: rgb(243 246 248 / 96%);
+  color: var(--navy);
+  border: 1px solid rgb(183 236 216 / 80%);
+  box-shadow: 0 14px 30px -14px rgb(0 0 0 / 70%);
+  font-size: 0.8125rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.tile bdi {
+  display: none;
+  max-width: 7.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline-end: 0.4rem;
+}
+.tileMark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 0.65rem;
+  overflow: hidden;
+  background: var(--c-tint-ai);
+  color: var(--c-on-tint-ai);
+  font-size: 0.875rem;
+  font-weight: 800;
+  flex: none;
+}
+.tile[data-kind="LICENSE"] .tileMark {
+  background: var(--c-tint-license);
+  color: var(--c-on-tint-license);
+}
+.tile[data-kind="GIFTCARD"] .tileMark {
+  background: var(--c-tint-gift);
+  color: var(--c-on-tint-gift);
+}
+.tileMark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* WebGL: landing-webgl.ts appends a canvas and sets data-webgl once its first frame
+   is drawn; only then does the CSS scene fade out, so there is never an empty stage. */
+.scene > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.scene[data-webgl="on"] > canvas {
+  opacity: 1;
+}
+.scene[data-webgl="on"] .rig {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.scene[data-webgl="on"] :is(.orbit, .tile) {
+  animation: none;
+}
+
+/* Motion: the orbit turns one way, each tile turns back so its face stays readable. */
+@keyframes landing-orbit {
+  to {
+    transform: rotateY(-360deg);
+  }
+}
+@keyframes landing-face {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+.scene[data-motion="on"] .orbit {
+  animation: landing-orbit var(--spin) linear infinite;
+}
+.scene[data-motion="on"] .tile {
+  animation: landing-face var(--spin) linear infinite;
+}
+.scene[data-paused="true"] :is(.orbit, .tile) {
+  animation-play-state: paused;
+}
+
+/* ---------------- Steps ---------------- */
+.stepsSection {
+  padding-block: clamp(2.5rem, 6vw, 4.5rem) clamp(1rem, 3vw, 2rem);
+}
+.steps {
+  display: grid;
+  gap: 1.75rem;
+  perspective: 1200px;
+}
+.step {
+  position: relative;
+  padding: 1.5rem;
+  border-radius: var(--radius-card);
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  box-shadow: var(--shadow-card);
+  transform-style: preserve-3d;
+}
+/* Two offset sheets behind each card give it physical depth. */
+.step::before,
+.step::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid var(--c-border);
+  z-index: -1;
+}
+.step::before {
+  background: color-mix(in srgb, var(--c-mint) 45%, var(--c-card));
+  transform: translate3d(-8px, 8px, -1px);
+}
+.step::after {
+  background: color-mix(in srgb, var(--c-navy) 18%, var(--c-card));
+  transform: translate3d(-16px, 16px, -2px);
+}
+[dir="rtl"] .step::before {
+  transform: translate3d(8px, 8px, -1px);
+}
+[dir="rtl"] .step::after {
+  transform: translate3d(16px, 16px, -2px);
+}
+.stepNumber {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.8rem;
+  background: var(--navy);
+  color: var(--mint);
+  font-weight: 900;
+  font-size: 1.2rem;
+  margin-block-end: 0.9rem;
+}
+.step h3 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  margin-block-end: 0.4rem;
+}
+.step p {
+  color: var(--c-muted);
+  line-height: 1.9;
+}
+
+/* ---------------- Categories ---------------- */
+.categories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  perspective: 900px;
+  margin-block-end: clamp(2.5rem, 6vw, 4rem);
+}
+.category {
+  display: grid;
+  gap: 0.35rem;
+  min-height: 96px;
+  padding: 1.1rem 1.2rem;
+  border-radius: var(--radius-card);
+  background: linear-gradient(135deg, rgb(183 236 216 / 22%), transparent 60%), var(--c-card);
+  border: 1px solid var(--c-border);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+.category strong {
+  font-weight: 800;
+}
+.category small {
+  color: var(--c-muted);
+}
+.category:hover,
+.category:focus-visible {
+  border-color: color-mix(in srgb, var(--c-primary) 55%, var(--c-border));
+  box-shadow: 0 22px 40px -26px color-mix(in srgb, var(--c-navy) 75%, transparent);
+  transform: rotateX(8deg) rotateY(-6deg) translateZ(14px);
+}
+
+/* ---------------- Products and help ---------------- */
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  color: var(--c-primary);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.textLink:hover {
+  text-decoration: underline;
+}
+.empty {
+  padding: 1.5rem;
+  border-radius: var(--radius-card);
+  background: var(--c-surface);
+  color: var(--c-muted);
+}
+.band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  margin-block-start: clamp(2.5rem, 6vw, 4rem);
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  border-radius: 1.25rem;
+  background-color: var(--navy);
+  background-image: var(--girih);
+  color: #f3f6f8;
+  border-block-end: 3px solid var(--mint);
+}
+.band h2 {
+  font-size: clamp(1.25rem, 2.2vw, 1.6rem);
+  font-weight: 800;
+  margin-block-end: 0.35rem;
+}
+.band p {
+  color: #c9d6de;
+  line-height: 1.9;
+}
+
+@media (max-width: 899px) {
+  /* Phones see the (still) scene first, compact, so the 3D layer is not below the fold. */
+  .scene {
+    order: -1;
+    aspect-ratio: 4 / 3;
+  }
+}
+@media (min-width: 640px) {
+  .tile bdi {
+    display: inline;
+  }
+  .scene {
+    width: min(100%, 460px);
+  }
+  .categories {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 900px) {
+  .heroGrid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+  .scene {
+    width: min(100%, 600px);
+  }
+  .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rig,
+  .category {
+    transition: none;
+  }
+  .scene :is(.orbit, .tile) {
+    animation: none !important;
+  }
+  .category:hover,
+  .category:focus-visible {
+    transform: none;
+  }
+}
