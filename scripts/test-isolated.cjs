@@ -139,7 +139,15 @@ async function main() {
                         ? "auto-listing-regressions"
                         : process.argv.includes("--paystar-only")
                           ? "paystar-regressions"
-                          : null;
+                          : process.argv.includes("--snapppay-only")
+                            ? "snapppay-regressions"
+                            : process.argv.includes("--admin-users-only")
+                              ? "admin-user-management-regressions"
+                              : process.argv.includes("--admin-orders-only")
+                                ? "admin-order-actions-regressions"
+                                : process.argv.includes("--admin-refunds-only")
+                                  ? "admin-order-refund-regressions"
+                                  : null;
     if (focusedScript) {
       console.log(
         run(
@@ -382,6 +390,12 @@ async function main() {
       "cart-regressions",
       "combined-cart-regressions",
       "renewal-regressions",
+      "custom-invoice-regressions",
+      "reseller-captcha-regressions",
+      "snapppay-regressions",
+      "admin-user-management-regressions",
+      "admin-order-actions-regressions",
+      "admin-order-refund-regressions",
     ]) {
       console.log(
         run(

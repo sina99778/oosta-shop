@@ -14,6 +14,15 @@ const currentPasswordField = z.string().min(1, "Current password is required").m
 const recoveryTokenField = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const recoveryLocaleField = z.enum(["fa", "en"]).default("fa");
 
+const normalizeDigits = (value: string) =>
+  value.replace(/[۰-۹٠-٩]/g, (digit) =>
+    String(
+      "۰۱۲۳۴۵۶۷۸۹".indexOf(digit) >= 0
+        ? "۰۱۲۳۴۵۶۷۸۹".indexOf(digit)
+        : "٠١٢٣٤٥٦٧٨٩".indexOf(digit),
+    ),
+  );
+
 export const signupSchema = z
   .object({
     name: z.preprocess(
@@ -24,15 +33,7 @@ export const signupSchema = z
     phone: z
       .string()
       .trim()
-      .transform((value) =>
-        value.replace(/[۰-۹٠-٩]/g, (digit) =>
-          String(
-            "۰۱۲۳۴۵۶۷۸۹".indexOf(digit) >= 0
-              ? "۰۱۲۳۴۵۶۷۸۹".indexOf(digit)
-              : "٠١٢٣٤٥٦٧٨٩".indexOf(digit),
-          ),
-        ),
-      )
+      .transform(normalizeDigits)
       .pipe(
         z
           .string()
@@ -42,6 +43,13 @@ export const signupSchema = z
       )
       .optional(),
     password: passwordField,
+    captchaId: z.string().regex(/^[A-Za-z0-9_-]{24}$/).optional(),
+    captchaAnswer: z
+      .string()
+      .trim()
+      .transform(normalizeDigits)
+      .pipe(z.string().regex(/^\d{6}$/, "Enter the 6-digit verification code"))
+      .optional(),
   })
   .refine((data) => Boolean(data.email) || Boolean(data.phone), {
     message: "Provide either an email or a phone number",

@@ -10,7 +10,15 @@ import type { ChangePasswordInput, LoginInput, SignupInput } from "./auth.schema
 
 export type PublicUser = Omit<
   User,
-  "passwordHash" | "sessionVersion" | "verifiedRecoveryEmail" | "suspendedAt" | "suspensionReason"
+  | "passwordHash"
+  | "sessionVersion"
+  | "verifiedRecoveryEmail"
+  | "suspendedAt"
+  | "suspensionReason"
+  | "walletBalanceIrr"
+  | "resellerDiscountOverride"
+  | "resellerTotalTopupIrr"
+  | "adminNote"
 > & {
   recoveryEmailVerified: boolean;
 };
@@ -24,6 +32,10 @@ function toPublicUser(user: User): PublicUser {
     suspendedAt: _suspendedAt,
     suspensionReason: _suspensionReason,
     verifiedRecoveryEmail,
+    walletBalanceIrr: _walletBalanceIrr,
+    resellerDiscountOverride: _resellerDiscountOverride,
+    resellerTotalTopupIrr: _resellerTotalTopupIrr,
+    adminNote: _adminNote,
     ...rest
   } = user;
   return {

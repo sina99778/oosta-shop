@@ -4,6 +4,7 @@ import { AppError } from "../../utils/httpError";
 
 export const FX_INTERVAL_MS = 8 * 3600000;
 export const FX_MAX_AGE_MS = 10 * 3600000;
+export const FX_EUR_MAX_AGE_MS = 72 * 3600000;
 export const FX_RETRY_BACKOFF_MS = [5 * 60000, 15 * 60000, 60 * 60000] as const;
 export const FX_MAX_RETRIES_PER_INCIDENT = 4;
 export const FX_WINDOW_MS = 31 * 86400000;
@@ -20,7 +21,13 @@ const rateSchema = z
 export const fxSnapshotSchema = z
   .object({
     fetchedAt: z.string().datetime(),
-    rates: z.object({ USD: rateSchema.optional(), USDT: rateSchema.optional() }).strict(),
+    rates: z
+      .object({
+        USD: rateSchema.optional(),
+        USDT: rateSchema.optional(),
+        EUR: rateSchema.optional(),
+      })
+      .strict(),
   })
   .strict();
 export type FxSnapshot = z.infer<typeof fxSnapshotSchema>;
@@ -59,9 +66,9 @@ export function mayAttempt(state: FxState, now = Date.now()) {
   return !attempts.some((t) => now - t < FX_INTERVAL_MS);
 }
 export function usableFxRates(snapshot: FxSnapshot | null, now = Date.now()) {
-  const rates: Partial<Record<"USD" | "USDT", string>> = {};
+  const rates: Partial<Record<"USD" | "USDT" | "EUR", string>> = {};
   if (!snapshot || Date.parse(snapshot.fetchedAt) > now + 60000) return rates;
-  for (const currency of ["USD", "USDT"] as const) {
+  for (const currency of ["USD", "USDT", "EUR"] as const) {
     const r = snapshot.rates[currency];
     if (
       r &&
@@ -75,10 +82,12 @@ export function usableFxRates(snapshot: FxSnapshot | null, now = Date.now()) {
 export function normalizeNavasan(input: unknown, now = new Date()): FxSnapshot {
   const body = z.record(z.string(), z.unknown()).parse(input);
   const rates: FxSnapshot["rates"] = {};
-  for (const [currency, symbol] of [
-    ["USD", "usd_sell"],
-    ["USDT", "usdt"],
-  ] as const) {
+  const entries: readonly (readonly ["USD" | "USDT" | "EUR", unknown, number])[] = [
+    ["USD", body["usd_sell"], FX_MAX_AGE_MS],
+    ["USDT", body["usdt"], FX_MAX_AGE_MS],
+    ["EUR", body["eur"] ?? body["eur_sell"] ?? body["eur_hav"], FX_EUR_MAX_AGE_MS],
+  ];
+  for (const [currency, rawEntry, maxAgeMs] of entries) {
     const item = z
       .object({
         value: z.union([
@@ -87,12 +96,12 @@ export function normalizeNavasan(input: unknown, now = new Date()): FxSnapshot {
         ]),
         timestamp: z.number().int().positive(),
       })
-      .safeParse(body[symbol]);
+      .safeParse(rawEntry);
     if (!item.success) continue;
     const { value, timestamp } = item.data;
     if (
       timestamp * 1000 > now.getTime() + 60000 ||
-      now.getTime() - timestamp * 1000 >= FX_MAX_AGE_MS
+      now.getTime() - timestamp * 1000 >= maxAgeMs
     )
       continue;
     // usd_sell and usdt are Toman; official/central-bank symbols have different units and are not used.

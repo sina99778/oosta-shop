@@ -97,6 +97,19 @@ export const inventoryQuerySchema = z.object({
 export const ordersQuerySchema = z.object({
   q: z.string().trim().toLowerCase().transform((q) => q.replace(/^#/, ""))
     .pipe(z.string().regex(/^[a-z0-9]{8,100}$/)).optional(),
+  customer: z.string().trim().min(2).max(100).optional(),
+  provider: z
+    .enum([
+      "ZARINPAL",
+      "DIGIPAY",
+      "SNAPPPAY",
+      "PAYSTAR",
+      "STRIPE",
+      "MANUAL",
+      "CARD_TO_CARD",
+      "WALLET",
+    ])
+    .optional(),
   status: z
     .enum([
       "PENDING",
@@ -156,6 +169,14 @@ export const seoGenerateSchema = z.object({
   focusKeyword: z.string().trim().max(100).optional(),
 });
 
+export const auditLogsQuerySchema = z.object({
+  entityType: z.string().trim().max(64).optional(),
+  action: z.string().trim().max(80).optional(),
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(25),
+});
+
 export const idParamSchema = z.object({ id: z.string().min(1) });
 export const productIdParamSchema = z.object({ productId: z.string().min(1) });
 export const imageIdParamSchema = z.object({ imageId: z.string().min(1) });
@@ -177,3 +198,4 @@ export type TicketReplyInput = z.infer<typeof ticketReplySchema>;
 export type TicketStatusInput = z.infer<typeof ticketStatusSchema>;
 export type SeoGenerateInput = z.infer<typeof seoGenerateSchema>;
 export type CreateApiKeyInput = z.infer<typeof createApiKeySchema>;
+export type AuditLogsQuery = z.infer<typeof auditLogsQuerySchema>;

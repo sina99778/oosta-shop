@@ -12,6 +12,7 @@ import { notifyAdmin, startBot } from "./bot";
 import { startOrderMail } from "./lib/mailer";
 import { releaseExpiredCart } from "./modules/orders/cart-state";
 import { reconcileOnlineCartPayments } from "./modules/orders/cart-payment-recovery";
+import { reconcileOnlinePayables } from "./modules/payments/payable-recovery";
 import { startStockAlerts } from "./modules/auth/stock-alerts";
 import { startAutoListing } from "./modules/suppliers/auto-listing";
 
@@ -32,6 +33,9 @@ const cartExpiry = setInterval(() => {
   void releaseExpiredCart().catch(() => console.error("[cart] expiry sweep failed"));
   void reconcileOnlineCartPayments(new Date(), app.locals.supplierCheckout.verify).catch(() =>
     console.error("[cart] payment sweep failed"),
+  );
+  void reconcileOnlinePayables().catch(() =>
+    console.error("[payables] payment sweep failed"),
   );
 }, 60000);
 cartExpiry.unref();

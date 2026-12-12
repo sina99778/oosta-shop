@@ -5,6 +5,7 @@ import { useApi } from "@/lib/use-api";
 import type { Locale } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { downloadCsv } from "@/lib/csv-export";
 import styles from "./admin.module.css";
 
 type Totals = { views: number; visitors: number };
@@ -45,6 +46,7 @@ export function AdminVisits({ locale }: { locale: Locale }) {
   });
   const countries = new Intl.DisplayNames([locale], { type: "region" });
   const peak = Math.max(1, ...(stats?.daily.map((day) => day.views) ?? []));
+  const topFunnelCount = Math.max(1, ...(stats?.stepsWeek.map((step) => step.count) ?? [0]));
   const empty = fa ? "هنوز داده‌ای ثبت نشده است." : "No data recorded yet.";
   return (
     <section className={styles.dashboard}>
@@ -55,9 +57,26 @@ export function AdminVisits({ locale }: { locale: Locale }) {
             {fa ? "آمار فروشگاه بر اساس روز تهران" : "Storefront statistics by Tehran calendar day"}
           </p>
         </div>
-        <Button type="button" variant="outline" onClick={refetch} disabled={loading}>
-          {fa ? "به‌روزرسانی" : "Refresh"}
-        </Button>
+        <div className={styles.headerActions}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!stats?.daily.length}
+            onClick={() => {
+              if (!stats?.daily.length) return;
+              downloadCsv(
+                "oosta-traffic.csv",
+                ["Day", "Views", "Visitors"],
+                stats.daily.map((d) => [d.day, d.views, d.visitors]),
+              );
+            }}
+          >
+            {fa ? "خروجی CSV" : "Export CSV"}
+          </Button>
+          <Button type="button" variant="outline" onClick={refetch} disabled={loading}>
+            {fa ? "به‌روزرسانی" : "Refresh"}
+          </Button>
+        </div>
       </header>
       {loading && <p role="status">{fa ? "در حال دریافت آمار…" : "Loading traffic…"}</p>}
       {error && <p role="alert">{fa ? "دریافت آمار ناموفق بود." : "Could not load traffic."}</p>}
@@ -127,17 +146,25 @@ export function AdminVisits({ locale }: { locale: Locale }) {
           </div>
           <Card>
             <h2 className="mb-4 font-semibold">
-              {fa ? "فعالیت خریداران در ۷ روز اخیر" : "Shopping activity in the last 7 days"}
+              {fa ? "قیف تبدیل خریداران در ۷ روز اخیر" : "Shopping conversion funnel in the last 7 days"}
             </h2>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-              {steps.map(([key, persian, english]) => (
-                <div key={key}>
-                  <dt className="text-muted">{fa ? persian : english}</dt>
-                  <dd className="mt-1 text-xl font-semibold">
-                    {number.format(stats.stepsWeek.find((step) => step.step === key)?.count ?? 0)}
-                  </dd>
-                </div>
-              ))}
+            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              {steps.map(([key, persian, english]) => {
+                const count = stats.stepsWeek.find((step) => step.step === key)?.count ?? 0;
+                const pct = Math.round((count / topFunnelCount) * 100);
+                return (
+                  <div key={key} className="grid gap-1.5 rounded-xl border border-border p-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-muted text-xs font-semibold">{fa ? persian : english}</dt>
+                      <small className="text-xs text-muted">{number.format(pct)}%</small>
+                    </div>
+                    <dd className="text-xl font-bold">{number.format(count)}</dd>
+                    <div className={styles.gatewayBar} aria-hidden="true">
+                      <span style={{ width: `${Math.max(count > 0 ? 4 : 0, pct)}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
             </dl>
           </Card>
           <p className="text-xs text-muted">

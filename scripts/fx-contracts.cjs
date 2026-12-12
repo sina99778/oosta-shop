@@ -14,12 +14,26 @@ const stamp = Math.floor(now.getTime() / 1000) - 7200;
 const raw = {
   usd_sell: { value: "100000", timestamp: stamp },
   usdt: { value: "101000", timestamp: stamp - 60 },
+  eur: { value: "108500", timestamp: stamp - 30 },
 };
 const snapshot = normalizeNavasan(raw, now);
 assert.equal(snapshot.rates.USD.irr, "1000000");
 assert.equal(snapshot.rates.USDT.irr, "1010000");
+assert.equal(snapshot.rates.EUR.irr, "1085000");
 assert.equal(snapshot.rates.USD.updatedAt, new Date(stamp * 1000).toISOString());
 assert.equal(usableFxRates(snapshot, now.getTime()).USD, "1000000");
+assert.equal(usableFxRates(snapshot, now.getTime()).EUR, "1085000");
+assert.equal(
+  normalizeNavasan({ eur_sell: { value: "109000", timestamp: stamp } }, now).rates.EUR.irr,
+  "1090000",
+);
+assert.equal(
+  normalizeNavasan(
+    { eur_hav: { value: "110500", timestamp: stamp - 48 * 3600 } },
+    now,
+  ).rates.EUR.irr,
+  "1105000",
+);
 assert.deepEqual(usableFxRates(snapshot, now.getTime() + 11 * 3600000), {});
 assert.throws(() => normalizeNavasan({ error: "fixture" }, now));
 assert.throws(() => normalizeNavasan({ usd_sell: { value: "-1", timestamp: stamp } }, now));

@@ -3,6 +3,8 @@
 
 import { Router } from "express";
 import type { SendMail } from "../../lib/mailer";
+import { env } from "../../config/env";
+import { createGuestCaptcha } from "../tickets/guest-captcha";
 import {
   authRateLimiter,
   createAuthRateLimiter,
@@ -42,50 +44,83 @@ import { z } from "zod";
 
 const sessionParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) });
 
-export const authRouter = Router();
+export function createAuthRouter(options?: {
+  requireSignupCaptcha?: boolean;
+  signupCaptchaAnswer?: () => string;
+}) {
+  const router = Router();
+  const requireCaptcha = options?.requireSignupCaptcha ?? env.NODE_ENV !== "test";
+  const signupCaptcha = createGuestCaptcha(options?.signupCaptchaAnswer);
 
-authRouter.post("/signup", signupRateLimiter, validate({ body: signupSchema }), signup);
-authRouter.post(
-  "/login",
-  loginIpRateLimiter,
-  loginRateLimiter,
-  validate({ body: loginSchema }),
-  login,
-);
-authRouter.get("/me", authenticate, me);
-authRouter.get(
-  "/session",
-  (req, res, next) => {
-    void authenticate(req, res, (err) => {
-      if (err instanceof AppError && err.statusCode === 401) {
-        res.setHeader("Cache-Control", "private, no-store");
-        res.json({ user: null });
-        return;
+  router.get("/signup/captcha", createAuthRateLimiter(), async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(await signupCaptcha.issue(req.ip ?? ""));
+  });
+
+  router.post(
+    "/signup",
+    signupRateLimiter,
+    validate({ body: signupSchema }),
+    (req, res, next) => {
+      const { captchaId, captchaAnswer } = req.body as {
+        captchaId?: string;
+        captchaAnswer?: string;
+      };
+      if (requireCaptcha || captchaId !== undefined || captchaAnswer !== undefined) {
+        if (!captchaId || !captchaAnswer) {
+          next(new AppError(400, "CAPTCHA_INVALID", "Enter the verification code from the image"));
+          return;
+        }
+        signupCaptcha.consume(captchaId, captchaAnswer, req.ip ?? "");
       }
-      next(err);
-    });
-  },
-  me,
-);
-authRouter.get("/inbox", authenticate, inbox);
-authRouter.post(
-  "/change-password",
-  authRateLimiter,
-  authenticate,
-  validate({ body: changePasswordSchema }),
-  changePassword,
-);
-authRouter.post("/logout", logout);
-authRouter.post("/logout-all", authenticate, logoutAll);
-authRouter.get("/sessions", authenticate, sessions);
-authRouter.post("/sessions/revoke-others", authRateLimiter, authenticate, revokeOtherSessions);
-authRouter.delete(
-  "/sessions/:id",
-  authRateLimiter,
-  authenticate,
-  validate({ params: sessionParams }),
-  revokeSession,
-);
+      return signup(req, res).catch(next);
+    },
+  );
+  router.post(
+    "/login",
+    loginIpRateLimiter,
+    loginRateLimiter,
+    validate({ body: loginSchema }),
+    login,
+  );
+  router.get("/me", authenticate, me);
+  router.get(
+    "/session",
+    (req, res, next) => {
+      void authenticate(req, res, (err) => {
+        if (err instanceof AppError && err.statusCode === 401) {
+          res.setHeader("Cache-Control", "private, no-store");
+          res.json({ user: null });
+          return;
+        }
+        next(err);
+      });
+    },
+    me,
+  );
+  router.get("/inbox", authenticate, inbox);
+  router.post(
+    "/change-password",
+    authRateLimiter,
+    authenticate,
+    validate({ body: changePasswordSchema }),
+    changePassword,
+  );
+  router.post("/logout", logout);
+  router.post("/logout-all", authenticate, logoutAll);
+  router.get("/sessions", authenticate, sessions);
+  router.post("/sessions/revoke-others", authRateLimiter, authenticate, revokeOtherSessions);
+  router.delete(
+    "/sessions/:id",
+    authRateLimiter,
+    authenticate,
+    validate({ params: sessionParams }),
+    revokeSession,
+  );
+  return router;
+}
+
+export const authRouter = createAuthRouter();
 
 export function createPasswordResetRouter(send?: SendMail) {
   const router = Router();

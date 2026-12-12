@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, productImageUrl } from "@/lib/api";
@@ -70,11 +71,21 @@ type Invoice = {
   subtotal: string;
   discount: string;
   total: string;
+  resellerDiscountPercent?: number;
+  walletBalanceIrr?: number;
+  snapppay?: { title: string; description: string };
   quoteId?: string;
   quoteIds?: Record<string, string>;
   revision?: string;
   expiresAt: string;
-  methods: { online: boolean; digipay?: boolean; paystar?: boolean; cardToCard: boolean };
+  methods: {
+    online: boolean;
+    digipay?: boolean;
+    paystar?: boolean;
+    snapppay?: boolean;
+    cardToCard: boolean;
+    wallet?: boolean;
+  };
 };
 function alertText(notice: Notice, fa: boolean) {
   if (notice === "UNAVAILABLE")
@@ -133,6 +144,10 @@ function failure(error: unknown, fa: boolean) {
     return fa
       ? "در حال حاضر روش پرداخت فعالی برای این سفارش در دسترس نیست."
       : "No active payment method is currently available for this order.";
+  if (error instanceof ApiError && error.code === "INSUFFICIENT_WALLET")
+    return fa
+      ? "موجودی کیف پول برای پرداخت این فاکتور کافی نیست."
+      : "Insufficient wallet balance for this invoice.";
   if (
     error instanceof ApiError &&
     ["SUPPLIER_PURCHASE_UNSUPPORTED", "SUPPLIER_WALLET_UNAVAILABLE", "NO_CURRENT_OFFER"].includes(
@@ -765,7 +780,9 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
           revision: invoice.revision,
           extraIds,
           ...(applied ? { code: applied } : {}),
-          ...(method === "digipay" ? { cellNumber: validCell ?? resolvedCell } : {}),
+          ...(method === "digipay" || method === "snapppay"
+            ? { cellNumber: validCell ?? resolvedCell }
+            : {}),
         },
         token,
       );
@@ -794,9 +811,11 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
     renderLtrPrice(formatPrice(Number(value), invoice?.currency ?? "IRR", locale));
   const methods: PaymentMethod[] = invoice
     ? [
+        ...(invoice.methods.wallet ? (["wallet"] as const) : []),
         ...(invoice.methods.online ? (["online"] as const) : []),
         ...(invoice.methods.paystar ? (["paystar"] as const) : []),
         ...(invoice.methods.digipay ? (["digipay"] as const) : []),
+        ...(invoice.methods.snapppay && invoice.snapppay ? (["snapppay"] as const) : []),
         ...(invoice.methods.cardToCard ? (["card_to_card"] as const) : []),
       ]
     : [];
@@ -965,18 +984,53 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   </button>
                 </p>
               )}
-              {!applied && (
+              {!applied && !invoice.resellerDiscountPercent && (
                 <Link href={`/${locale}/dashboard/inbox`} className={styles.textLink}>
                   {fa
                     ? "مشاهدهٔ کد هدیهٔ خرید اول در صندوق پیام"
                     : "Find your first-purchase gift code in your inbox"}
                 </Link>
               )}
+              {(invoice.resellerDiscountPercent ?? 0) > 0 && (
+                <p role="status" className={styles.applied}>
+                  <CheckIcon size={14} />
+                  <span>
+                    {fa
+                      ? `تخفیف نمایندگی فعال روی قیمت اصلی: ${(invoice.resellerDiscountPercent ?? 0).toLocaleString("fa-IR")}٪`
+                      : `Active reseller discount on base price: ${invoice.resellerDiscountPercent}%`}
+                  </span>
+                </p>
+              )}
             </form>
 
             {methods.length > 0 ? (
               <fieldset className={styles.methods}>
                 <legend>{fa ? "روش پرداخت را انتخاب کنید" : "Choose a payment method"}</legend>
+                {invoice.methods.wallet && (
+                  <label className={styles.method}>
+                    <input
+                      type="radio"
+                      name="payment-method"
+                      value="wallet"
+                      checked={method === "wallet"}
+                      onChange={() => selectMethod("wallet")}
+                    />
+                    <span className={styles.methodIcon} aria-hidden="true">
+                      <CardIcon />
+                    </span>
+                    <span>
+                      <strong>
+                        {fa ? "پرداخت آنی از کیف پول" : "Pay with wallet balance"}
+                        <span className={styles.fast}>{fa ? "بدون درگاه" : "Instant"}</span>
+                      </strong>
+                      <small>
+                        {fa
+                          ? `موجودی فعلی: ${formatPrice(invoice.walletBalanceIrr ?? 0, invoice.currency, locale)}`
+                          : `Available balance: ${formatPrice(invoice.walletBalanceIrr ?? 0, invoice.currency, locale)}`}
+                      </small>
+                    </span>
+                  </label>
+                )}
                 {invoice.methods.online && (
                   <label className={styles.method}>
                     <input
@@ -1051,6 +1105,31 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     </span>
                   </label>
                 )}
+                {invoice.methods.snapppay && invoice.snapppay && (
+                  <label className={styles.method}>
+                    <input
+                      type="radio"
+                      name="payment-method"
+                      value="snapppay"
+                      checked={method === "snapppay"}
+                      onChange={() => selectMethod("snapppay")}
+                    />
+                    <span className={styles.methodIcon} aria-hidden="true">
+                      <Image
+                        src="/images/snapppay-logo.svg"
+                        alt=""
+                        width={28}
+                        height={20}
+                        unoptimized
+                        className="h-5 w-auto object-contain"
+                      />
+                    </span>
+                    <span>
+                      <strong>{invoice.snapppay.title}</strong>
+                      <small>{invoice.snapppay.description}</small>
+                    </span>
+                  </label>
+                )}
                 {invoice.methods.cardToCard && (
                   <label className={styles.method}>
                     <input
@@ -1073,13 +1152,20 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     </span>
                   </label>
                 )}
-                {method === "digipay" && invoice.methods.digipay && (
+                {(method === "digipay" && invoice.methods.digipay) ||
+                (method === "snapppay" && invoice.methods.snapppay) ? (
                   <div className="mt-2 grid gap-1.5 rounded-xl border border-border bg-surface/60 p-3">
-                    <label htmlFor="digipay-cell" className="text-sm font-medium text-foreground">
-                      {fa ? "شماره موبایل حساب دیجی‌پی" : "DigiPay mobile number"}
+                    <label htmlFor="installment-cell" className="text-sm font-medium text-foreground">
+                      {method === "snapppay"
+                        ? fa
+                          ? "شماره موبایل ثبت‌شده در اسنپ‌پی"
+                          : "Snapp! Pay mobile number"
+                        : fa
+                          ? "شماره موبایل حساب دیجی‌پی"
+                          : "DigiPay mobile number"}
                     </label>
                     <Input
-                      id="digipay-cell"
+                      id="installment-cell"
                       type="tel"
                       dir="ltr"
                       autoComplete="tel"
@@ -1089,7 +1175,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       disabled={busy}
                       maxLength={20}
                       aria-invalid={cellInvalid || undefined}
-                      aria-describedby="digipay-cell-hint"
+                      aria-describedby="installment-cell-hint"
                     />
                     {cellInvalid && (
                       <p role="alert" className="text-xs text-danger">
@@ -1098,13 +1184,17 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                           : "This mobile number is not valid, e.g. 09123456789"}
                       </p>
                     )}
-                    <p id="digipay-cell-hint" className="text-xs leading-5 text-muted">
-                      {fa
-                        ? "شماره باید به فرمت 09xxxxxxxxx و متصل به کیف پول یا اعتبار دیجی‌پی شما باشد."
-                        : "Enter an Iranian mobile number (09xxxxxxxxx) registered on DigiPay."}
+                    <p id="installment-cell-hint" className="text-xs leading-5 text-muted">
+                      {method === "snapppay"
+                        ? fa
+                          ? "شماره باید به فرمت 09xxxxxxxxx باشد (در درگاه اسنپ‌پی قابل تغییر است)."
+                          : "Enter an Iranian mobile number (09xxxxxxxxx)."
+                        : fa
+                          ? "شماره باید به فرمت 09xxxxxxxxx و متصل به کیف پول یا اعتبار دیجی‌پی شما باشد."
+                          : "Enter an Iranian mobile number (09xxxxxxxxx) registered on DigiPay."}
                     </p>
                   </div>
-                )}
+                ) : null}
               </fieldset>
             ) : (
               <p role="status" className="mb-4 text-sm">
@@ -1156,7 +1246,11 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
               {method && (
                 <Button
                   size="lg"
-                  disabled={busy || expired || (method === "digipay" && !validCell)}
+                  disabled={
+                    busy ||
+                    expired ||
+                    ((method === "digipay" || method === "snapppay") && !validCell)
+                  }
                   onClick={() => void pay(method)}
                 >
                   <LockIcon size={16} />
@@ -1168,9 +1262,21 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                       ? fa
                         ? "تأیید و پرداخت با دیجی‌پی"
                         : "Confirm and pay with DigiPay"
-                      : fa
-                        ? "تأیید و کارت‌به‌کارت"
-                        : "Confirm and pay by card transfer"}
+                      : method === "snapppay"
+                        ? fa
+                          ? "تأیید و پرداخت اقساطی اسنپ‌پی"
+                          : "Confirm and pay with Snapp! Pay"
+                        : method === "paystar"
+                          ? fa
+                            ? "تأیید و پرداخت با پی‌استار"
+                            : "Confirm and pay with PayStar"
+                          : method === "wallet"
+                            ? fa
+                              ? "تأیید و پرداخت از کیف پول"
+                              : "Confirm and pay from wallet"
+                            : fa
+                              ? "تأیید و کارت‌به‌کارت"
+                              : "Confirm and pay by card transfer"}
                 </Button>
               )}
               <Link

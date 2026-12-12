@@ -10,6 +10,7 @@ import { quote } from "../suppliers/suppliers.service";
 import type { SupplierCheckout } from "../suppliers/checkout";
 import { readVariant } from "../suppliers/variant";
 import { getPaymentConfig } from "./orders.service";
+import { checkSnappPayEligibility, isSnappPayEnabled } from "../payments/snapppay";
 import { recordStorefrontStep } from "../analytics/analytics.service";
 import { cartPlanPrice, createInternalCartOrder } from "./cart-checkout";
 import { assertRenewalCartPlan } from "./renewals";
@@ -20,11 +21,12 @@ import {
   cartNotice,
   cartRevision,
   cartSignature,
-  discountFor,
   discountPercentFor,
+  effectiveCartDiscount,
   isCartPlanAvailable,
   lockCartLine,
   releaseCartLine,
+  resellerDiscountForUser,
   resolveCartCurrency,
   toIrr,
 } from "./cart-state";
@@ -330,7 +332,10 @@ cartRouter.post(
     const currency = resolveCartCurrency(
       lines.map((item) => ({ currency: item.currency, source: item.plan.source })),
     );
-    const discountPercent = await discountPercentFor(prisma, line.userId, req.body.code);
+    const [codePercent, reseller] = await Promise.all([
+      discountPercentFor(prisma, line.userId, req.body.code),
+      resellerDiscountForUser(prisma, line.userId),
+    ]);
     const firms = new Map<string, Awaited<ReturnType<SupplierCheckout["quote"]>>>();
     for (const item of lines) {
       if (item.plan.source === "SUPPLIER") {
@@ -346,14 +351,26 @@ cartRouter.post(
     const items = lines.map((item) => {
       const firm = firms.get(item.id);
       const rawPrice = firm ? new Prisma.Decimal(firm.amount) : cartPlanPrice(item.plan);
+      const rawBasePrice = firm ? new Prisma.Decimal(firm.amount) : item.plan.price;
       const price = currency === "IRR" ? toIrr(rawPrice, item.currency) : rawPrice;
+      const basePrice = currency === "IRR" ? toIrr(rawBasePrice, item.currency) : rawBasePrice;
       const saved = currency === "IRR" ? toIrr(item.amount, item.currency) : item.amount;
-      return { line: item, firm, price, saved };
+      return { line: item, firm, price, basePrice, saved };
     });
     const subtotal = items.reduce((total, item) => total.add(item.price), new Prisma.Decimal(0));
+    const baseSubtotal = items.reduce(
+      (total, item) => total.add(item.basePrice),
+      new Prisma.Decimal(0),
+    );
     if (subtotal.gte("10000000000"))
       throw new AppError(409, "INVOICE_LIMIT", "Split the invoice into smaller orders");
-    const discount = discountFor(subtotal, discountPercent, currency);
+    const discount = effectiveCartDiscount({
+      subtotal,
+      baseSubtotal,
+      codePercent,
+      resellerPercent: reseller.discountPercent,
+      currency,
+    });
     const grandTotal = subtotal.sub(discount);
     const netAmounts = allocateOrderAmounts(
       items.map((item) => item.price),
@@ -362,16 +379,26 @@ cartRouter.post(
     );
     const singleSupplier = lines.length === 1 && firms.size === 1;
     const firmList = [...firms.values()];
-    const methods = singleSupplier
-      ? firmList[0].methods
-      : firmList.length > 0
-        ? {
-            online: false,
-            digipay: false,
-            paystar: false,
-            cardToCard: firmList.every((firm) => firm.methods.cardToCard),
-          }
-        : await getPaymentConfig();
+    const [baseMethods, snappEligibility] = await Promise.all([
+      singleSupplier
+        ? Promise.resolve(firmList[0].methods)
+        : firmList.length > 0
+          ? Promise.resolve({
+              online: false,
+              digipay: false,
+              paystar: false,
+              cardToCard: firmList.every((firm) => firm.methods.cardToCard),
+            })
+          : getPaymentConfig(),
+      !privateStock &&
+      firmList.length === 0 &&
+      currency === "IRR" &&
+      isSnappPayEnabled() &&
+      grandTotal.gt(0)
+        ? checkSnappPayEligibility(Math.round(Number(grandTotal)))
+        : Promise.resolve({ eligible: false } as const),
+    ]);
+    const methods = baseMethods;
     await recordStorefrontStep(
       "cart_invoice_reviewed",
       String(req.headers["user-agent"] ?? ""),
@@ -398,6 +425,8 @@ cartRouter.post(
         subtotal: subtotal.toString(),
         discount: discount.toString(),
         total: grandTotal.toString(),
+        resellerDiscountPercent: reseller.discountPercent,
+        walletBalanceIrr: reseller.walletBalanceIrr,
         revision: singleSupplier
           ? undefined
           : cartRevision(
@@ -426,7 +455,22 @@ cartRouter.post(
           digipay: !privateStock && Boolean(methods.digipay),
           paystar: !privateStock && Boolean(methods.paystar),
           cardToCard: methods.cardToCard,
+          ...(snappEligibility.eligible ? { snapppay: true } : {}),
+          ...(!privateStock &&
+          firms.size === 0 &&
+          currency === "IRR" &&
+          reseller.walletBalanceIrr >= Number(grandTotal)
+            ? { wallet: true }
+            : {}),
         },
+        ...(snappEligibility.eligible
+          ? {
+              snapppay: {
+                title: snappEligibility.title,
+                description: snappEligibility.description,
+              },
+            }
+          : {}),
       },
     });
   },
@@ -447,7 +491,7 @@ cartRouter.post(
           .string()
           .regex(/^[a-f0-9]{64}$/)
           .optional(),
-        method: z.enum(["online", "digipay", "paystar", "card_to_card"]),
+        method: z.enum(["online", "digipay", "paystar", "snapppay", "card_to_card", "wallet"]),
         cellNumber: z.string().trim().max(32).optional(),
       })
       .strict(),
@@ -477,6 +521,13 @@ cartRouter.post(
       code: req.body.code,
     };
     const hasSupplier = lines.some((item) => item.plan.source === "SUPPLIER");
+    if (hasSupplier && (req.body.method === "wallet" || req.body.method === "snapppay")) {
+      throw new AppError(
+        409,
+        "METHOD_UNAVAILABLE",
+        "This payment method is unavailable for supplier items",
+      );
+    }
     const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
     const { started, body } = !hasSupplier
       ? await (() => {

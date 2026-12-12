@@ -7,9 +7,11 @@ import styles from "./admin.module.css";
 type AdminOrderRow = AdminStats["recentOrders"][number] & { paymentProvider?: string | null };
 
 function providerLabel(provider: string | null | undefined, fa: boolean): string {
+  if (provider === "SNAPPPAY") return fa ? "اسنپ‌پی" : "Snapp! Pay";
   if (provider === "ZARINPAL") return fa ? "زرین‌پال" : "Zarinpal";
   if (provider === "PAYSTAR") return fa ? "پی‌استار" : "PayStar";
   if (provider === "DIGIPAY") return fa ? "دیجی‌پی" : "DigiPay";
+  if (provider === "WALLET") return fa ? "کیف پول" : "Wallet";
   if (provider === "CARD_TO_CARD") return fa ? "کارت‌به‌کارت" : "Card transfer";
   if (provider === "MANUAL") return fa ? "دستی" : "Manual";
   return "—";

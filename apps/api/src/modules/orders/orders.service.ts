@@ -17,6 +17,7 @@ import {
   isDigipayEnabled,
   verifyDigipayPurchase,
 } from "../payments/digipay";
+import { getSnappPayStatus, verifyAndSettleSnappPay } from "../payments/snapppay";
 import type { SupplierCheckout } from "../suppliers/checkout";
 import {
   getGatewayConfig,
@@ -757,6 +758,123 @@ export async function handleDigipayCallback(input: {
   return outcome;
 }
 
+export async function handleSnappPayCallback(input: {
+  transactionId: string;
+  state: string;
+  amount?: number;
+}): Promise<{ status: "paid" | "pending" | "failed"; orderId: string }> {
+  const order = await prisma.order.findFirst({
+    where: {
+      paymentProvider: "SNAPPPAY",
+      paymentMetadata: { path: ["snapppayTransactionId"], equals: input.transactionId },
+    },
+    include: {
+      items: { include: { product: { select: { name: true } } } },
+    },
+  });
+  if (!order || !order.paymentAuthority) {
+    throw new AppError(404, "NOT_FOUND", "No SnappPay order found for this callback");
+  }
+  if (order.paymentStatus === "PAID") {
+    return { status: "paid", orderId: order.id };
+  }
+  if (order.paymentStatus === "PAID_PENDING_FULFILLMENT" && order.paidAt) {
+    return { status: "pending", orderId: order.id };
+  }
+  if (order.paymentStatus === "REFUNDED") {
+    throw new AppError(409, "ORDER_CLOSED", "Order is closed");
+  }
+
+  const metadata = (order.paymentMetadata as Prisma.JsonObject | null) ?? {};
+  const expectedAmountIrr = Math.round(Number(metadata.amountIrr ?? order.totalAmount));
+  if (input.state.toUpperCase() !== "OK") {
+    return recordVerificationFailure(order.id);
+  }
+  if (
+    typeof input.amount === "number" &&
+    Number.isFinite(input.amount) &&
+    Math.round(input.amount) !== expectedAmountIrr
+  ) {
+    return recordVerificationFailure(order.id);
+  }
+
+  // Acquire exclusive processing state so concurrent callbacks never call SnappPay verify twice.
+  const claim = await prisma.$transaction(async (tx) => {
+    await lockOrder(tx, order.id);
+    const current = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
+    const curMeta = (current.paymentMetadata as Prisma.JsonObject | null) ?? {};
+    if (current.paymentStatus === "PAID") return "already_paid" as const;
+    if (current.paymentStatus === "PAID_PENDING_FULFILLMENT" && current.paidAt) {
+      return "already_pending" as const;
+    }
+    if (curMeta.snapppayStatus === "SETTLE") return "settled_undelivered" as const;
+
+    const settlingAt =
+      typeof curMeta.snapppaySettlingAt === "string" ? Date.parse(curMeta.snapppaySettlingAt) : 0;
+    if (curMeta.snapppaySettling === true && Date.now() - settlingAt < 45_000) {
+      return "in_flight" as const;
+    }
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        paymentMetadata: {
+          ...curMeta,
+          snapppaySettling: true,
+          snapppaySettlingAt: new Date().toISOString(),
+        },
+      },
+    });
+    return "proceed" as const;
+  });
+
+  if (claim === "already_paid") return { status: "paid", orderId: order.id };
+  if (claim === "already_pending" || claim === "in_flight") {
+    return { status: "pending", orderId: order.id };
+  }
+  if (claim === "settled_undelivered") {
+    return deliverVerifiedOrder(order, input.transactionId);
+  }
+
+  let settled = false;
+  let gatewayStatus = "PENDING";
+  try {
+    const result = await verifyAndSettleSnappPay(order.paymentAuthority);
+    settled = result.settled;
+    gatewayStatus = result.status;
+  } catch {
+    const probed = await getSnappPayStatus(order.paymentAuthority).catch(() => null);
+    if (probed) {
+      gatewayStatus = probed.status;
+      settled = probed.status === "SETTLE";
+    }
+  } finally {
+    await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, order.id);
+      const latest = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
+      const latestMeta = (latest.paymentMetadata as Prisma.JsonObject | null) ?? {};
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          paymentMetadata: {
+            ...latestMeta,
+            snapppaySettling: false,
+            snapppayStatus: gatewayStatus,
+          },
+        },
+      });
+    });
+  }
+
+  if (!settled) {
+    if (gatewayStatus === "VERIFY" || gatewayStatus === "PENDING") {
+      return { status: "pending", orderId: order.id };
+    }
+    return recordVerificationFailure(order.id);
+  }
+
+  return deliverVerifiedOrder(order, input.transactionId);
+}
+
 const LOW_STOCK_ALERT = 5;
 
 // "⚠️ low stock" lines for the plans in an order, or null when nothing is low.
@@ -857,7 +975,21 @@ export async function getOrderDetail(userId: string, orderId: string) {
     },
   });
   if (!order) throw new AppError(404, "NOT_FOUND", "Order not found");
-  return serializeOrderDetail(order);
+  // Where the money went, without the internal reason, reference or admin identity.
+  const refunds = await prisma.orderRefund.findMany({
+    where: { orderId: order.id },
+    orderBy: { createdAt: "asc" },
+    select: { amountIrr: true, destination: true, itemIds: true, createdAt: true },
+  });
+  return {
+    ...(await serializeOrderDetail(order)),
+    refunds: refunds.map((row) => ({
+      amountIrr: Number(row.amountIrr),
+      destination: row.destination,
+      itemIds: row.itemIds,
+      createdAt: row.createdAt,
+    })),
+  };
 }
 
 // Buyer uploads a card-to-card transfer receipt. The image is stored in the DB so it

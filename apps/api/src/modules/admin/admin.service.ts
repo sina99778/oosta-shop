@@ -29,6 +29,7 @@ import { bluManualNotePrefix, isBluManualCandidate, matchesBluReceipt } from "..
 import { generateSeo, isAiEnabled } from "../../lib/gemini";
 import { generateApiKey } from "../../lib/apiKey";
 import type {
+  AuditLogsQuery,
   BulkInventoryInput,
   CreateCategoryInput,
   CreatePlanInput,
@@ -546,7 +547,17 @@ export async function listInventory(query: InventoryQuery) {
 export async function listOrders(query: OrdersQuery) {
   const where: Prisma.OrderWhereInput = {};
   if (query.status) where.paymentStatus = query.status;
+  if (query.provider) where.paymentProvider = query.provider;
   if (query.q) where.id = query.q.length === 8 ? { endsWith: query.q } : query.q;
+  if (query.customer) {
+    where.user = {
+      OR: [
+        { email: { contains: query.customer, mode: "insensitive" } },
+        { phone: { contains: query.customer } },
+        { name: { contains: query.customer, mode: "insensitive" } },
+      ],
+    };
+  }
 
   const [total, orders] = await Promise.all([
     prisma.order.count({ where }),
@@ -592,13 +603,36 @@ export async function getOrder(id: string) {
         include: {
           product: { select: { id: true, name: true } },
           plan: { select: { id: true, label: true } },
-          fulfilledItems: { select: { status: true } },
+          fulfilledItems: {
+            select: { id: true, status: true, soldAt: true },
+            orderBy: [{ soldAt: "asc" }, { id: "asc" }],
+          },
         },
       },
+      refunds: { orderBy: { createdAt: "desc" } },
     },
   });
   if (!order) throw new AppError(404, "NOT_FOUND", "Order not found");
+  const refundActors = new Map(
+    (
+      await prisma.user.findMany({
+        where: { id: { in: order.refunds.map((row) => row.actorId).filter((v): v is string => !!v) } },
+        select: { id: true, name: true },
+      })
+    ).map((row) => [row.id, row.name]),
+  );
+  const metadata =
+    order.paymentMetadata && typeof order.paymentMetadata === "object" && !Array.isArray(order.paymentMetadata)
+      ? (order.paymentMetadata as Prisma.JsonObject)
+      : {};
+  const adminCancel =
+    metadata.adminCancel && typeof metadata.adminCancel === "object" && !Array.isArray(metadata.adminCancel)
+      ? (metadata.adminCancel as Prisma.JsonObject)
+      : null;
   return {
+    adminNote: order.adminNote,
+    adminCancelReason: typeof adminCancel?.reason === "string" ? adminCancel.reason : null,
+    cartExpiresAt: typeof metadata.cartExpiresAt === "string" ? metadata.cartExpiresAt : null,
     id: order.id,
     totalAmount: Number(order.totalAmount),
     currency: order.currency,
@@ -609,6 +643,16 @@ export async function getOrder(id: string) {
     user: order.user,
     createdAt: order.createdAt,
     paidAt: order.paidAt,
+    refunds: order.refunds.map((row) => ({
+      id: row.id,
+      amountIrr: Number(row.amountIrr),
+      destination: row.destination,
+      reference: row.reference,
+      reason: row.reason,
+      itemIds: row.itemIds,
+      createdAt: row.createdAt,
+      actor: row.actorId ? { id: row.actorId, name: refundActors.get(row.actorId) ?? null } : null,
+    })),
     items: order.items.map((it) => ({
       id: it.id,
       product: { id: it.product.id, name: it.product.name },
@@ -616,8 +660,13 @@ export async function getOrder(id: string) {
       quantity: it.quantity,
       unitPrice: Number(it.unitPrice),
       lineTotal: Number(it.lineTotal),
+      refundedAmount: Number(it.refundedAmount),
       fulfilledCount: it.fulfilledItems.filter((item) => item.status === "SOLD").length,
       reservedCount: it.fulfilledItems.filter((item) => item.status === "RESERVED").length,
+      // Unit ids only (no credentials) so an admin can pick a defective unit to replace.
+      units: it.fulfilledItems
+        .filter((item) => item.status === "SOLD")
+        .map((item) => ({ id: item.id, status: item.status, soldAt: item.soldAt })),
     })),
   };
 }
@@ -1196,15 +1245,92 @@ export function generateProductSeo(input: SeoGenerateInput) {
 }
 
 // ---------------- Sales dashboard / analytics ----------------
+export async function getAdminQueues() {
+  const [receiptsPending, ticketsOpen, topupsPending, invoicesAction, reviewsPending] =
+    await Promise.all([
+      prisma.order.count({ where: { paymentStatus: "PENDING_REVIEW" } }),
+      prisma.ticket.count({ where: { status: "OPEN" } }),
+      prisma.walletTopup.count({ where: { status: "PENDING_REVIEW" } }),
+      prisma.customInvoice.count({ where: { status: { in: ["PENDING_REVIEW", "PAID"] } } }),
+      prisma.review.count({ where: { status: "PENDING" } }),
+    ]);
+  return {
+    receiptsPending,
+    ticketsOpen,
+    topupsPending,
+    invoicesAction,
+    reviewsPending,
+  };
+}
+
+export async function listAuditLogs(query: AuditLogsQuery) {
+  const { entityType, action, q, page, pageSize } = query;
+  const where: Prisma.AuditLogWhereInput = {
+    ...(entityType ? { entityType } : {}),
+    ...(action ? { action: { contains: action, mode: "insensitive" } } : {}),
+    ...(q
+      ? {
+          OR: [
+            { entityId: { contains: q, mode: "insensitive" } },
+            { actorId: { contains: q, mode: "insensitive" } },
+            { action: { contains: q, mode: "insensitive" } },
+          ],
+        }
+      : {}),
+  };
+
+  const [total, rows] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+
+  const actorIds = [...new Set(rows.map((r) => r.actorId).filter((v): v is string => !!v))];
+  const actors = actorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: actorIds } },
+        select: { id: true, name: true, email: true },
+      })
+    : [];
+  const actorMap = new Map(actors.map((u) => [u.id, u]));
+
+  return {
+    items: rows.map((r) => ({
+      id: r.id,
+      actorId: r.actorId,
+      actorType: r.actorType,
+      actor: r.actorId ? (actorMap.get(r.actorId) ?? null) : null,
+      action: r.action,
+      entityType: r.entityType,
+      entityId: r.entityId,
+      before: r.before,
+      after: r.after,
+      ip: r.ip,
+      createdAt: r.createdAt,
+    })),
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    },
+  };
+}
+
 export async function getStats() {
-  const [paidOrders, totalOrders, pendingReview, customers] = await Promise.all([
+  const [paidOrders, totalOrders, pendingReview, customers, actionQueues] = await Promise.all([
     prisma.order.count({ where: { paymentStatus: "PAID" } }),
     prisma.order.count(),
     prisma.order.count({ where: { paymentStatus: "PENDING_REVIEW" } }),
     prisma.user.count({ where: { role: "USER" } }),
+    getAdminQueues(),
   ]);
 
-  const [revenue30Rows, salesByDay, revenueTotalRows] = await Promise.all([
+  const [revenue30Rows, salesByDay, revenueTotalRows, paymentBreakdownRows] = await Promise.all([
     prisma.$queryRaw<{ revenue: number }[]>`
       SELECT COALESCE(SUM(
         CASE WHEN o.currency = 'IRT'
@@ -1250,6 +1376,23 @@ export async function getStats() {
         GROUP BY "orderId"
       ) r ON r."orderId" = o.id
       WHERE o."paymentStatus" = 'PAID'`,
+    prisma.$queryRaw<{ provider: string; count: number; revenueIrr: number }[]>`
+      SELECT COALESCE(o."paymentProvider"::text, 'UNKNOWN') AS provider,
+             COUNT(*)::int AS count,
+             COALESCE(SUM(
+               CASE WHEN o.currency = 'IRT'
+                 THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
+                 ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
+               END
+             ), 0)::float AS "revenueIrr"
+      FROM orders o
+      LEFT JOIN (
+        SELECT "orderId", SUM("refundedAmount") AS refunded
+        FROM order_items
+        GROUP BY "orderId"
+      ) r ON r."orderId" = o.id
+      WHERE o."paymentStatus" = 'PAID' AND o."paidAt" >= NOW() - INTERVAL '30 days'
+      GROUP BY 1 ORDER BY 3 DESC`,
   ]);
 
   // Top products by units sold
@@ -1308,6 +1451,8 @@ export async function getStats() {
     totalOrders,
     pendingReview,
     customers,
+    actionQueues,
+    paymentBreakdown30: paymentBreakdownRows,
     salesByDay: salesByDay.map((d) => ({ day: d.day, count: d.count, revenue: d.revenue })),
     topProducts,
     lowStock,

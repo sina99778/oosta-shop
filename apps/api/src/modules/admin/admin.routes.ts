@@ -17,6 +17,11 @@ import { uploadProductImage } from "../../middleware/upload";
 import * as schemas from "./admin.schemas";
 import * as ctrl from "./admin.controller";
 import { adminUsersRouter } from "./admin-users.routes";
+import { invoicesAdminRouter } from "../invoices/invoices.routes";
+import { discountCodesAdminRouter } from "../orders/discount-codes";
+import { snapppayAdminRouter } from "../payments/snapppay-admin";
+import { adminOrderActionsRouter, adminRefundsRouter } from "../orders/admin-order-actions";
+import { resellerAdminRouter } from "../reseller/reseller.routes";
 import { ticketAttachmentParamsSchema } from "../tickets/tickets.schemas";
 import { getVisitStats } from "../analytics/analytics.service";
 
@@ -24,6 +29,12 @@ export const adminRouter = Router();
 
 adminRouter.use(authenticate, requireRole("ADMIN"));
 adminRouter.use("/users", adminUsersRouter);
+adminRouter.use("/invoices", invoicesAdminRouter);
+adminRouter.use("/resellers", resellerAdminRouter);
+adminRouter.use("/discount-codes", discountCodesAdminRouter);
+adminRouter.use("/orders", snapppayAdminRouter);
+adminRouter.use("/orders", adminOrderActionsRouter);
+adminRouter.use("/refunds", adminRefundsRouter);
 adminRouter.use("/suppliers", supplierAdminRouter);
 adminRouter.get("/blu/status", async (_req, res) => {
   res.json(await readBluPollStatus());
@@ -38,6 +49,12 @@ adminRouter.post("/blu/qa-invoice", validate({ body: z.object({}).strict() }), a
 
 // Dashboard
 adminRouter.get("/stats", ctrl.stats);
+adminRouter.get("/queues", ctrl.queues);
+adminRouter.get(
+  "/audit-logs",
+  validate({ query: schemas.auditLogsQuerySchema }),
+  ctrl.listAuditLogs,
+);
 adminRouter.get("/visits", async (_req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   res.json({ stats: await getVisitStats() });

@@ -97,6 +97,8 @@ export function Header({
   const routes = [
     { href: base, label: dict.home },
     { href: `${base}/products`, label: dict.products },
+    { href: `${base}/currency-payment`, label: fa ? "پرداخت ارزی" : "FX Payment" },
+    { href: `${base}/reseller`, label: fa ? "همکاری در فروش" : "Reseller" },
     { href: `${base}/blog`, label: dict.blog },
     { href: `${base}/p/contact`, label: dict.support },
     ...(user?.role === "ADMIN" ? [{ href: `${base}/admin`, label: dict.admin }] : []),

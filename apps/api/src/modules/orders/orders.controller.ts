@@ -2,6 +2,8 @@
 
 import type { Request, Response } from "express";
 import * as orders from "./orders.service";
+import * as customInvoices from "../invoices/invoices.service";
+import * as reseller from "../reseller/reseller.service";
 import { AppError } from "../../utils/httpError";
 import { env } from "../../config/env";
 import { cancelOnlineOrder } from "./online-session";
@@ -38,6 +40,16 @@ export async function verifyPayment(req: Request, res: Response): Promise<void> 
   const supplier = await checkout.verify(authority, status);
   if (supplier) {
     res.json(supplier);
+    return;
+  }
+  const customInvoice = await customInvoices.verifyInvoicePayment(authority, status);
+  if (customInvoice) {
+    res.json(customInvoice);
+    return;
+  }
+  const walletTopup = await reseller.verifyTopupPayment(authority, status);
+  if (walletTopup) {
+    res.json(walletTopup);
     return;
   }
   res.json(await orders.verifyAndDeliver(authority, status));

@@ -162,6 +162,111 @@ const pageOf = (items) => ({
 function previewAdmin(url) {
   const path = url.pathname;
   const status = url.searchParams.get("status");
+  const userPath = path.match(/^\/admin\/users\/previewcustomer(\d+)(?:\/([a-z-]+))?$/);
+  if (userPath) {
+    const person = { ...(previewPeople[Number(userPath[1]) - 1] ?? previewPeople[0]), id: `previewcustomer${userPath[1]}` };
+    const section = userPath[2];
+    if (section === "wallet")
+      return {
+        walletBalanceIrr: 2_350_000,
+        items: [
+          ["ADMIN_CREDIT", 500_000, 2_350_000, "جبران تأخیر تحویل (نمونه)", null, "مدیر نمونه"],
+          ["PURCHASE", -1_390_000, 1_850_000, "پرداخت سفارش از کیف پول", "previeworder3", null],
+          ["TOPUP", 3_000_000, 3_240_000, "شارژ کارت‌به‌کارت", null, null],
+          ["ADMIN_DEBIT", -100_000, 240_000, "اصلاح شارژ اشتباه (نمونه)", null, "مدیر نمونه"],
+        ].map(([type, amountIrr, balanceAfterIrr, note, orderId, actor], index) => ({
+          id: `preview-wallet-${index + 1}`,
+          type,
+          amountIrr,
+          balanceAfterIrr,
+          note,
+          orderId,
+          topupId: null,
+          createdAt: `2026-12-${String(10 - index).padStart(2, "0")}T10:00:00Z`,
+          actor: actor ? { id: "preview-admin", name: actor } : null,
+        })),
+        total: 4,
+        page: 1,
+        pageSize: 25,
+      };
+    if (section === "sessions")
+      return {
+        items: [
+          {
+            id: "preview-session-1",
+            userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1",
+            ipPrefix: "203.0.113.0/24",
+            createdAt: "2026-12-01T08:00:00Z",
+            lastSeenAt: "2026-12-12T09:30:00Z",
+            expiresAt: "2026-12-31T08:00:00Z",
+          },
+        ],
+      };
+    if (section === "tickets")
+      return {
+        items: [
+          {
+            id: "preview-ticket-1",
+            subject: "مشکل ورود به Cursor Pro",
+            status: "ANSWERED",
+            orderId: "previeworder3",
+            createdAt: "2026-11-22T22:14:00Z",
+            updatedAt: "2026-11-23T10:20:00Z",
+          },
+        ],
+      };
+    if (section === "activity")
+      return {
+        items: [
+          ["wallet.adjust", "2026-12-10T10:00:00Z"],
+          ["user.note.update", "2026-12-09T15:20:00Z"],
+        ].map(([action, createdAt], index) => ({
+          id: `preview-activity-${index + 1}`,
+          action,
+          actorType: "ADMIN",
+          after: null,
+          createdAt,
+          actor: { id: "preview-admin", name: "مدیر نمونه" },
+        })),
+      };
+    if (!section)
+      return {
+        user: {
+          ...person,
+          email: "customer@example.invalid",
+          phone: "09000000000",
+          role: "USER",
+          createdAt: "2026-09-01T10:00:00Z",
+          suspendedAt: null,
+          suspensionReason: null,
+          recoveryEmailVerified: true,
+          walletBalanceIrr: 2_350_000,
+          resellerEnabled: true,
+          adminNote: "مشتری همکار؛ پیش از تعلیق تماس گرفته شود. (نمونه)",
+        },
+        orders: [
+          {
+            id: "previeworder3",
+            createdAt: "2026-10-25T10:00:00Z",
+            paymentStatus: "PAID",
+            totalAmount: 13_900_000,
+            currency: "IRR",
+            items: [
+              {
+                id: "preview-item-1",
+                quantity: 1,
+                product: { name: "Cursor Pro" },
+                plan: { label: "۱ ماهه" },
+                _count: { fulfilledItems: 1 },
+              },
+            ],
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+      };
+  }
   if (path === "/admin/suppliers/manual") return { jobs: [] };
   if (path === "/admin/orders")
     return pageOf(
@@ -209,11 +314,43 @@ function previewAdmin(url) {
       ],
     };
   }
+  if (/^\/admin\/orders\/[^/]+\/activity$/.test(path))
+    return {
+      items: [
+        ["order.item_replace", "2026-12-11T09:10:00Z"],
+        ["order.note.update", "2026-12-10T18:40:00Z"],
+      ].map(([action, createdAt], index) => ({
+        id: `preview-order-activity-${index + 1}`,
+        action,
+        actorType: "ADMIN",
+        after: null,
+        createdAt,
+        actor: { id: "preview-admin", name: "مدیر نمونه" },
+      })),
+    };
   if (path.startsWith("/admin/orders/")) {
     const order =
       previewOrders.find((item) => item.id === path.split("/").pop()) ?? previewOrders[0];
     return {
       order: {
+        adminNote:
+          order.paymentStatus === "PAID" ? "یک بار تعویض شد؛ در صورت تکرار به تأمین‌کننده اطلاع بده. (نمونه)" : null,
+        adminCancelReason: null,
+        refunds:
+          order.id === "previeworder1"
+            ? [
+                {
+                  id: "previewrefund1",
+                  amountIrr: Math.round(order.totalAmount / order.items.length),
+                  destination: "WALLET",
+                  reference: null,
+                  reason: "لایسنس از سمت سازنده باطل شد (نمونه)",
+                  itemIds: [`${order.id}-item-3`],
+                  createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+                  actor: { id: "preview-admin", name: "مدیر نمونه" },
+                },
+              ]
+            : [],
         id: order.id,
         totalAmount: order.totalAmount,
         currency: "IRR",
@@ -231,7 +368,44 @@ function previewAdmin(url) {
           lineTotal: Math.round(order.totalAmount / order.items.length),
           fulfilledCount: order.paymentStatus === "PAID" ? 1 : 0,
           reservedCount: 0,
+          refundedAmount:
+            order.id === "previeworder1" && index === 2 ? Math.round(order.totalAmount / order.items.length) : 0,
+          units:
+            order.paymentStatus === "PAID"
+              ? [{ id: `previewunit${order.id.slice(-4)}${index + 1}`, status: "SOLD", soldAt: order.paidAt }]
+              : [],
         })),
+      },
+    };
+  }
+  if (path === "/admin/refunds") {
+    const rows = [
+      ["previeworder1", 9600000, "WALLET", null, "لایسنس از سمت سازنده باطل شد (نمونه)", 2],
+      ["previeworder2", 15800000, "CARD", "PAYA-140509", "مشتری درخواست واریز به کارت داشت (نمونه)", 9],
+    ]
+      .map(([orderId, amountIrr, destination, reference, reason, days], index) => ({
+        id: `previewrefund${index + 1}`,
+        amountIrr,
+        destination,
+        reference,
+        reason,
+        itemCount: 1,
+        createdAt: new Date(Date.now() - days * 86400000).toISOString(),
+        order: {
+          id: orderId,
+          totalAmount: previewOrders.find((order) => order.id === orderId).totalAmount,
+          paymentProvider: "ZARINPAL",
+          paymentStatus: orderId === "previeworder2" ? "REFUNDED" : "PAID",
+        },
+        user: { ...previewPeople[index], id: `previewcustomer${index + 1}` },
+        actor: { id: "preview-admin", name: "مدیر نمونه" },
+      }))
+      .filter((row) => !url.searchParams.get("destination") || row.destination === url.searchParams.get("destination"));
+    return {
+      ...pageOf(rows),
+      totals: {
+        walletIrr: rows.filter((row) => row.destination === "WALLET").reduce((sum, row) => sum + row.amountIrr, 0),
+        cardIrr: rows.filter((row) => row.destination === "CARD").reduce((sum, row) => sum + row.amountIrr, 0),
       },
     };
   }
@@ -758,6 +932,8 @@ const server = http.createServer((req, res) => {
   else if (previewUser && url.pathname === "/auth/inbox") body = { welcomeGift: null };
   else if (previewRole === "ADMIN" && url.pathname === "/admin/suppliers/manual/pending")
     body = { enabled: true, count: 3 };
+  else if (previewRole === "ADMIN" && url.pathname === "/admin/queues")
+    body = { receiptsPending: 4, ticketsOpen: 2, topupsPending: 1, invoicesAction: 2, reviewsPending: 1 };
   else if (previewRole === "ADMIN" && url.pathname === "/admin/stats")
     body = {
       currency: "IRR",

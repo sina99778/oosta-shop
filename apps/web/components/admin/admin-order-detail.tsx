@@ -15,6 +15,9 @@ import type { Dictionary } from "@/app/[locale]/dictionaries";
 import { AdminReceipts } from "./admin-receipts";
 import { ManualSupplierJobs } from "./manual-supplier-jobs";
 import { PendingFulfilmentActions } from "./pending-fulfilment-actions";
+import { SnappPayOrderActions } from "./snapppay-order-actions";
+import { OrderPaymentActions, OrderRefundPanel, OrderUnitReplace } from "./admin-order-actions";
+import { AdminActivityPanel, AdminNotePanel } from "./admin-user-management";
 import styles from "./admin.module.css";
 
 type DeliveryCode = {
@@ -34,12 +37,18 @@ export function AdminOrderDetailView({
   dict: Dictionary;
 }) {
   const { token } = useAuth();
-  const { data, loading, error, refetch } = useApi<{ order: AdminOrderDetail }>(
+  const [activityVersion, setActivityVersion] = useState(0);
+  const bumpActivity = () => setActivityVersion((value) => value + 1);
+  const { data, loading, error, refetch: refetchOrder } = useApi<{ order: AdminOrderDetail }>(
     token ? `/admin/orders/${orderId}` : null,
     token ?? undefined,
   );
   const fa = locale === "fa";
   const order = data?.order.id === orderId ? data.order : null;
+  const refetch = () => {
+    refetchOrder();
+    bumpActivity();
+  };
 
   return (
     <div className={styles.dashboard}>
@@ -111,6 +120,55 @@ export function AdminOrderDetailView({
               orderId={order.id}
               onOrderUpdated={refetch}
             />
+          )}
+          {token && order.paymentProvider === "SNAPPPAY" && (
+            <SnappPayOrderActions
+              order={order}
+              token={token}
+              locale={locale}
+              onUpdated={refetch}
+            />
+          )}
+          {token && (
+            <OrderPaymentActions
+              key={"payment-actions:" + order.id + ":" + order.paymentStatus}
+              order={order}
+              token={token}
+              locale={locale}
+              onUpdated={refetch}
+            />
+          )}
+          {token && (
+            <OrderUnitReplace order={order} token={token} locale={locale} onUpdated={refetch} />
+          )}
+          {token && (
+            <OrderRefundPanel
+              key={"refund:" + order.id}
+              order={order}
+              token={token}
+              locale={locale}
+              onUpdated={refetch}
+            />
+          )}
+          {token && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <AdminNotePanel
+                key={order.id}
+                userId={order.id}
+                basePath={`/admin/orders/${order.id}`}
+                token={token}
+                locale={locale}
+                initial={order.adminNote ?? null}
+                onChanged={bumpActivity}
+              />
+              <AdminActivityPanel
+                userId={order.id}
+                basePath={`/admin/orders/${order.id}`}
+                token={token}
+                locale={locale}
+                version={activityVersion}
+              />
+            </div>
           )}
         </>
       ) : null}

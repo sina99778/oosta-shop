@@ -9,6 +9,8 @@ import { settleWallet } from "../suppliers/wallet-budget";
 import { z } from "zod";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { isWelcomeCode, welcomePercentFor } from "./welcome-gift";
+import { lookupDbDiscountPercent, releaseOrderDiscountRedemptions } from "./discount-codes";
+import { getResellerConfig, resolveResellerStatus } from "../reseller/reseller.config";
 
 export const CART_LIFETIME = 24 * 60 * 60 * 1000;
 export const CART_PAYMENT_WINDOW = 30 * 60_000;
@@ -56,6 +58,9 @@ export async function discountPercentFor(
 ) {
   if (!code) return 0;
   if (isWelcomeCode(code)) return welcomePercentFor(client, userId, code);
+  const maxPercent = positiveSetting("OOSTA_DISCOUNT_MAX_PERCENT", 20, 90);
+  const dbPercent = await lookupDbDiscountPercent(client, userId, code, maxPercent);
+  if (dbPercent !== null) return dbPercent;
   const percent = process.env.OOSTA_DISCOUNT_CODES?.split(",")
     .map((entry) => entry.trim().split(":"))
     .find(
@@ -63,7 +68,7 @@ export async function discountPercentFor(
         key === code && !extra.length && /^(?:[1-9]|[1-8]\d|90)$/.test(rate ?? ""),
     );
   if (!percent) throw new AppError(400, "INVALID_DISCOUNT_CODE", "Discount code is invalid");
-  return Math.min(Number(percent[1]), positiveSetting("OOSTA_DISCOUNT_MAX_PERCENT", 20, 90));
+  return Math.min(Number(percent[1]), maxPercent);
 }
 // Defaults keep a 30% supplier markup above cost; invalid settings fall back to them.
 function positiveSetting(name: string, fallback: number, max = Number.MAX_SAFE_INTEGER) {
@@ -86,6 +91,58 @@ export function discountFor(subtotal: Prisma.Decimal, percent: number, currency 
         : null;
   return cap && discount.gt(cap) ? cap : discount;
 }
+
+export async function resellerDiscountForUser(
+  db: Pick<Prisma.TransactionClient, "user" | "siteSetting">,
+  userId: string,
+) {
+  const [config, user] = await Promise.all([
+    getResellerConfig(db),
+    db.user.findUnique({
+      where: { id: userId },
+      select: {
+        resellerEnabled: true,
+        resellerDiscountOverride: true,
+        resellerTotalTopupIrr: true,
+        walletBalanceIrr: true,
+      },
+    }),
+  ]);
+  if (!user) return { discountPercent: 0, walletBalanceIrr: 0 };
+  const status = resolveResellerStatus(config, user);
+  return {
+    discountPercent: status.discountPercent,
+    walletBalanceIrr: Math.max(0, Math.round(Number(user.walletBalanceIrr))),
+  };
+}
+
+export function effectiveCartDiscount(params: {
+  subtotal: Prisma.Decimal;
+  baseSubtotal: Prisma.Decimal;
+  codePercent: number;
+  resellerPercent: number;
+  currency?: string;
+}): Prisma.Decimal {
+  const currency = params.currency ?? "IRR";
+  const promoDiscount = discountFor(params.subtotal, params.codePercent, currency);
+  if (params.resellerPercent <= 0) return promoDiscount;
+
+  // Reseller discount applies to the base price (never stacked on top of salePrice or promo codes).
+  const rawBaseDiscount =
+    currency === "IRR"
+      ? params.baseSubtotal.mul(params.resellerPercent).div(1000).floor().mul(10)
+      : params.baseSubtotal.mul(params.resellerPercent).div(100).floor();
+  const resellerTarget = params.baseSubtotal.sub(rawBaseDiscount);
+  const resellerSavings = params.subtotal.gt(resellerTarget)
+    ? params.subtotal.sub(resellerTarget)
+    : new Prisma.Decimal(0);
+  const best = resellerSavings.gt(promoDiscount) ? resellerSavings : promoDiscount;
+  const minPayable = new Prisma.Decimal(currency === "IRR" ? 10 : 1);
+  const maxDiscount = params.subtotal.gt(minPayable)
+    ? params.subtotal.sub(minPayable)
+    : new Prisma.Decimal(0);
+  return best.gt(maxDiscount) ? maxDiscount : best;
+}
 export async function lockCartLine(tx: Prisma.TransactionClient, userId: string, id: string) {
   await tx.$queryRaw`SELECT id FROM cart_lines WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
   const line = await tx.cartLine.findFirst({ where: { id, userId } });
@@ -101,7 +158,10 @@ export async function releaseCartLine(tx: Prisma.TransactionClient, id: string):
   return released.count > 0;
 }
 
-async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]): Promise<boolean> {
+export async function expireCartOrders(
+  tx: Prisma.TransactionClient,
+  ids: string[],
+): Promise<boolean> {
   if (!ids.length) return false;
   const released = await tx.inventoryItem.updateMany({
     where: { status: "RESERVED", orderItem: { orderId: { in: ids } } },
@@ -121,6 +181,7 @@ async function expireCartOrders(tx: Prisma.TransactionClient, ids: string[]): Pr
   }
   await tx.order.updateMany({ where: { id: { in: ids } }, data: { paymentStatus: "EXPIRED" } });
   await tx.cartLine.updateMany({ where: { orderId: { in: ids } }, data: { orderId: null } });
+  await releaseOrderDiscountRedemptions(tx, ids);
   return released.count > 0;
 }
 
@@ -172,7 +233,7 @@ export async function cancelPendingOnlineOrder(userId: string, orderId: string) 
       order.paidAt ||
       order.paymentRefId ||
       !["PENDING", "FAILED"].includes(order.paymentStatus) ||
-      !["DIGIPAY", "ZARINPAL", "PAYSTAR", "MANUAL"].includes(order.paymentProvider ?? "") ||
+      !["DIGIPAY", "SNAPPPAY", "ZARINPAL", "PAYSTAR", "MANUAL"].includes(order.paymentProvider ?? "") ||
       order.receipts.length > 0
     ) {
       throw new AppError(409, "ORDER_CANNOT_CANCEL", "This order can no longer be canceled");
@@ -334,16 +395,23 @@ export async function checkedCartTotal(
   subtotal: Prisma.Decimal,
   payment: CartPayment,
   currency = "IRR",
+  baseSubtotal = subtotal,
 ) {
-  const discount = discountFor(
+  const [codePercent, reseller] = await Promise.all([
+    discountPercentFor(tx, userId, payment.code),
+    resellerDiscountForUser(tx, userId),
+  ]);
+  const discount = effectiveCartDiscount({
     subtotal,
-    await discountPercentFor(tx, userId, payment.code),
+    baseSubtotal,
+    codePercent,
+    resellerPercent: reseller.discountPercent,
     currency,
-  );
+  });
   const total = subtotal.sub(discount);
   if (!subtotal.eq(payment.subtotal) || !total.eq(payment.total) || !total.gt(0))
     throw cartChanged();
-  return { subtotal, discount, total };
+  return { subtotal, discount, total, resellerDiscountPercent: reseller.discountPercent };
 }
 
 export function cartNotice(

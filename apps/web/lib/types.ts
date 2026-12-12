@@ -206,6 +206,14 @@ export type AdminBlogPostDetail = {
   publishedAt: string | null;
 };
 
+export type AdminQueues = {
+  receiptsPending: number;
+  ticketsOpen: number;
+  topupsPending: number;
+  invoicesAction: number;
+  reviewsPending: number;
+};
+
 // Admin sales dashboard
 export type AdminStats = {
   currency: string;
@@ -215,6 +223,8 @@ export type AdminStats = {
   totalOrders: number;
   pendingReview: number;
   customers: number;
+  actionQueues?: AdminQueues;
+  paymentBreakdown30?: { provider: string; count: number; revenueIrr: number }[];
   salesByDay: { day: string; count: number; revenue: number }[];
   topProducts: { id: string; name: string; unitsSold: number }[];
   lowStock: { id: string; name: string; stock: number }[];
@@ -290,6 +300,7 @@ export type ReceiptInfo = {
 };
 
 export type OrderDetail = {
+  refunds?: { amountIrr: number; destination: "WALLET" | "CARD"; itemIds: string[]; createdAt: string }[];
   cartPayment?: { expiresAt: string; remainingMs: number } | null;
   manualSupplier?: { expiresAt: string; remainingMs: number; deliveryHours: number | null } | null;
   isSupplierQa?: boolean;
@@ -318,12 +329,13 @@ export type OrderDetail = {
   } | null;
 };
 
-export type PaymentMethod = "online" | "digipay" | "paystar" | "card_to_card";
+export type PaymentMethod = "online" | "digipay" | "paystar" | "snapppay" | "card_to_card" | "wallet";
 
 export type PaymentConfig = {
   online: boolean;
   digipay?: boolean;
   paystar?: boolean;
+  snapppay?: boolean;
   cardToCard: boolean;
   card: CardInfo | null;
 };
@@ -335,7 +347,39 @@ export type CreateOrderResponse = {
 };
 
 // Admin receipt review (queue + history)
+export type AdminOrderRefund = {
+  id: string;
+  amountIrr: number;
+  destination: "WALLET" | "CARD";
+  reference: string | null;
+  reason: string;
+  itemIds: string[];
+  createdAt: string;
+  actor: { id: string; name: string | null } | null;
+};
+
+export type AdminRefundReportItem = {
+  id: string;
+  amountIrr: number;
+  destination: "WALLET" | "CARD";
+  reference: string | null;
+  reason: string;
+  itemCount: number;
+  createdAt: string;
+  order: { id: string; totalAmount: number; paymentProvider: string | null; paymentStatus: string };
+  user: { id: string; name: string; email: string | null; phone: string | null };
+  actor: { id: string; name: string | null } | null;
+};
+
+export type AdminRefundReport = Paginated<AdminRefundReportItem> & {
+  totals: { walletIrr: number; cardIrr: number };
+};
+
 export type AdminOrderDetail = {
+  refunds?: AdminOrderRefund[];
+  adminNote?: string | null;
+  adminCancelReason?: string | null;
+  cartExpiresAt?: string | null;
   id: string;
   totalAmount: number;
   currency: string;
@@ -353,6 +397,8 @@ export type AdminOrderDetail = {
     lineTotal: number;
     fulfilledCount: number;
     reservedCount: number;
+    refundedAmount?: number;
+    units?: { id: string; status: string; soldAt: string | null }[];
   }[];
 };
 
@@ -381,3 +427,184 @@ export type AdminReceiptList = {
   pendingCount: number;
   pagination: Pagination;
 };
+
+export type PublicFxRateEntry = {
+  irr: number;
+  toman: number;
+  updatedAt: string;
+};
+
+export type PublicFxRates = {
+  available: boolean;
+  fetchedAt: string | null;
+  currencies: {
+    USD?: PublicFxRateEntry;
+    EUR?: PublicFxRateEntry;
+  };
+};
+
+export type CustomInvoiceStatus =
+  | "PENDING"
+  | "PENDING_REVIEW"
+  | "PAID"
+  | "COMPLETED"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export type CustomInvoiceReceipt = {
+  id: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  reference: string | null;
+  reviewerNote: string | null;
+  mimeType: string;
+  createdAt: string;
+  reviewedAt: string | null;
+};
+
+export type CustomInvoiceDetail = {
+  id: string;
+  code: string;
+  accessToken?: string;
+  title: string;
+  description: string | null;
+  targetSiteUrl: string | null;
+  customerName: string | null;
+  customerContact: string | null;
+  foreignCurrency: "USD" | "EUR" | null;
+  foreignAmount: number | null;
+  feeForeign: number | null;
+  exchangeRateIrr: number | null;
+  amountIrr: number;
+  amountToman: number;
+  currency: string;
+  status: CustomInvoiceStatus;
+  paymentProvider: string | null;
+  paymentRefId: string | null;
+  fulfillmentNote: string | null;
+  paidAt: string | null;
+  completedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  receipts: CustomInvoiceReceipt[];
+  user?: { id: string; name: string; email: string | null; phone: string | null };
+};
+
+export type AdminCustomInvoiceList = {
+  items: CustomInvoiceDetail[];
+  counts: { pendingReview: number; paidAwaitingFx: number };
+  pagination: Pagination;
+};
+
+export type ResellerTier = {
+  key: string;
+  nameFa: string;
+  nameEn: string;
+  minTotalTopupToman: number;
+  discountPercent: number;
+};
+
+export type ResellerProgram = {
+  enabled: boolean;
+  minTopupToman: number;
+  maxDiscountPercent: number;
+  tiers: ResellerTier[];
+};
+
+export type ResellerDashboardData = {
+  program: ResellerProgram;
+  walletBalanceIrr: number;
+  walletBalanceToman: number;
+  reseller: {
+    enabled: boolean;
+    isReseller: boolean;
+    discountPercent: number;
+    discountOverride: number | null;
+    totalTopupToman: number;
+    tier: ResellerTier | null;
+    nextTier: ResellerTier | null;
+    remainingToNextTierToman: number;
+  };
+  topups: {
+    id: string;
+    amountIrr: number;
+    amountToman: number;
+    status: "PENDING" | "PENDING_REVIEW" | "PAID" | "REJECTED" | "CANCELLED";
+    paymentProvider: string | null;
+    paymentRefId: string | null;
+    receiptReference: string | null;
+    reviewerNote: string | null;
+    paidAt: string | null;
+    createdAt: string;
+  }[];
+  transactions: {
+    id: string;
+    type: "TOPUP" | "PURCHASE" | "REFUND" | "ADMIN_CREDIT" | "ADMIN_DEBIT";
+    amountIrr: number;
+    amountToman: number;
+    balanceAfterIrr: number;
+    balanceAfterToman: number;
+    orderId: string | null;
+    topupId: string | null;
+    note: string | null;
+    createdAt: string;
+  }[];
+  paymentConfig: PaymentConfig;
+};
+
+export type AdminResellersResponse = {
+  config: ResellerProgram;
+  pendingTopups: {
+    id: string;
+    amountIrr: number;
+    amountToman: number;
+    status: string;
+    receiptMimeType: string | null;
+    receiptReference: string | null;
+    createdAt: string;
+    user: { id: string; name: string; email: string | null; phone: string | null };
+  }[];
+  users: {
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    walletBalanceIrr: number;
+    walletBalanceToman: number;
+    resellerEnabled: boolean;
+    resellerDiscountOverride: number | null;
+    totalTopupToman: number;
+    effectiveDiscountPercent: number;
+    tier: ResellerTier | null;
+    createdAt: string;
+  }[];
+};
+
+export type AdminDiscountCode = {
+  id: string;
+  code: string;
+  percent: number;
+  maxUses: number | null;
+  usedCount: number;
+  perUserLimit: number;
+  expiresAt: string | null;
+  isActive: boolean;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminAuditLogItem = {
+  id: string;
+  actorId: string | null;
+  actorType: string;
+  actor: { id: string; name: string; email: string | null } | null;
+  action: string;
+  entityType: string;
+  entityId: string;
+  before: unknown;
+  after: unknown;
+  ip: string | null;
+  createdAt: string;
+};
+
+export type AdminAuditLogResponse = Paginated<AdminAuditLogItem>;

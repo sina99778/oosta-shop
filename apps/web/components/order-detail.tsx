@@ -222,6 +222,17 @@ export function OrderDetail({
                       <span className="mt-1 block text-xs text-danger">
                         {fa ? "بازپرداخت: " : "Refunded: "}
                         {formatPrice(item.refundedAmount!, order.currency, locale)}
+                        {(() => {
+                          const where = order.refunds?.find((row) => row.itemIds.includes(item.id))?.destination;
+                          if (!where) return null;
+                          return where === "WALLET"
+                            ? fa
+                              ? " · به کیف پولت برگشت"
+                              : " · returned to your wallet"
+                            : fa
+                              ? " · به کارت بانکی‌ات واریز شد"
+                              : " · sent to your bank card";
+                        })()}
                       </span>
                     )}
                   </div>

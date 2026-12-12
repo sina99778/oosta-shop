@@ -29,13 +29,26 @@ export function CheckoutCallback({ locale, dict }: { locale: Locale; dict: Dicti
       if (active) setState("verifying");
     });
     api
-      .post<{ status: "paid" | "failed" | "pending"; orderId?: string }>("/payments/verify", {
+      .post<{
+        status: "paid" | "failed" | "pending";
+        orderId?: string;
+        invoiceCode?: string;
+        invoiceToken?: string;
+        topupId?: string;
+      }>("/payments/verify", {
         authority,
         status,
       })
       .then((result) => {
         if (!active) return;
-        if ((result.status === "paid" || result.status === "pending") && result.orderId)
+        if (result.status === "paid" && result.topupId) {
+          router.replace(`/${locale}/dashboard/reseller?topup=paid`);
+        } else if (result.status === "paid" && result.invoiceCode) {
+          const query = result.invoiceToken
+            ? `?t=${encodeURIComponent(result.invoiceToken)}`
+            : "";
+          router.replace(`/${locale}/invoice/${encodeURIComponent(result.invoiceCode)}${query}`);
+        } else if ((result.status === "paid" || result.status === "pending") && result.orderId)
           router.replace(`/${locale}/dashboard/orders/${encodeURIComponent(result.orderId)}`);
         else if (result.status === "failed") router.replace(`/${locale}/checkout/cancel`);
         else setState("unknown");

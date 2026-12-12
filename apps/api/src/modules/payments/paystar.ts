@@ -259,8 +259,22 @@ export async function verifyPaystarPayment(input: {
     where: { paymentAuthority: input.authority },
     select: { id: true, paymentMetadata: true },
   });
-  if (!order) return { success: false, refId: null };
-  const metadata = (order.paymentMetadata as Prisma.JsonObject | null) ?? {};
+  const invoice = order
+    ? null
+    : await prisma.customInvoice.findUnique({
+        where: { paymentAuthority: input.authority },
+        select: { id: true, paymentMetadata: true },
+      });
+  const topup =
+    order || invoice
+      ? null
+      : await prisma.walletTopup.findUnique({
+          where: { paymentAuthority: input.authority },
+          select: { id: true, paymentMetadata: true },
+        });
+  const target = order ?? invoice ?? topup;
+  if (!target) return { success: false, refId: null };
+  const metadata = (target.paymentMetadata as Prisma.JsonObject | null) ?? {};
   const context =
     input.verificationContext && typeof input.verificationContext === "object"
       ? (input.verificationContext as Record<string, unknown>)
@@ -307,7 +321,7 @@ export async function verifyPaystarPayment(input: {
     case "SUCCEED": {
       const paid = Number(data.payment_amount);
       if (
-        String(data.order_id ?? "") !== order.id ||
+        String(data.order_id ?? "") !== target.id ||
         (data.ref_num !== undefined && String(data.ref_num) !== input.authority) ||
         !Number.isFinite(paid) ||
         paid < amountIrr

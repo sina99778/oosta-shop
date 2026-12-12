@@ -8,6 +8,7 @@ import { QueryError } from "@/components/query-error";
 import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/pagination-controls";
+import { downloadCsv } from "@/lib/csv-export";
 import type { Locale } from "@/lib/i18n";
 import type { AdminStats, Paginated } from "@/lib/types";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
@@ -18,24 +19,53 @@ import styles from "./admin.module.css";
 // Figma shows the five everyday filters as pills; rarer states stay one tap away.
 const pillStatuses = ["", "PENDING_REVIEW", "PAID_PENDING_FULFILLMENT", "PAID", "FAILED"];
 const otherStatuses = ["PENDING", "REJECTED", "REFUNDED", "EXPIRED"];
+const providerOptions = [
+  ["SNAPPPAY", "اسنپ‌پی", "Snapp! Pay"],
+  ["ZARINPAL", "زرین‌پال", "Zarinpal"],
+  ["PAYSTAR", "پی‌استار", "PayStar"],
+  ["DIGIPAY", "دیجی‌پی", "DigiPay"],
+  ["WALLET", "کیف پول", "Wallet"],
+  ["CARD_TO_CARD", "کارت‌به‌کارت", "Card transfer"],
+  ["MANUAL", "دستی", "Manual"],
+] as const;
 
 export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const { token } = useAuth();
   const fa = locale === "fa";
   const [status, setStatus] = useState("");
+  const [provider, setProvider] = useState("");
   const [page, setPage] = useState(1);
   const [input, setInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState<{ kind: "q" | "customer"; value: string } | null>(null);
   const [invalid, setInvalid] = useState(false);
   const query = new URLSearchParams({ page: String(page), pageSize: "50" });
   if (status) query.set("status", status);
-  if (search) query.set("q", search);
-  const { data, loading, error, refetch } = useApi<Paginated<AdminStats["recentOrders"][number]>>(
-    token ? `/admin/orders?${query.toString()}` : null,
-    token ?? undefined,
-  );
+  if (provider) query.set("provider", provider);
+  if (search) query.set(search.kind, search.value);
+  const { data, loading, error, refetch } = useApi<
+    Paginated<AdminStats["recentOrders"][number] & { paymentProvider?: string | null }>
+  >(token ? `/admin/orders?${query.toString()}` : null, token ?? undefined);
   const copy = dict.dashboard.status as Record<string, string>;
   const number = new Intl.NumberFormat(locale);
+
+  function exportCsv() {
+    if (!data?.items.length) return;
+    downloadCsv(
+      "oosta-orders.csv",
+      ["OrderID", "Customer", "Email", "Phone", "Provider", "Status", "TotalAmount", "Currency", "CreatedAt"],
+      data.items.map((o) => [
+        o.id,
+        o.user.name,
+        o.user.email ?? "",
+        o.user.phone ?? "",
+        o.paymentProvider ?? "",
+        o.paymentStatus,
+        o.totalAmount,
+        o.currency,
+        o.createdAt,
+      ]),
+    );
+  }
 
   return (
     <div className={styles.dashboard}>
@@ -49,9 +79,19 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
             </p>
           )}
         </div>
-        <Link href={`/${locale}/admin/receipts`} className={styles.secondaryLink}>
-          {fa ? "صف رسیدها" : "Receipt queue"}
-        </Link>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.quietButton}
+            disabled={!data?.items.length}
+            onClick={exportCsv}
+          >
+            {fa ? "خروجی CSV" : "Export CSV"}
+          </button>
+          <Link href={`/${locale}/admin/receipts`} className={styles.secondaryLink}>
+            {fa ? "صف رسیدها" : "Receipt queue"}
+          </Link>
+        </div>
       </header>
       <div className={styles.orderFilters}>
         <div className={styles.pills} role="group" aria-label={fa ? "وضعیت سفارش" : "Order status"}>
@@ -86,24 +126,53 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
               ))}
             </select>
           </label>
+          <label className={styles.moreStatus}>
+            <span className="sr-only">{fa ? "روش پرداخت" : "Payment provider"}</span>
+            <select
+              value={provider}
+              data-active={provider ? true : undefined}
+              onChange={(event) => {
+                setProvider(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">{fa ? "همه درگاه‌ها" : "All providers"}</option>
+              {providerOptions.map(([key, faLabel, enLabel]) => (
+                <option key={key} value={key}>
+                  {fa ? faLabel : enLabel}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <form
           className={styles.orderSearch}
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
-            const value = input.trim().replace(/^#/, "");
-            if (value && !/^[a-z0-9]{8,100}$/i.test(value)) {
+            const raw = input.trim();
+            if (!raw) {
+              setInvalid(false);
+              setSearch(null);
+              setPage(1);
+              return;
+            }
+            const stripped = raw.replace(/^#/, "");
+            if (stripped.length < 2) {
               setInvalid(true);
               return;
             }
             setInvalid(false);
-            setSearch(value.toLowerCase());
+            if (raw.startsWith("#") || (/^[a-z0-9]{8,100}$/i.test(stripped) && /[a-z]/i.test(stripped))) {
+              setSearch({ kind: "q", value: stripped.toLowerCase() });
+            } else {
+              setSearch({ kind: "customer", value: raw });
+            }
             setPage(1);
           }}
         >
           <label className={styles.searchBox}>
-            <span className="sr-only">{fa ? "شماره سفارش" : "Order number"}</span>
+            <span className="sr-only">{fa ? "شماره سفارش یا مشتری" : "Order ID or customer"}</span>
             <svg
               aria-hidden="true"
               width="16"
@@ -119,11 +188,12 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
             </svg>
             <Input
               type="search"
-              dir="ltr"
               maxLength={101}
               value={input}
               placeholder={
-                fa ? "جست‌وجوی شماره سفارش (کامل یا ۸ نویسهٔ آخر)" : "Order number (full or last 8)"
+                fa
+                  ? "شماره سفارش، ایمیل، موبایل یا نام مشتری"
+                  : "Order ID, email, phone, or customer"
               }
               aria-invalid={invalid}
               aria-describedby={invalid ? "order-search-error" : undefined}
@@ -131,7 +201,7 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
                 setInput(event.target.value);
                 setInvalid(false);
                 if (!event.target.value) {
-                  setSearch("");
+                  setSearch(null);
                   setPage(1);
                 }
               }}
@@ -145,8 +215,8 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
       {invalid && (
         <p id="order-search-error" role="alert" className="text-sm text-danger">
           {fa
-            ? "شمارهٔ کامل یا ۸ نویسهٔ پایانی آن را وارد کن."
-            : "Enter the full ID or the last eight letters and digits."}
+            ? "حداقل ۲ نویسه یا شماره سفارش کامل وارد کن."
+            : "Enter at least 2 characters or an order ID."}
         </p>
       )}
       <section className={`${styles.panel} ${styles.tablePanel}`} aria-live="polite">

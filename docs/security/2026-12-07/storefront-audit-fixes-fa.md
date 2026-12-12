@@ -68,3 +68,12 @@
 ## محدودیت‌ها
 
 این تغییرات با تست‌های محلی و دیتابیس یک‌بارمصرف بررسی شده‌اند؛ هیچ درگاه، تلگرام یا مدل پولی واقعی فراخوانی نشد. Lighthouse/اندازه‌گیری واقعی LCP/CLS/INP و `EXPLAIN ANALYZE` تولیدی اجرا نشد. این سند ادعای نبود باگ یا امنیت کامل سیستم مستقر را ندارد.
+
+## استقرار — ۲۰۲۶-۱۲-۰۷
+
+- release: `/opt/oostaAI/releases/20261207-storefront-audit` از commit `8dccba4` (git archive)؛ `current` به آن اشاره می‌کند.
+- پشتیبان پیش از migration: `/opt/oostaAI/shared/backups/pre-20261207-storefront-audit.dump` (۴٫۲ مگابایت، `pg_restore -l` موفق، مجوز 600).
+- ایمیج‌ها: `oosta-api:20261207-storefront-audit` و `oosta-web:20261207-storefront-audit`؛ فقط `api` و `web` با `--no-deps` بازسازی شدند. migration `20261207000100_hot_path_indexes` هنگام شروع API اعمال شد.
+- بررسی پس از استقرار: `/` ← 308 به `/fa`؛ `/fa`، `/en`، `/fa/products`، sitemap، robots، `/api/health` و `/api/products` ← 200؛ هدرهای CSP (nonce، `connect-src` فقط self و GA) و `Permissions-Policy` روی HTML؛ callback دیجی‌پی 303 با `private, no-store`؛ در مرورگر صفحهٔ محصولات و صفحهٔ ChatGPT بدون خطای کنسول و نقض CSP بارگذاری شد و GA اجرا شد. شمار restart کانتینرها صفر.
+- بازگشت: ایمیج‌های قبلی (`oosta-api:20261206-order-delivery-email`، `oosta-web:20261206-oosta-login-warranty`) هنوز روی سرور هستند؛ migration فقط ایندکس اضافه می‌کند و با نسخهٔ قبلی سازگار است.
+- آزمون خرید واقعی، پرداخت درگاه یا ارسال تلگرام در این استقرار انجام نشد.

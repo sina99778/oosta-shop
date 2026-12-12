@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
 import { QueryError } from "@/components/query-error";
@@ -13,14 +14,27 @@ import { BluStatusCard } from "./blu-status-card";
 import { AdminOrderList } from "./admin-order-list";
 import styles from "./admin.module.css";
 
+const PROVIDER_LABELS: Record<string, [string, string]> = {
+  SNAPPPAY: ["اسنپ‌پی", "Snapp! Pay"],
+  ZARINPAL: ["زرین‌پال", "Zarinpal"],
+  PAYSTAR: ["پی‌استار", "PayStar"],
+  DIGIPAY: ["دیجی‌پی", "DigiPay"],
+  WALLET: ["کیف پول", "Wallet"],
+  CARD_TO_CARD: ["کارت‌به‌کارت", "Card transfer"],
+  MANUAL: ["تست / دستی", "Manual"],
+  STRIPE: ["استرایپ", "Stripe"],
+};
+
 function SalesChart({
   data,
   locale,
   noData,
+  dayCount,
 }: {
   data: AdminStats;
   locale: Locale;
   noData: string;
+  dayCount: 7 | 14;
 }) {
   const fa = locale === "fa";
   const timeZone = "Asia/Tehran";
@@ -35,9 +49,10 @@ function SalesChart({
   const byDay = new Map(data.salesByDay.map((day) => [day.day, day]));
   const number = new Intl.NumberFormat(fa ? "fa-IR" : "en-US");
   const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone });
-  const days = Array.from({ length: 7 }, (_, index) => {
+  const shortDate = new Intl.DateTimeFormat(locale, { day: "numeric", timeZone });
+  const days = Array.from({ length: dayCount }, (_, index) => {
     const at = new Date(end);
-    at.setUTCDate(end.getUTCDate() - 6 + index);
+    at.setUTCDate(end.getUTCDate() - (dayCount - 1) + index);
     const entry = byDay.get(at.toISOString().slice(0, 10));
     return { at, count: entry?.count ?? 0, revenue: entry?.revenue ?? 0 };
   });
@@ -58,7 +73,7 @@ function SalesChart({
         </span>
       </div>
       <div className={styles.chart} aria-hidden="true">
-        <div className={styles.bars}>
+        <div className={`${styles.bars} ${dayCount === 14 ? styles.bars14 : ""}`}>
           {days.map(({ at, count, revenue }) => (
             <div
               className={styles.barSlot}
@@ -74,10 +89,16 @@ function SalesChart({
             </div>
           ))}
         </div>
-        <div className={styles.axis}>
+        <div className={`${styles.axis} ${dayCount === 14 ? styles.axis14 : ""}`}>
           {days.map(({ at }, index) => (
             <span key={at.toISOString()}>
-              {index === 6 ? (fa ? "امروز" : "Today") : date.format(at)}
+              {index === dayCount - 1
+                ? fa
+                  ? "امروز"
+                  : "Today"
+                : dayCount === 14
+                  ? shortDate.format(at)
+                  : date.format(at)}
             </span>
           ))}
         </div>
@@ -109,6 +130,7 @@ function SalesChart({
 
 export function AdminDashboard({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const { token } = useAuth();
+  const [chartDays, setChartDays] = useState<7 | 14>(7);
   const t = dict.admin.dash;
   const fa = locale === "fa";
   const base = `/${locale}/admin`;
@@ -134,6 +156,12 @@ export function AdminDashboard({ locale, dict }: { locale: Locale; dict: Diction
       ]
     : [];
 
+  const queues = data?.actionQueues;
+  const maxGatewayRev = Math.max(
+    1,
+    ...(data?.paymentBreakdown30?.map((row) => row.revenueIrr) ?? [1]),
+  );
+
   return (
     <div className={styles.dashboard}>
       <header className={styles.dashboardHeader}>
@@ -151,6 +179,9 @@ export function AdminDashboard({ locale, dict }: { locale: Locale; dict: Diction
           <Link href={base + "/products/new"} className={styles.primaryLink}>
             <span aria-hidden="true">+</span>
             {fa ? "افزودن محصول" : "Add product"}
+          </Link>
+          <Link href={base + "/invoices"} className={styles.secondaryLink}>
+            {fa ? "فاکتور ارزی" : "Custom invoice"}
           </Link>
           <Link href={base + "/receipts"} className={styles.secondaryLink}>
             {fa ? "باز کردن صف رسیدها" : "Open receipt queue"}
@@ -188,6 +219,55 @@ export function AdminDashboard({ locale, dict }: { locale: Locale; dict: Diction
             <BluStatusCard locale={locale} copy={dict.admin.bluStatus} token={token} />
           </div>
 
+          {queues && (
+            <div className={styles.actionGrid} aria-label={fa ? "صف کارهای فوری" : "Urgent queues"}>
+              <Link
+                href={base + "/tickets"}
+                className={styles.actionTile}
+                data-urgent={queues.ticketsOpen > 0}
+              >
+                <div>
+                  <strong>{fa ? "تیکت‌های باز" : "Open tickets"}</strong>
+                  <small>{fa ? "در انتظار پاسخ پشتیبانی" : "Awaiting support reply"}</small>
+                </div>
+                <b>{number.format(queues.ticketsOpen)}</b>
+              </Link>
+              <Link
+                href={base + "/invoices"}
+                className={styles.actionTile}
+                data-urgent={queues.invoicesAction > 0}
+              >
+                <div>
+                  <strong>{fa ? "فاکتورهای ارزی" : "Custom invoices"}</strong>
+                  <small>{fa ? "نیازمند بررسی رسید یا پرداخت ارزی" : "Review or FX execution"}</small>
+                </div>
+                <b>{number.format(queues.invoicesAction)}</b>
+              </Link>
+              <Link
+                href={base + "/resellers"}
+                className={styles.actionTile}
+                data-urgent={queues.topupsPending > 0}
+              >
+                <div>
+                  <strong>{fa ? "شارژ کیف پول همکار" : "Reseller top-ups"}</strong>
+                  <small>{fa ? "رسیدهای شارژ در انتظار تأیید" : "Top-up receipts pending"}</small>
+                </div>
+                <b>{number.format(queues.topupsPending)}</b>
+              </Link>
+              <Link
+                href={base + "/reviews"}
+                className={styles.actionTile}
+                data-urgent={queues.reviewsPending > 0}
+              >
+                <div>
+                  <strong>{fa ? "نظرات مشتریان" : "Customer reviews"}</strong>
+                  <small>{fa ? "در انتظار تأیید انتشار" : "Pending moderation"}</small>
+                </div>
+                <b>{number.format(queues.reviewsPending)}</b>
+              </Link>
+            </div>
+          )}
+
           <dl className={styles.metrics}>
             {stats.map(({ label, value, note }) => (
               <div className={styles.metric} key={label}>
@@ -202,15 +282,31 @@ export function AdminDashboard({ locale, dict }: { locale: Locale; dict: Diction
             <section className={styles.panel}>
               <header className={styles.panelHeader}>
                 <div>
-                  <h2>{fa ? "فروش هفتگی" : "Weekly sales"}</h2>
+                  <h2>{chartDays === 7 ? (fa ? "فروش هفتگی" : "Weekly sales") : fa ? "فروش ۱۴ روزه" : "14-day sales"}</h2>
                   <p>
                     {fa
-                      ? "۷ روز اخیر · مبلغ سفارش‌های تحویل‌شده"
-                      : "Last 7 days · revenue from delivered orders"}
+                      ? `${number.format(chartDays)} روز اخیر · مبلغ سفارش‌های تحویل‌شده`
+                      : `Last ${chartDays} days · revenue from delivered orders`}
                   </p>
                 </div>
+                <div className={styles.rangeTabs} role="group" aria-label={fa ? "بازه نمودار" : "Chart range"}>
+                  <button
+                    type="button"
+                    aria-pressed={chartDays === 7}
+                    onClick={() => setChartDays(7)}
+                  >
+                    {fa ? "۷ روز" : "7d"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={chartDays === 14}
+                    onClick={() => setChartDays(14)}
+                  >
+                    {fa ? "۱۴ روز" : "14d"}
+                  </button>
+                </div>
               </header>
-              <SalesChart data={data} locale={locale} noData={t.noData} />
+              <SalesChart data={data} locale={locale} noData={t.noData} dayCount={chartDays} />
             </section>
 
             <section className={styles.panel}>
@@ -228,6 +324,42 @@ export function AdminDashboard({ locale, dict }: { locale: Locale; dict: Diction
             </section>
 
             <div className={styles.inventoryGrid}>
+              {data.paymentBreakdown30 && data.paymentBreakdown30.length > 0 && (
+                <section className={styles.panel}>
+                  <header className={styles.panelHeader}>
+                    <div>
+                      <h2>{fa ? "سهم درگاه‌ها (۳۰ روز)" : "Gateways (30d)"}</h2>
+                      <p>{fa ? "تفکیک سفارش‌های پرداخت‌شده" : "Paid orders by payment method"}</p>
+                    </div>
+                  </header>
+                  <ul className={styles.gatewayList}>
+                    {data.paymentBreakdown30.map((row) => {
+                      const label = PROVIDER_LABELS[row.provider]
+                        ? PROVIDER_LABELS[row.provider][fa ? 0 : 1]
+                        : row.provider;
+                      return (
+                        <li className={styles.gatewayItem} key={row.provider}>
+                          <div className={styles.gatewayHead}>
+                            <strong>{label}</strong>
+                            <small>
+                              {formatPrice(row.revenueIrr, "IRR", locale)} ·{" "}
+                              {number.format(row.count)} {fa ? "سفارش" : "orders"}
+                            </small>
+                          </div>
+                          <div className={styles.gatewayBar} aria-hidden="true">
+                            <span
+                              style={{
+                                width: `${Math.max(4, Math.round((row.revenueIrr / maxGatewayRev) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+
               <section className={styles.panel}>
                 <header className={styles.panelHeader}>
                   <div>

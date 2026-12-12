@@ -7,6 +7,7 @@ import { PaginationControls } from "@/components/pagination-controls";
 import { QueryError } from "@/components/query-error";
 import { useApi } from "@/lib/use-api";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { formatDate } from "@/lib/format";
 import type { Locale } from "@/lib/i18n";
@@ -28,6 +29,7 @@ export function AdminTickets({ locale, dict }: { locale: Locale; dict: Dictionar
   const statusMap = t.status as Record<string, string>;
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<Filter>("OPEN");
+  const [search, setSearch] = useState("");
 
   const query = `?page=${page}&pageSize=50${filter ? `&status=${filter}` : ""}`;
   const { data, loading, error, refetch } = useApi<AdminTicketList>(
@@ -44,6 +46,16 @@ export function AdminTickets({ locale, dict }: { locale: Locale; dict: Dictionar
 
   const fa = locale === "fa";
   const number = new Intl.NumberFormat(locale);
+  const normalize = (value: string) =>
+    value.normalize("NFKC").replace(/[يى]/g, "ی").replace(/ك/g, "ک").toLowerCase().trim();
+  const term = normalize(search);
+  const visibleItems = data?.items.filter((tk) => {
+    if (!term) return true;
+    return normalize(
+      `${tk.subject} ${tk.user?.name ?? ""} ${tk.user?.email ?? ""} ${tk.user?.phone ?? ""} ${tk.guestEmail ?? ""}`,
+    ).includes(term);
+  });
+
   return (
     <div className={styles.dashboard}>
       <header className={styles.dashboardHeader}>
@@ -55,24 +67,40 @@ export function AdminTickets({ locale, dict }: { locale: Locale; dict: Dictionar
             </p>
           )}
         </div>
+        <button type="button" className={styles.quietButton} onClick={refetch} disabled={loading}>
+          {fa ? "به‌روزرسانی" : "Refresh"}
+        </button>
       </header>
-      <div className={styles.pills} role="group" aria-label={fa ? "وضعیت تیکت" : "Ticket status"}>
-        {tabs.map((tab) => (
-          <button
-            key={tab.key || "all"}
-            type="button"
-            aria-pressed={filter === tab.key}
-            onClick={() => {
-              setFilter(tab.key);
-              setPage(1);
-            }}
-          >
-            {tab.label}
-            {tab.key === "OPEN" && data && data.openCount > 0 && (
-              <> ({number.format(data.openCount)})</>
-            )}
-          </button>
-        ))}
+      <div className={styles.orderFilters}>
+        <div className={styles.pills} role="group" aria-label={fa ? "وضعیت تیکت" : "Ticket status"}>
+          {tabs.map((tab) => (
+            <button
+              key={tab.key || "all"}
+              type="button"
+              aria-pressed={filter === tab.key}
+              onClick={() => {
+                setFilter(tab.key);
+                setPage(1);
+              }}
+            >
+              {tab.label}
+              {tab.key === "OPEN" && data && data.openCount > 0 && (
+                <> ({number.format(data.openCount)})</>
+              )}
+            </button>
+          ))}
+        </div>
+        <div className={styles.orderSearch}>
+          <label className={styles.searchBox}>
+            <span className="sr-only">{fa ? "جست‌وجوی تیکت" : "Search tickets"}</span>
+            <Input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={fa ? "جست‌وجو در عنوان، نام یا ایمیل..." : "Search subject, name, email..."}
+            />
+          </label>
+        </div>
       </div>
 
       {loading ? (
@@ -82,11 +110,11 @@ export function AdminTickets({ locale, dict }: { locale: Locale; dict: Dictionar
         </div>
       ) : error ? (
         <QueryError message={dict.common.somethingWrong} onRetry={refetch} />
-      ) : !data || data.items.length === 0 ? (
+      ) : !visibleItems || visibleItems.length === 0 ? (
         <p className={styles.panel}>{t.none}</p>
       ) : (
         <ul className={styles.ticketList}>
-          {data.items.map((tk) => (
+          {visibleItems.map((tk) => (
             <li key={tk.id} data-status={tk.status}>
               <span className={styles.ticketAvatar} aria-hidden="true">
                 {Array.from(tk.user?.name.trim() ?? "")[0] ?? "?"}

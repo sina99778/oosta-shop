@@ -46,6 +46,17 @@ const EnvSchema = z.object({
   DIGIPAY_CLIENT_ID: z.string().trim().optional(),
   DIGIPAY_CLIENT_SECRET: z.string().trim().optional(),
 
+  // Snapp! Pay installment gateway
+  SNAPPPAY_ENABLED: z
+    .string()
+    .default("false")
+    .transform((v) => v.toLowerCase() === "true"),
+  SNAPPPAY_BASE_URL: z.string().url().default("https://api.snapppay.dev"),
+  SNAPPPAY_CLIENT_ID: z.string().trim().optional(),
+  SNAPPPAY_CLIENT_SECRET: z.string().trim().optional(),
+  SNAPPPAY_USERNAME: z.string().trim().optional(),
+  SNAPPPAY_PASSWORD: z.string().trim().optional(),
+
   // PayStar (pardakht-yari) gateway. The admin panel can also save the gateway id and
   // signing key; these env values are the defaults. Use https://core.paystar.click/api/pardakht
   // when the server cannot reach the Iranian CDN.

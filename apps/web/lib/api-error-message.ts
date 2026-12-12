@@ -155,6 +155,103 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "این سفارش دیگر رسید نمی‌پذیرد. وضعیت سفارش را ببین.",
     "This order no longer accepts receipts. Check your order status.",
   ],
+  CAPTCHA_INVALID: [
+    "کد امنیتی تصویر درست نیست یا منقضی شده؛ دوباره تلاش کن.",
+    "The verification code is incorrect or expired. Please try again.",
+  ],
+  CAPTCHA_UNAVAILABLE: [
+    "سرویس کد امنیتی موقتاً شلوغ است؛ لحظاتی بعد تلاش کن.",
+    "Verification service is temporarily busy. Try again shortly.",
+  ],
+  INSUFFICIENT_WALLET: [
+    "موجودی کیف پول برای این پرداخت کافی نیست.",
+    "Insufficient wallet balance for this payment.",
+  ],
+  ORDER_PAID_AT_GATEWAY: [
+    "درگاه این پرداخت را موفق گزارش می‌کند؛ به‌جای لغو، «بررسی پرداخت در درگاه» را بزن.",
+    "The gateway reports this payment as paid. Use the gateway payment check instead of cancelling.",
+  ],
+  RECEIPT_PENDING_REVIEW: [
+    "این سفارش رسید در انتظار بررسی دارد؛ اول رسید را تأیید یا رد کن.",
+    "This order has a receipt awaiting review. Approve or reject it first.",
+  ],
+  ORDER_NOT_PENDING: [
+    "این سفارش در انتظار پرداخت نیست.",
+    "This order is not waiting for payment.",
+  ],
+  CHECK_NOT_SUPPORTED: [
+    "برای این سفارش جلسهٔ پرداخت درگاهی قابل استعلام وجود ندارد.",
+    "This order has no gateway session that can be checked.",
+  ],
+  ORDER_NOT_PAID: [
+    "تعویض فقط برای سفارش‌های پرداخت‌شده و تحویل‌شده ممکن است.",
+    "Units can only be replaced on paid, delivered orders.",
+  ],
+  ORDER_NOT_REFUNDABLE: [
+    "فقط سفارش پرداخت‌شده و تحویل‌شده از این بخش بازپرداخت می‌شود.",
+    "Only paid, delivered orders can be refunded here.",
+  ],
+  USE_SNAPPPAY_ACTIONS: [
+    "سفارش اسنپ‌پی را از بخش اسنپ‌پی (کاهش مبلغ یا لغو) برگردان.",
+    "Refund SnappPay orders from the SnappPay actions.",
+  ],
+  SUPPLIER_LINE: [
+    "اقلام تأمین‌کننده از بخش سفارش‌های تأمین‌کننده بازپرداخت می‌شوند.",
+    "Supplier lines are refunded from the supplier order tools.",
+  ],
+  ITEM_ALREADY_REFUNDED: [
+    "یکی از اقلام انتخاب‌شده قبلاً بازپرداخت شده است. صفحه را تازه کن.",
+    "A selected line was already refunded. Reload the page.",
+  ],
+  NOTHING_TO_REFUND: ["اقلام انتخاب‌شده رایگان بوده‌اند.", "The selected lines were free."],
+  REFUND_EXCEEDS_PAID: [
+    "مبلغ بازپرداخت از مبلغ پرداخت‌شده بیشتر می‌شود.",
+    "The refund would exceed the amount paid.",
+  ],
+  IDEMPOTENCY_KEY_REUSED: [
+    "این درخواست قبلاً با مقدار دیگری ثبت شده است. صفحه را تازه کن و دوباره ثبت کن.",
+    "This request was already submitted with different values. Refresh and try again.",
+  ],
+  PROTECTED_ACCOUNT: [
+    "حساب‌های مدیر از این تغییر محافظت می‌شوند.",
+    "Administrator accounts are protected from this change.",
+  ],
+  MIN_TOPUP_REQUIRED: [
+    "مبلغ شارژ کمتر از حداقل مجاز است.",
+    "Top-up amount is below the minimum limit.",
+  ],
+  TOPUP_NOT_CARD: [
+    "این درخواست شارژ کارت‌به‌کارت نیست و رسید نمی‌پذیرد.",
+    "This top-up is not a card transfer and does not accept receipts.",
+  ],
+  TOPUP_NOT_REVIEWABLE: [
+    "فقط شارژ کارت‌به‌کارتی که رسیدش در انتظار بررسی است تأیید می‌شود.",
+    "Only a card top-up with a receipt under review can be approved.",
+  ],
+  DISCOUNT_CODE_EXHAUSTED: [
+    "ظرفیت استفاده از این کد تخفیف به پایان رسیده است.",
+    "This discount code has reached its usage limit.",
+  ],
+  DISCOUNT_CODE_USED: [
+    "شما قبلاً به سقف مجاز از این کد تخفیف استفاده کرده‌اید.",
+    "You have already used this discount code.",
+  ],
+  DISCOUNT_CODE_EXISTS: [
+    "کد تخفیفی با این نام از قبل ثبت شده است.",
+    "A discount code with this code already exists.",
+  ],
+  SNAPPPAY_NOT_ELIGIBLE: [
+    "پرداخت اقساطی اسنپ‌پی برای این مبلغ در دسترس نیست.",
+    "Snapp! Pay installment is not eligible for this order.",
+  ],
+  SNAPPPAY_UPDATE_INVALID: [
+    "امکان ویرایش سفارش اسنپ‌پی با این مبلغ یا اقلام وجود ندارد.",
+    "Cannot update Snapp! Pay order with the selected items or amount.",
+  ],
+  SNAPPPAY_CANCEL_FAILED: [
+    "لغو سفارش در اسنپ‌پی انجام نشد.",
+    "Failed to cancel the order on Snapp! Pay.",
+  ],
 };
 
 export function apiErrorMessage(

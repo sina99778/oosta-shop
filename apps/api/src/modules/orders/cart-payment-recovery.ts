@@ -3,9 +3,10 @@ import { notifyAdmin } from "../../bot";
 import { lockOrder } from "../../lib/orderLock";
 import { prisma } from "../../lib/prisma";
 import { inquireOnlinePayment } from "../payments/provider";
+import { getSnappPayStatus, verifyAndSettleSnappPay } from "../payments/snapppay";
 import { expireOnlineSupplierOrder } from "../suppliers/online-order-expiry";
 import { CART_PAYMENT_WINDOW, expireOnlineCartOrder } from "./cart-state";
-import { verifyAndDeliver } from "./orders.service";
+import { handleSnappPayCallback, verifyAndDeliver } from "./orders.service";
 
 let nextOrderId: string | undefined;
 let sweeping = false;
@@ -14,7 +15,7 @@ const authorityCreationGrace = 60_000;
 
 type OnlineOrder = {
   id: string;
-  paymentProvider: "ZARINPAL" | "PAYSTAR" | "MANUAL";
+  paymentProvider: "ZARINPAL" | "PAYSTAR" | "MANUAL" | "SNAPPPAY";
   paymentAuthority: string | null;
   paymentMetadata: Prisma.JsonValue;
   quoteDeadline: Date | null;
@@ -66,7 +67,7 @@ export async function reconcileOnlineCartPayments(
       LEFT JOIN supplier_checkout_quotes q ON q."orderId" = o.id
       WHERE o.id > ${nextOrderId ?? ""}
         AND o."paymentStatus" IN ('PENDING', 'FAILED')
-        AND o."paymentProvider" IN ('ZARINPAL', 'PAYSTAR', 'MANUAL')
+        AND o."paymentProvider" IN ('ZARINPAL', 'PAYSTAR', 'MANUAL', 'SNAPPPAY')
         AND o."paidAt" IS NULL AND o."paymentRefId" IS NULL
         AND o."paymentMetadata"->>'paymentReviewRequired' IS DISTINCT FROM 'true'
         AND (
@@ -99,6 +100,45 @@ export async function reconcileOnlineCartPayments(
           if (!authority || order.paymentProvider === "MANUAL") {
             // Mock sessions cannot represent a bank charge. Preserve their existing retry window.
             if (!authority || deadline <= now.getTime()) await expire(order.id, authority);
+            return;
+          }
+          if (order.paymentProvider === "SNAPPPAY") {
+            const snappTxId =
+              typeof metadata?.snapppayTransactionId === "string"
+                ? metadata.snapppayTransactionId
+                : null;
+            const statusRes = await getSnappPayStatus(authority).catch(() => null);
+            if (!statusRes) {
+              if (deadline <= now.getTime() && !reviewDue) return;
+              if (reviewDue) await flagPaymentForReview(order, false);
+              return;
+            }
+            if (statusRes.status === "SETTLE") {
+              if (snappTxId) {
+                await handleSnappPayCallback({ transactionId: snappTxId, state: "OK" });
+              } else {
+                await verifyAndDeliver(authority, "OK");
+              }
+              return;
+            }
+            if (statusRes.status === "VERIFY") {
+              const settled = await verifyAndSettleSnappPay(authority);
+              if (settled.settled && snappTxId) {
+                await handleSnappPayCallback({ transactionId: snappTxId, state: "OK" });
+              } else if (reviewDue) {
+                await flagPaymentForReview(order, false);
+              }
+              return;
+            }
+            if (statusRes.status === "CANCEL" || statusRes.status === "REVERT") {
+              await expireOnlineCartOrder(order.id, authority, ["SNAPPPAY"]);
+              return;
+            }
+            if (deadline <= now.getTime()) {
+              await expireOnlineCartOrder(order.id, authority, ["SNAPPPAY"]);
+            } else if (reviewDue) {
+              await flagPaymentForReview(order, false);
+            }
             return;
           }
           const context = supplier ? metadata?.verificationContext : metadata;

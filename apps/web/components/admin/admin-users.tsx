@@ -9,9 +9,17 @@ import { QueryError } from "@/components/query-error";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate, formatPrice } from "@/lib/format";
+import { downloadCsv } from "@/lib/csv-export";
 import type { Locale } from "@/lib/i18n";
 import { useApi } from "@/lib/use-api";
 import styles from "./admin.module.css";
+import {
+  UserActivityPanel,
+  UserNotePanel,
+  UserSessionsPanel,
+  UserTicketsPanel,
+  UserWalletPanel,
+} from "./admin-user-management";
 
 type UserRow = {
   id: string;
@@ -25,7 +33,13 @@ type UserRow = {
 type PageInfo = { total: number; page: number; pageSize: number };
 type UserList = PageInfo & { items: UserRow[]; customerCount: number; suspendedCount: number };
 type UserDetail = PageInfo & {
-  user: UserRow & { suspensionReason: string | null; recoveryEmailVerified: boolean };
+  user: UserRow & {
+    suspensionReason: string | null;
+    recoveryEmailVerified: boolean;
+    walletBalanceIrr: number;
+    resellerEnabled: boolean;
+    adminNote: string | null;
+  };
   orders: {
     id: string;
     createdAt: string;
@@ -105,6 +119,34 @@ export function AdminUsers({ locale }: { locale: Locale }) {
     <div className={styles.dashboard}>
       <header className={styles.dashboardHeader}>
         <h1>{fa ? "کاربران" : "Users"}</h1>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.quietButton}
+            disabled={!data?.items.length}
+            onClick={() => {
+              if (!data?.items.length) return;
+              downloadCsv(
+                "oosta-users.csv",
+                ["UserID", "Name", "Email", "Phone", "Role", "Status", "CreatedAt"],
+                data.items.map((u) => [
+                  u.id,
+                  u.name,
+                  u.email ?? "",
+                  u.phone ?? "",
+                  u.role,
+                  u.suspendedAt ? "SUSPENDED" : "ACTIVE",
+                  u.createdAt,
+                ]),
+              );
+            }}
+          >
+            {fa ? "خروجی CSV" : "Export CSV"}
+          </button>
+          <button type="button" className={styles.quietButton} onClick={refetch} disabled={loading}>
+            {fa ? "به‌روزرسانی" : "Refresh"}
+          </button>
+        </div>
       </header>
       {data && (
         <dl className="grid gap-3 sm:grid-cols-3">
@@ -222,6 +264,8 @@ export function AdminUserDetail({ id, locale }: { id: string; locale: Locale }) 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const sending = useRef(false);
+  const [activityVersion, setActivityVersion] = useState(0);
+  const bumpActivity = () => setActivityVersion((value) => value + 1);
   const path = `/admin/users/${id}`;
   const { data, loading, error, refetch } = useApi<UserDetail>(
     token ? `${path}?page=${page}` : null,
@@ -242,6 +286,7 @@ export function AdminUserDetail({ id, locale }: { id: string; locale: Locale }) 
       setEditing(false);
       setReason("");
       refetch();
+      bumpActivity();
     } catch {
       setMessage(
         fa ? "تغییر وضعیت ثبت نشد. دوباره تلاش کن." : "The change could not be saved. Try again.",
@@ -285,6 +330,28 @@ export function AdminUserDetail({ id, locale }: { id: string; locale: Locale }) 
                   <dt>{fa ? "شماره تماس" : "Phone"}</dt>
                   <dd>
                     <bdi>{user.phone ?? "—"}</bdi>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{fa ? "موجودی کیف پول" : "Wallet balance"}</dt>
+                  <dd>
+                    <strong>{formatPrice(user.walletBalanceIrr, "IRR", locale)}</strong>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{fa ? "نقش" : "Role"}</dt>
+                  <dd>
+                    {user.role === "ADMIN"
+                      ? fa
+                        ? "مدیر"
+                        : "Administrator"
+                      : user.resellerEnabled
+                        ? fa
+                          ? "همکار"
+                          : "Reseller"
+                        : fa
+                          ? "مشتری"
+                          : "Customer"}
                   </dd>
                 </div>
                 <div>
@@ -376,6 +443,37 @@ export function AdminUserDetail({ id, locale }: { id: string; locale: Locale }) 
                 </p>
               )}
             </section>
+            {token && (
+              <>
+                <UserWalletPanel
+                  userId={user.id}
+                  token={token}
+                  locale={locale}
+                  canAdjust={user.role === "USER"}
+                  onChanged={() => {
+                    refetch();
+                    bumpActivity();
+                  }}
+                />
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <UserNotePanel
+                    key={user.id}
+                    userId={user.id}
+                    token={token}
+                    locale={locale}
+                    initial={user.adminNote}
+                    onChanged={bumpActivity}
+                  />
+                  <UserSessionsPanel
+                    userId={user.id}
+                    token={token}
+                    locale={locale}
+                    canRevoke={user.role === "USER"}
+                    onChanged={bumpActivity}
+                  />
+                </div>
+              </>
+            )}
             <section className={styles.panel} aria-labelledby="user-order-history">
               <h2 id="user-order-history" className={styles.panelTitle}>
                 {fa ? "خریدها و سفارش‌ها" : "Purchases and orders"} (
@@ -432,6 +530,17 @@ export function AdminUserDetail({ id, locale }: { id: string; locale: Locale }) 
               )}
               <Pagination data={data} change={setPage} locale={locale} />
             </section>
+            {token && (
+              <div className="grid gap-4 lg:grid-cols-2">
+                <UserTicketsPanel userId={user.id} token={token} locale={locale} />
+                <UserActivityPanel
+                  userId={user.id}
+                  token={token}
+                  locale={locale}
+                  version={activityVersion}
+                />
+              </div>
+            )}
           </>
         )
       )}

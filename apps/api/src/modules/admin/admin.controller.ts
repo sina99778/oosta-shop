@@ -5,6 +5,7 @@ import * as admin from "./admin.service";
 import { AppError } from "../../utils/httpError";
 import { getAttachment, sendAttachment } from "../tickets/tickets.service";
 import type {
+  AuditLogsQuery,
   BulkInventoryInput,
   CreateApiKeyInput,
   CreateCategoryInput,
@@ -138,9 +139,18 @@ export async function generateSeo(req: Request, res: Response): Promise<void> {
   res.json(await admin.generateProductSeo(req.body as SeoGenerateInput));
 }
 
-// Sales dashboard
+// Sales dashboard & queues
 export async function stats(_req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
   res.json(await admin.getStats());
+}
+export async function queues(_req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await admin.getAdminQueues());
+}
+export async function listAuditLogs(_req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await admin.listAuditLogs(res.locals.query as AuditLogsQuery));
 }
 
 // Plans

@@ -10,6 +10,8 @@ import { validate } from "../../middleware/validate";
 import { AppError } from "../../utils/httpError";
 import { verifyPaymentSchema } from "../orders/orders.schemas";
 import * as orders from "../orders/orders.service";
+import * as customInvoices from "../invoices/invoices.service";
+import * as reseller from "../reseller/reseller.service";
 import { verifyPayment, paymentConfig } from "../orders/orders.controller";
 import type { SupplierCheckout } from "../suppliers/checkout";
 import { isPaystarRefNum, recordPaystarReturn } from "./paystar";
@@ -59,6 +61,47 @@ paymentsRouter.all("/digipay/callback", async (req, res) => {
     // No DigiPay order with this id: nothing to show. Otherwise the outcome is unknown and
     // the order page shows its pending state.
     if (error instanceof AppError && error.code === "NOT_FOUND") {
+      try {
+        const invoiceOutcome = await customInvoices.handleInvoiceDigipayCallback({
+          providerId,
+          trackingCode,
+          type: typeRaw ? Number(typeRaw) : NaN,
+          result,
+        });
+        if (invoiceOutcome.status === "failed") {
+          res.redirect(303, `${base}/fa/checkout/cancel`);
+          return;
+        }
+        res.redirect(
+          303,
+          `${base}/fa/invoice/${encodeURIComponent(invoiceOutcome.invoiceCode)}?t=${encodeURIComponent(invoiceOutcome.invoiceToken)}`,
+        );
+        return;
+      } catch (invoiceError) {
+        if (invoiceError instanceof AppError && invoiceError.code === "NOT_FOUND") {
+          try {
+            const topupOutcome = await reseller.handleTopupDigipayCallback({
+              providerId,
+              trackingCode,
+              type: typeRaw ? Number(typeRaw) : NaN,
+              result,
+            });
+            if (topupOutcome.status === "failed") {
+              res.redirect(303, `${base}/fa/checkout/cancel`);
+              return;
+            }
+            res.redirect(303, `${base}/fa/dashboard/reseller?topup=paid`);
+            return;
+          } catch (topupError) {
+            if (topupError instanceof AppError && topupError.code === "NOT_FOUND") {
+              res.redirect(303, `${base}/fa/checkout/cancel`);
+              return;
+            }
+          }
+          res.redirect(303, `${base}/fa/checkout/cancel`);
+          return;
+        }
+      }
       res.redirect(303, `${base}/fa/checkout/cancel`);
       return;
     }
@@ -90,7 +133,38 @@ paymentsRouter.all("/paystar/callback", paystarForm, async (req, res) => {
       transactionId: callbackField(req, "transaction_id"),
     });
     if (!orderId) {
-      cancel();
+      const invoiceOutcome = await customInvoices.handleInvoicePaystarCallback({
+        refNum,
+        orderId: callbackField(req, "order_id"),
+        status: callbackField(req, "status"),
+        cardNumber: callbackField(req, "card_number"),
+        trackingCode: callbackField(req, "tracking_code"),
+        transactionId: callbackField(req, "transaction_id"),
+      });
+      if (invoiceOutcome) {
+        if (invoiceOutcome.status === "failed") {
+          cancel();
+          return;
+        }
+        res.redirect(
+          303,
+          `${base}/fa/invoice/${encodeURIComponent(invoiceOutcome.invoiceCode)}?t=${encodeURIComponent(invoiceOutcome.invoiceToken)}`,
+        );
+        return;
+      }
+      const topupOutcome = await reseller.handleTopupPaystarCallback({
+        refNum,
+        orderId: callbackField(req, "order_id"),
+        status: callbackField(req, "status"),
+        cardNumber: callbackField(req, "card_number"),
+        trackingCode: callbackField(req, "tracking_code"),
+        transactionId: callbackField(req, "transaction_id"),
+      });
+      if (!topupOutcome || topupOutcome.status === "failed") {
+        cancel();
+        return;
+      }
+      res.redirect(303, `${base}/fa/dashboard/reseller?topup=paid`);
       return;
     }
     const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
@@ -105,5 +179,32 @@ paymentsRouter.all("/paystar/callback", paystarForm, async (req, res) => {
     // Unknown outcome: the order page shows the pending state and the recovery job settles it.
     if (orderId) res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(orderId)}`);
     else cancel();
+  }
+});
+
+// SnappPay redirects back as an HTTP POST form containing transactionId, state (OK/FAILED), and amount.
+paymentsRouter.all("/snapppay/callback", paystarForm, async (req, res) => {
+  const base = env.WEB_BASE_URL.replace(/\/$/, "");
+  const transactionId = callbackField(req, "transactionId");
+  const state = callbackField(req, "state");
+  const amountRaw = callbackField(req, "amount");
+  const parsedAmount = amountRaw && /^\d+$/.test(amountRaw) ? Number(amountRaw) : undefined;
+  if (!transactionId || !state) {
+    res.redirect(303, `${base}/fa/checkout/cancel`);
+    return;
+  }
+  try {
+    const outcome = await orders.handleSnappPayCallback({
+      transactionId,
+      state,
+      ...(parsedAmount !== undefined ? { amount: parsedAmount } : {}),
+    });
+    if (outcome.status === "failed") {
+      res.redirect(303, `${base}/fa/checkout/cancel`);
+      return;
+    }
+    res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(outcome.orderId)}`);
+  } catch {
+    res.redirect(303, `${base}/fa/checkout/cancel`);
   }
 });

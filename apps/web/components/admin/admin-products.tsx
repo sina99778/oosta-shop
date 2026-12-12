@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { assetUrl } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv-export";
 import type { Locale } from "@/lib/i18n";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
 import styles from "./admin.module.css";
@@ -36,6 +37,9 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
   const number = new Intl.NumberFormat(locale);
   const [search, setSearch] = useState("");
   const [stockFilter, setStockFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [toggleErr, setToggleErr] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const bust = `?_r=${reload}`;
   const products = useApi<{ products: AdminProduct[] }>(
@@ -59,14 +63,50 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
   const low = (product: AdminProduct) =>
     product.isActive && product.sources.internal > 0 && product.inventory.available <= 5;
   const all = products.data?.products;
+  const categoryNames = all
+    ? [...new Set(all.map((p) => p.category.name))].sort((a, b) => a.localeCompare(b, locale))
+    : [];
   const matching = all?.filter(
     (product) =>
+      (!categoryFilter || product.category.name === categoryFilter) &&
       normalize(`${product.name} ${product.slug} ${product.category.name}`).includes(term) &&
       (stockFilter === "all" ||
         (stockFilter === "low" && low(product)) ||
         (stockFilter === "supplier" && product.isActive && product.sources.supplier > 0) ||
         (stockFilter === "inactive" && !product.isActive)),
   );
+
+  async function toggleProductActive(product: AdminProduct) {
+    setBusyId(product.id);
+    setToggleErr(null);
+    try {
+      await api.patch(`/admin/products/${product.id}`, { isActive: !product.isActive }, token ?? undefined);
+      setReload((r) => r + 1);
+    } catch (err) {
+      setToggleErr(err instanceof ApiError ? err.message : dict.common.somethingWrong);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function exportCsv() {
+    if (!matching?.length) return;
+    downloadCsv(
+      "oosta-products.csv",
+      ["Name", "Slug", "Category", "Active", "Plans", "Available", "Reserved", "Sold", "SupplierPlans"],
+      matching.map((p) => [
+        p.name,
+        p.slug,
+        p.category.name,
+        p.isActive ? "ACTIVE" : "INACTIVE",
+        p.planCount,
+        p.inventory.available,
+        p.inventory.reserved,
+        p.inventory.sold,
+        p.sources.supplier,
+      ]),
+    );
+  }
 
   async function createCategory(event: FormEvent) {
     event.preventDefault();
@@ -100,6 +140,14 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={styles.quietButton}
+            disabled={!matching?.length}
+            onClick={exportCsv}
+          >
+            {fa ? "خروجی CSV" : "Export CSV"}
+          </button>
           <button
             type="button"
             className={styles.quietButton}
@@ -163,6 +211,23 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
               {label}
             </button>
           ))}
+          {categoryNames.length > 0 && (
+            <label className={styles.moreStatus}>
+              <span className="sr-only">{fa ? "دسته‌بندی" : "Category"}</span>
+              <select
+                value={categoryFilter}
+                data-active={categoryFilter ? true : undefined}
+                onChange={(event) => setCategoryFilter(event.target.value)}
+              >
+                <option value="">{fa ? "همه دسته‌ها" : "All categories"}</option>
+                {categoryNames.map((catName) => (
+                  <option key={catName} value={catName}>
+                    {catName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <label className={styles.searchBox}>
           <span className="sr-only">{fa ? "جست‌وجوی محصول" : "Find a product"}</span>
@@ -190,6 +255,11 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
       {matching && (
         <p aria-live="polite" className="sr-only">
           {number.format(matching.length)} {dict.products.results}
+        </p>
+      )}
+      {toggleErr && (
+        <p role="alert" className="text-sm text-danger">
+          {toggleErr}
         </p>
       )}
 
@@ -291,13 +361,23 @@ export function AdminProducts({ locale, dict }: { locale: Locale; dict: Dictiona
                     </span>
                   </td>
                   <td className={styles.orderAction}>
-                    <Link
-                      href={`/${locale}/admin/products/${p.id}`}
-                      className={styles.rowButton}
-                      aria-label={`${t.manage} ${p.name}`}
-                    >
-                      {t.manage}
-                    </Link>
+                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        className={styles.quietButton}
+                        disabled={busyId === p.id}
+                        onClick={() => void toggleProductActive(p)}
+                      >
+                        {p.isActive ? (fa ? "توقف" : "Pause") : fa ? "فعال‌سازی" : "Enable"}
+                      </button>
+                      <Link
+                        href={`/${locale}/admin/products/${p.id}`}
+                        className={styles.rowButton}
+                        aria-label={`${t.manage} ${p.name}`}
+                      >
+                        {t.manage}
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

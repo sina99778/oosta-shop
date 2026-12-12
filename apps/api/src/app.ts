@@ -10,7 +10,7 @@ import { env } from "./config/env";
 import { globalRateLimiter } from "./middleware/rateLimit";
 import { errorHandler, notFoundHandler } from "./middleware/error";
 import { healthRouter } from "./routes/health";
-import { authRouter, createPasswordResetRouter } from "./modules/auth/auth.routes";
+import { createAuthRouter, createPasswordResetRouter } from "./modules/auth/auth.routes";
 import { createSmtpSender, type SendMail } from "./lib/mailer";
 import { catalogRouter } from "./modules/catalog/catalog.routes";
 import { bluEventRouter } from "./modules/orders/blu-events";
@@ -23,17 +23,22 @@ import { analyticsRouter } from "./modules/analytics/analytics.routes";
 import { settingsRouter, settingsAdminRouter } from "./modules/settings/settings.routes";
 import { adminRouter } from "./modules/admin/admin.routes";
 import { maintenanceGate } from "./lib/maintenance";
+import { redactLogUrl } from "./lib/redactLogUrl";
 import { createSupplierCheckout, supplierCheckoutRouter } from "./modules/suppliers/checkout";
 import type { SupplierRegistry } from "./modules/suppliers/fulfillment";
 import { liveSupplierRegistry } from "./modules/suppliers/live-adapters";
 import { cartRouter } from "./modules/orders/cart.routes";
 import { stockAlertsRouter } from "./modules/auth/stock-alerts";
+import { currencyPaymentRouter, invoicesRouter } from "./modules/invoices/invoices.routes";
+import { resellerPublicRouter, resellerRouter } from "./modules/reseller/reseller.routes";
 
 export function createApp(
   options: {
     supplierAdapters?: SupplierRegistry;
     sendPasswordResetEmail?: SendMail;
     guestCaptchaAnswer?: () => string;
+    requireSignupCaptcha?: boolean;
+    signupCaptchaAnswer?: () => string;
   } = {},
 ) {
   const app = express();
@@ -49,10 +54,13 @@ export function createApp(
       "/auth",
       "/orders",
       "/cart",
+      "/invoices",
+      "/reseller",
       "/tickets",
       "/admin",
       "/payments/verify",
       "/payments/digipay/callback",
+      "/payments/snapppay/callback",
       "/payments/paystar/callback",
       "/supplier-quotes",
       "/supplier-checkout",
@@ -82,19 +90,30 @@ export function createApp(
   app.use(express.json({ limit: "1mb", inflate: false }));
   app.use(express.urlencoded({ extended: false, limit: "64kb", inflate: false }));
 
-  // Logging
+  // Logging (mask invoice/one-time access tokens in URL query parameters)
+  morgan.token("url", (req) => redactLogUrl((req as express.Request).originalUrl || req.url));
   app.use(morgan(env.isProduction ? "combined" : "dev"));
 
   // Global rate limiting
 
   // Routes
   app.use("/health", healthRouter);
-  app.use("/auth", authRouter);
+  app.use(
+    "/auth",
+    createAuthRouter({
+      requireSignupCaptcha: options.requireSignupCaptcha,
+      signupCaptchaAnswer: options.signupCaptchaAnswer,
+    }),
+  );
   app.use("/auth", stockAlertsRouter);
   app.use("/auth", createPasswordResetRouter(options.sendPasswordResetEmail ?? createSmtpSender()));
   app.use(catalogRouter);
   app.use("/orders", ordersRouter);
   app.use("/cart", cartRouter);
+  app.use(currencyPaymentRouter);
+  app.use("/invoices", invoicesRouter);
+  app.use(resellerPublicRouter);
+  app.use("/reseller", resellerRouter);
   app.use("/supplier-quotes", supplierQuoteRouter);
   app.use("/supplier-checkout", supplierCheckoutRouter(supplierCheckout));
   app.use("/payments", paymentsRouter);

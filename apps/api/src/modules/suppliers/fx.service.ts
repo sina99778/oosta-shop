@@ -7,6 +7,7 @@ import {
   mayAttempt,
   usableFxRates,
   FX_BUDGET,
+  FX_EUR_MAX_AGE_MS,
   FX_INTERVAL_MS,
   FX_MAX_AGE_MS,
   FX_WINDOW_MS,
@@ -65,7 +66,7 @@ function maybeAlertLowBudget(remaining: number, now = Date.now()) {
   ).catch(() => {});
 }
 
-export async function refreshNavasan() {
+export async function refreshNavasan(force = false) {
   const key = process.env.NAVASAN_API_KEY?.trim();
   if (!key) return;
   // Commit the quota reservation BEFORE network I/O, including failures and process crashes.
@@ -77,7 +78,16 @@ export async function refreshNavasan() {
     const row = await tx.siteSetting.findUnique({ where: { key: FX_SETTING_KEY } });
     const now = new Date(),
       state = row ? parseState(row.value) : newState(now);
-    if (!mayAttempt(state, now.getTime())) return false;
+    const recentCount = state.attempts.filter(
+      (t) => Date.parse(t) > now.getTime() - FX_WINDOW_MS,
+    ).length;
+    if (
+      state.blocked ||
+      Date.parse(state.expiresAt) <= now.getTime() ||
+      recentCount >= FX_BUDGET
+    )
+      return false;
+    if (!force && !mayAttempt(state, now.getTime())) return false;
     state.attempts = state.attempts.filter((t) => Date.parse(t) > now.getTime() - FX_WINDOW_MS);
     state.attempts.push(now.toISOString());
     await tx.siteSetting.upsert({
@@ -153,6 +163,37 @@ export async function fxStatus() {
       : null,
   };
 }
+export async function publicFxRates(now = Date.now()) {
+  const state = await readState();
+  const snapshot = state && !state.blocked && Date.parse(state.expiresAt) > now ? state.snapshot : null;
+  const usable = usableFxRates(snapshot, now);
+  const usdCode = usable.USD ? "USD" : usable.USDT ? "USDT" : null;
+  const buildEntry = (irrStr: string | undefined, updatedAt: string | undefined) => {
+    if (!irrStr || !updatedAt) return undefined;
+    const irr = Math.round(Number(irrStr));
+    if (!Number.isFinite(irr) || irr <= 0) return undefined;
+    return { irr, toman: Math.round(irr / 10), updatedAt };
+  };
+  const usd = usdCode
+    ? buildEntry(usable[usdCode], snapshot?.rates[usdCode]?.updatedAt)
+    : undefined;
+  const eurRaw = snapshot?.rates.EUR;
+  const eurValid =
+    eurRaw &&
+    Date.parse(snapshot.fetchedAt) <= now + 60000 &&
+    Date.parse(eurRaw.updatedAt) <= now + 60000 &&
+    now - Date.parse(eurRaw.updatedAt) < FX_EUR_MAX_AGE_MS;
+  const eur = eurValid ? buildEntry(eurRaw.irr, eurRaw.updatedAt) : undefined;
+  return {
+    available: Boolean(usd || eur),
+    fetchedAt: snapshot?.fetchedAt ?? null,
+    currencies: {
+      ...(usd ? { USD: usd } : {}),
+      ...(eur ? { EUR: eur } : {}),
+    },
+  };
+}
+
 export async function quotePricing(policy: Pricing, now = Date.now()) {
   if (policy.rateSource !== "NAVASAN_FREE")
     return {

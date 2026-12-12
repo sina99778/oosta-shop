@@ -19,6 +19,13 @@ const sections = [
   ],
   ["inbox", "/dashboard/inbox", "صندوق پیام", "Inbox", "M3 5h18v14H3z M3 13h6l1.5 2h3l1.5-2h6"],
   [
+    "reseller",
+    "/dashboard/reseller",
+    "کیف پول و نمایندگی",
+    "Wallet & Reseller",
+    "M2 7h20v12H2z M16 13h4 M6 7V5a2 2 0 0 1 2-2h8",
+  ],
+  [
     "support",
     "/support",
     "پشتیبانی",
@@ -43,7 +50,7 @@ export function AccountFrame({
   children,
 }: {
   locale: Locale;
-  section: "overview" | "orders" | "inbox" | "support" | "security";
+  section: "overview" | "orders" | "inbox" | "reseller" | "support" | "security";
   title: ReactNode;
   detail?: ReactNode;
   action?: ReactNode;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -48,6 +48,9 @@ export function AuthForm({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [captcha, setCaptcha] = useState<{ id: string; image: string } | null>(null);
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const [captchaBusy, setCaptchaBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deliveryRequested, setDeliveryRequested] = useState<boolean>();
@@ -55,6 +58,38 @@ export function AuthForm({
   const verifySignup =
     mode === "signup" && user?.role === "USER" && user.email && !user.recoveryEmailVerified;
   const fa = locale === "fa";
+
+  const refreshCaptcha = useCallback(async () => {
+    setCaptchaBusy(true);
+    try {
+      const nextCaptcha = await api.get<{ id: string; image: string }>("/auth/signup/captcha");
+      setCaptcha(nextCaptcha);
+      setCaptchaAnswer("");
+    } catch {
+      setCaptcha(null);
+    } finally {
+      setCaptchaBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "signup" || verifySignup) return;
+    let active = true;
+    api
+      .get<{ id: string; image: string }>("/auth/signup/captcha")
+      .then((nextCaptcha) => {
+        if (active) {
+          setCaptcha(nextCaptcha);
+          setCaptchaAnswer("");
+        }
+      })
+      .catch(() => {
+        if (active) setCaptcha(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode, verifySignup]);
 
   const next = searchParams.get("next");
   const destination = safeReturnPath(next, `/${locale}/dashboard`);
@@ -85,6 +120,7 @@ export function AuthForm({
           email: email.trim(),
           phone: latinDigits(phone.trim()) || undefined,
           password,
+          ...(captcha ? { captchaId: captcha.id, captchaAnswer: latinDigits(captchaAnswer.trim()) } : {}),
         });
         setPassword("");
         try {
@@ -114,6 +150,7 @@ export function AuthForm({
       finish();
     } catch (err) {
       setError(apiErrorMessage(err, locale, dict.common.somethingWrong, mode));
+      if (mode === "signup") void refreshCaptcha();
       setSubmitting(false);
     }
   }
@@ -266,6 +303,54 @@ export function AuthForm({
               </>
             )}
           </div>
+
+          {mode === "signup" && (
+            <div className="space-y-2 rounded-xl border border-border bg-surface p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-muted">
+                  {fa ? "کد امنیتی تصویر" : "Verification code"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void refreshCaptcha()}
+                  disabled={captchaBusy}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  {captchaBusy
+                    ? fa
+                      ? "در حال دریافت…"
+                      : "Loading…"
+                    : fa
+                      ? "تغییر تصویر ↻"
+                      : "New image ↻"}
+                </button>
+              </div>
+              {captcha ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={`data:image/png;base64,${captcha.image}`}
+                  alt={fa ? "کد امنیتی ثبت‌نام" : "Signup verification code"}
+                  width={196}
+                  height={62}
+                  className="rounded-lg border border-border bg-[#e0f4eb]"
+                />
+              ) : (
+                <p className="text-xs text-muted">
+                  {fa ? "در حال بارگذاری تصویر امنیتی…" : "Loading security image…"}
+                </p>
+              )}
+              <Input
+                dir="ltr"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                placeholder={fa ? "کد ۶ رقمی تصویر را وارد کنید" : "6-digit code from image"}
+                value={captchaAnswer}
+                onChange={(e) => setCaptchaAnswer(e.target.value)}
+                aria-label={fa ? "کد امنیتی تصویر" : "Verification code"}
+              />
+            </div>
+          )}
 
           {error && (
             <p role="alert" className="text-sm text-danger">

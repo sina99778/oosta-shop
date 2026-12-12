@@ -8,6 +8,7 @@ import { AppError } from "../../utils/httpError";
 import { invalidateCatalogCache } from "../catalog/catalog.service";
 import { requireAdminUser } from "../suppliers/manual-admin";
 import { claimAvailableStock } from "./blu-stock";
+import { releaseOrderDiscountRedemptions } from "./discount-codes";
 
 // Paid internal-stock orders that could not be delivered automatically (stock ran out,
 // a payment confirmed after the invoice expired, or a cancel raced a payment) need an
@@ -94,6 +95,7 @@ export async function refundPendingOrder(orderId: string, adminId: string, track
         data: { refundedAmount: item.lineTotal, refundedAt: now },
       });
     await tx.order.update({ where: { id: orderId }, data: { paymentStatus: "REFUNDED" } });
+    await releaseOrderDiscountRedemptions(tx, [orderId]);
     await queueOrderEmail(tx, orderId, "ORDER_REFUNDED", orderId);
     await audit(tx, {
       action: "refund-pending",

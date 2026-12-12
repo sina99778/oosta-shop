@@ -510,8 +510,10 @@ async function orderAlertDetails(orderId: string) {
     ZARINPAL: "زرین‌پال",
     PAYSTAR: "پی‌استار",
     DIGIPAY: "دیجی‌پی",
+    SNAPPPAY: "اسنپ‌پی",
     STRIPE: "استرایپ",
     MANUAL: "پرداخت دستی",
+    WALLET: "کیف پول",
   }[order.paymentProvider ?? "MANUAL"];
   const items = order.items.map(
     (item) => `• ${clean(item.product.name)} · ${clean(item.plan.label)}`,
