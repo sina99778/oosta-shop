@@ -476,6 +476,7 @@ model CartLine {
   user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   planId     String
   plan       ProductPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  quantity   Int         @default(1)
   amount     Decimal     @db.Decimal(12,2)
   currency      String
   signature     String

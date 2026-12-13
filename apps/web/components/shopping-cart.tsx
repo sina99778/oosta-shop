@@ -39,6 +39,9 @@ import { cn } from "@/lib/cn";
 type Notice = "UNAVAILABLE" | "PRICE_UNAVAILABLE" | "PRICE_INCREASE" | null;
 type Line = {
   id: string;
+  planId?: string;
+  quantity?: number;
+  maxQuantity?: number;
   productId?: string;
   product: string;
   slug: string;
@@ -61,6 +64,8 @@ type Invoice = {
     id: string;
     product: string;
     label: string;
+    quantity?: number;
+    unitAmount?: string;
     amount: string;
     discountShare?: string;
     netAmount?: string;
@@ -148,6 +153,14 @@ function failure(error: unknown, fa: boolean) {
     return fa
       ? "موجودی کیف پول برای پرداخت این فاکتور کافی نیست."
       : "Insufficient wallet balance for this invoice.";
+  if (error instanceof ApiError && error.code === "INSUFFICIENT_STOCK")
+    return fa
+      ? "موجودی کالا برای تعداد انتخاب‌شده کافی نیست."
+      : "Not enough stock available for this quantity.";
+  if (error instanceof ApiError && error.code === "CART_FULL")
+    return fa
+      ? "مجموع تعداد اقلام سبد خرید حداکثر ۱۰ عدد می‌تواند باشد."
+      : "Your cart supports up to ten total units.";
   if (
     error instanceof ApiError &&
     ["SUPPLIER_PURCHASE_UNSUPPORTED", "SUPPLIER_WALLET_UNAVAILABLE", "NO_CURRENT_OFFER"].includes(
@@ -231,6 +244,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
     return null;
   }, 0);
   const [removing, setRemoving] = useState<string>();
+  const [updatingQty, setUpdatingQty] = useState<string>();
   const [message, setMessage] = useState("");
   const cartViewed = useRef(false);
   useEffect(() => {
@@ -267,8 +281,25 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
       setRemoving(undefined);
     }
   }
+  async function updateLineQuantity(line: Line, nextQty: number) {
+    if (!token || !line.planId || nextQty < 1) return;
+    setUpdatingQty(line.id);
+    setMessage("");
+    try {
+      await api.post(
+        "/cart/items",
+        { planId: line.planId, quantity: nextQty, setQuantity: true },
+        token,
+      );
+      notifyCartChanged();
+    } catch (error) {
+      setMessage(failure(error, fa));
+    } finally {
+      setUpdatingQty(undefined);
+    }
+  }
   const lines = data?.lines ?? [];
-  const itemCount = lines.length + guestCart.length;
+  const itemCount = lines.reduce((sum, line) => sum + (line.quantity ?? 1), 0) + guestCart.length;
   const digits = new Intl.NumberFormat(fa ? "fa-IR" : "en-US");
   const supplierLines = lines.filter((line) => line.supplier);
   const purchasableLines = lines.filter((line) => line.amount !== null);
@@ -280,9 +311,9 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
     ? [
         {
           currency: summaryCurrency,
-          count: purchasableLines.length,
+          count: purchasableLines.reduce((sum, line) => sum + (line.quantity ?? 1), 0),
           subtotal: purchasableLines.reduce((sum, line) => {
-            const amount = Number(line.amount);
+            const amount = Number(line.amount) * (line.quantity ?? 1);
             return (
               sum + (summaryCurrency === "IRR" && line.currency === "IRT" ? amount * 10 : amount)
             );
@@ -467,7 +498,10 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                   <span>{fa ? "قیمت" : "Price"}</span>
                 </div>
                 <ul className={styles.lines}>
-                  {lines.map((line) => (
+                  {lines.map((line) => {
+                    const qty = line.quantity ?? 1;
+                    const maxQty = Math.max(qty, line.maxQuantity ?? 10);
+                    return (
                     <li key={line.id} className={styles.line}>
                       <LineTile
                         name={line.product}
@@ -487,6 +521,11 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                         </Link>
                         <p>
                           <bdi>{planDisplayLabel(line.label, fa)}</bdi>
+                          {qty > 1 && (
+                            <span className="ms-2 font-semibold text-primary">
+                              × {digits.format(qty)}
+                            </span>
+                          )}
                         </p>
                         {line.customerEmail && (
                           <p className="mt-1 text-xs text-muted">
@@ -503,14 +542,21 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                       </div>
                       <div className={styles.lineEnd}>
                         {line.amount !== null && (
-                          <span className={styles.linePrice}>
-                            {formatPrice(Number(line.amount), line.currency, locale)}
-                          </span>
+                          <div className="grid justify-items-end gap-0.5">
+                            <span className={styles.linePrice}>
+                              {formatPrice(Number(line.amount) * qty, line.currency, locale)}
+                            </span>
+                            {qty > 1 && (
+                              <span className="text-xs text-muted">
+                                {digits.format(qty)} × {formatPrice(Number(line.amount), line.currency, locale)}
+                              </span>
+                            )}
+                          </div>
                         )}
                         <button
                           type="button"
                           className={styles.iconButton}
-                          disabled={!!removing}
+                          disabled={!!removing || updatingQty === line.id}
                           aria-label={fa ? `حذف ${line.product} از سبد` : `Remove ${line.product}`}
                           onClick={() => void remove(line.id)}
                         >
@@ -524,6 +570,35 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                             {formatDate(line.expiresAt, locale)}
                           </time>
                         </span>
+                        {!line.supplier && line.planId && (
+                          <div
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface/60 p-0.5"
+                            role="group"
+                            aria-label={fa ? `تعداد ${line.product}` : `Quantity for ${line.product}`}
+                          >
+                            <button
+                              type="button"
+                              className="grid size-8 place-items-center rounded-md text-sm font-bold text-foreground hover:bg-card disabled:opacity-40"
+                              disabled={Boolean(updatingQty) || Boolean(removing) || qty <= 1}
+                              aria-label={fa ? `کاهش تعداد ${line.product}` : `Decrease ${line.product} quantity`}
+                              onClick={() => void updateLineQuantity(line, qty - 1)}
+                            >
+                              −
+                            </button>
+                            <span className="min-w-6 text-center text-xs font-bold text-foreground">
+                              {digits.format(qty)}
+                            </span>
+                            <button
+                              type="button"
+                              className="grid size-8 place-items-center rounded-md text-sm font-bold text-foreground hover:bg-card disabled:opacity-40"
+                              disabled={Boolean(updatingQty) || Boolean(removing) || qty >= maxQty}
+                              aria-label={fa ? `افزایش تعداد ${line.product}` : `Increase ${line.product} quantity`}
+                              onClick={() => void updateLineQuantity(line, qty + 1)}
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
                         {line.amount !== null && purchasableLines.length > 1 && (
                           <Link
                             className={styles.textLink}
@@ -542,7 +617,8 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                         )}
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </section>
             )}
@@ -906,6 +982,11 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     </h3>
                     <p>
                       <bdi>{planDisplayLabel(item.label, fa)}</bdi>
+                      {(item.quantity ?? 1) > 1 && (
+                        <span className="ms-2 font-semibold text-primary">
+                          × {new Intl.NumberFormat(fa ? "fa-IR" : "en-US").format(item.quantity ?? 1)}
+                        </span>
+                      )}
                     </p>
                     {item.customerEmail && (
                       <p className="mt-1 text-xs text-muted">
@@ -922,6 +1003,12 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   </div>
                   <div className={styles.lineEnd}>
                     <span className={styles.linePrice}>{price(item.amount)}</span>
+                    {(item.quantity ?? 1) > 1 && item.unitAmount && (
+                      <span className="text-xs text-muted">
+                        {new Intl.NumberFormat(fa ? "fa-IR" : "en-US").format(item.quantity ?? 1)} ×{" "}
+                        {price(item.unitAmount)}
+                      </span>
+                    )}
                     {item.discountShare && Number(item.discountShare) > 0 && (
                       <span className="text-xs text-muted">
                         {fa ? "سهم تخفیف: " : "Discount: "}

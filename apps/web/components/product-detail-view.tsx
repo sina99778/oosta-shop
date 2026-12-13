@@ -7,7 +7,7 @@ import { brandThemeFor } from "@/lib/brand-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
-import { api, assetUrl, productImageUrl } from "@/lib/api";
+import { ApiError, api, assetUrl, productImageUrl } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/api-error-message";
 import { notifyCartChanged } from "@/lib/cart-events";
 import { addGuestCartItem } from "@/lib/guest-cart";
@@ -154,6 +154,7 @@ export function ProductDetailView({
   );
   const tab = selectedTab ?? (hashReviews ? "reviews" : "description");
   const [buying, setBuying] = useState(false);
+  const [qty, setQty] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [buyError, setBuyError] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState<string | null>(null);
@@ -214,6 +215,11 @@ export function ProductDetailView({
         )
       : undefined;
   const localeFa = locale === "fa";
+  const maxQty =
+    plan && !plan.quoteRequired && plan.source !== "SUPPLIER"
+      ? Math.min(10, Math.max(1, plan.availableStock))
+      : 1;
+  const selectedQty = Math.min(Math.max(1, qty), maxQty);
   const trustSummary = plan
     ? planTrustSummary(plan, locale, { cardToCard: Boolean(payment?.cardToCard) })
     : null;
@@ -304,6 +310,7 @@ export function ProductDetailView({
 
   function selectPlan(id: string | null) {
     setSelectedPlan(id);
+    setQty(1);
     setBuyError(null);
     setAddedToCart(false);
     if (id) trackStorefrontStep("plan_selected");
@@ -353,7 +360,11 @@ export function ProductDetailView({
         if (!token) return;
         await api.post(
           "/cart/items",
-          { planId: plan.id, ...(customerEmail ? { customerEmail } : {}) },
+          {
+            planId: plan.id,
+            ...(plan.source !== "SUPPLIER" ? { quantity: selectedQty } : {}),
+            ...(customerEmail ? { customerEmail } : {}),
+          },
           token,
         );
         notifyCartChanged();
@@ -362,10 +373,24 @@ export function ProductDetailView({
       trackStorefrontStep("add_to_cart");
       const valueIrr = plan.quoteRequired
         ? plan.indicativePrice?.amount
-        : plan.effectivePrice * (plan.currency === "IRT" ? 10 : 1);
+        : plan.effectivePrice * selectedQty * (plan.currency === "IRT" ? 10 : 1);
       trackGaAddToCart(product.slug, valueIrr);
     } catch (error) {
-      setBuyError(apiErrorMessage(error, locale, dict.common.somethingWrong));
+      if (error instanceof ApiError && error.code === "INSUFFICIENT_STOCK") {
+        setBuyError(
+          localeFa
+            ? "موجودی این پلن برای تعداد انتخاب‌شده کافی نیست."
+            : "Not enough stock available for the selected quantity.",
+        );
+      } else if (error instanceof ApiError && error.code === "SUPPLIER_SINGLE_UNIT") {
+        setBuyError(
+          localeFa
+            ? "از پلن‌های تأمین‌کننده فقط ۱ عدد در هر ردیف قابل خرید است."
+            : "Supplier plans are limited to one unit per item.",
+        );
+      } else {
+        setBuyError(apiErrorMessage(error, locale, dict.common.somethingWrong));
+      }
     } finally {
       setBuying(false);
     }
@@ -719,6 +744,42 @@ export function ProductDetailView({
                           ? "بعد از تأیید پرداخت، دعوت‌نامه فعال‌سازی مستقیم به همین ایمیل فرستاده می‌شه."
                           : "After payment approval, the activation invite is sent automatically to this email."}
                       </p>
+                    </div>
+                  )}
+                  {user && maxQty > 1 && (
+                    <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-border bg-surface/60 px-3 py-2">
+                      <span className="text-sm font-medium text-foreground">
+                        {localeFa ? "تعداد" : "Quantity"}
+                      </span>
+                      <div
+                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1"
+                        role="group"
+                        aria-label={localeFa ? "تعداد سفارش" : "Order quantity"}
+                      >
+                        <button
+                          type="button"
+                          className="grid size-9 place-items-center rounded-md text-base font-bold text-foreground hover:bg-surface disabled:opacity-40"
+                          disabled={buying || selectedQty <= 1}
+                          aria-label={localeFa ? "کاهش تعداد" : "Decrease quantity"}
+                          onClick={() => setQty((prev) => Math.max(1, Math.min(prev, maxQty) - 1))}
+                        >
+                          −
+                        </button>
+                        <span className="min-w-8 text-center text-sm font-bold text-foreground">
+                          {selectedQty.toLocaleString(localeFa ? "fa-IR" : "en-US")}
+                        </span>
+                        <button
+                          type="button"
+                          className="grid size-9 place-items-center rounded-md text-base font-bold text-foreground hover:bg-surface disabled:opacity-40"
+                          disabled={buying || selectedQty >= maxQty}
+                          aria-label={localeFa ? "افزایش تعداد" : "Increase quantity"}
+                          onClick={() =>
+                            setQty((prev) => Math.min(maxQty, Math.max(1, prev) + 1))
+                          }
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
                   )}
                   <ProductPurchaseAction

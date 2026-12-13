@@ -1,0 +1,1 @@
+ALTER TABLE "cart_lines" ADD COLUMN "quantity" INTEGER NOT NULL DEFAULT 1;

@@ -365,16 +365,18 @@ export function allocateOrderAmounts(
   });
 }
 export function cartRevision(
-  items: { line: { id: string }; price: Prisma.Decimal; quoteId?: string }[],
+  items: { line: { id: string; quantity?: number }; price: Prisma.Decimal; quoteId?: string }[],
 ) {
   return createHash("sha256")
     .update(
       JSON.stringify(
         items
           .map(({ line, price, quoteId }) =>
-            quoteId ? [line.id, price.toString(), quoteId] : [line.id, price.toString()],
+            quoteId
+              ? [line.id, line.quantity ?? 1, price.toString(), quoteId]
+              : [line.id, line.quantity ?? 1, price.toString()],
           )
-          .sort(([a], [b]) => a.localeCompare(b)),
+          .sort(([a], [b]) => String(a).localeCompare(String(b))),
       ),
     )
     .digest("hex");

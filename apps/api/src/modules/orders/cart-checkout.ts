@@ -162,9 +162,11 @@ export async function createInternalCartOrder(
           throw cartChanged();
         const rawPrice = cartPlanPrice(plan);
         const rawBasePrice = plan.price;
-        const price = currency === "IRR" ? toIrr(rawPrice, plan.currency) : rawPrice;
-        const basePrice = currency === "IRR" ? toIrr(rawBasePrice, plan.currency) : rawBasePrice;
-        return { line, plan, price, basePrice };
+        const unitPrice = currency === "IRR" ? toIrr(rawPrice, plan.currency) : rawPrice;
+        const unitBasePrice = currency === "IRR" ? toIrr(rawBasePrice, plan.currency) : rawBasePrice;
+        const price = unitPrice.mul(line.quantity);
+        const basePrice = unitBasePrice.mul(line.quantity);
+        return { line, plan, unitPrice, unitBasePrice, price, basePrice };
       }),
     );
     const subtotal = items.reduce((sum, item) => sum.add(item.price), new Prisma.Decimal(0));
@@ -213,14 +215,26 @@ export async function createInternalCartOrder(
     const snappPayload =
       method === "snapppay"
         ? buildSnappPayCartPayload({
-            items: items.map(({ plan, price }, idx) => ({
+            // SnappPay expects each item at its list price and every reduction (product sale
+            // price and discount code) in discountAmount.
+            items: items.map(({ line, plan, unitPrice, unitBasePrice }, idx) => ({
               id: idx + 1,
               name: `${plan.product.name} - ${plan.label}`,
               category: plan.product.category?.name ?? "Digital",
-              amountIrr: Math.round(Number(price)),
-              count: 1,
+              amountIrr: Math.round(Number(unitBasePrice.gt(unitPrice) ? unitBasePrice : unitPrice)),
+              count: line.quantity,
             })),
-            discountAmountIrr: Math.round(Number(invoice.discount)),
+            discountAmountIrr:
+              Math.round(Number(invoice.discount)) +
+              items.reduce(
+                (sum, { line, unitPrice, unitBasePrice }) =>
+                  sum +
+                  (unitBasePrice.gt(unitPrice)
+                    ? (Math.round(Number(unitBasePrice)) - Math.round(Number(unitPrice))) *
+                      line.quantity
+                    : 0),
+                0,
+              ),
           })
         : null;
     if (snappPayload && amountIrr !== null && snappPayload.amount !== amountIrr) {
@@ -269,14 +283,18 @@ export async function createInternalCartOrder(
         },
         ...(blu ? { bluInvoiceKey: blu.bluInvoiceKey } : {}),
         items: {
-          create: items.map(({ plan }, index) => {
+          create: items.map(({ line, plan }, index) => {
             const lineTotal = allocations[index];
+            const qty = line.quantity;
             return {
               ...(snappItemIds ? { id: snappItemIds[index] } : {}),
               productId: plan.productId,
               planId: plan.id,
-              quantity: 1,
-              unitPrice: lineTotal,
+              quantity: qty,
+              unitPrice:
+                qty > 1
+                  ? lineTotal.div(qty).toDecimalPlaces(currency === "IRR" ? 0 : 2)
+                  : lineTotal,
               lineTotal,
               planSnapshot: {
                 label: plan.label,
@@ -304,12 +322,13 @@ export async function createInternalCartOrder(
         },
         data: { cartLineId: null, orderItemId: item.id },
       });
-      // A cart saved before this release may already own a reserved unit.
-      if (held.count > 1) throw cartChanged();
-      if (!held.count)
+      const needed = source.line.quantity;
+      // A cart saved before this release may already own reserved unit(s).
+      if (held.count > needed) throw cartChanged();
+      if (held.count < needed)
         await claimAvailableStock(
           tx,
-          { ...item, quantity: 1, productId: source.plan.productId },
+          { ...item, quantity: needed - held.count, productId: source.plan.productId },
           "RESERVED",
         );
     }
@@ -346,10 +365,10 @@ export async function createInternalCartOrder(
         start: true,
         paidWithWallet: false,
         cellNumber: resolvedCell,
-        basketItems: items.map(({ plan }) => ({
+        basketItems: items.map(({ line, plan }) => ({
           productCode: plan.id,
           brand: plan.product.name,
-          count: 1,
+          count: line.quantity,
         })),
         snappPayload,
       };

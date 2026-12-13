@@ -85,21 +85,26 @@ async function readLine(userId: string, lineId: string) {
 }
 async function availablePlans(lines: Line[]) {
   const planIds = lines
-    .filter((line) => line.plan.source !== "SUPPLIER" && line._count.inventory !== 1)
+    .filter((line) => line.plan.source !== "SUPPLIER")
     .map((line) => line.planId);
-  if (!planIds.length) return new Set<string>();
+  if (!planIds.length) return new Map<string, number>();
   const stock = await prisma.inventoryItem.groupBy({
     by: ["planId"],
     where: { planId: { in: planIds }, status: "AVAILABLE" },
+    _count: { _all: true },
   });
-  return new Set(stock.flatMap(({ planId }) => planId ?? []));
+  return new Map(stock.flatMap((row) => (row.planId ? [[row.planId, row._count._all] as const] : [])));
 }
 
-function hasInternalStock(line: Line, available: Set<string>) {
-  return line._count.inventory === 1 || available.has(line.planId);
+function availableStockForLine(line: Line, available: Map<string, number>) {
+  return line._count.inventory + (available.get(line.planId) ?? 0);
 }
 
-async function preview(line: Line, available: Set<string>) {
+function hasInternalStock(line: Line, available: Map<string, number>) {
+  return availableStockForLine(line, available) >= line.quantity;
+}
+
+async function preview(line: Line, available: Map<string, number>) {
   if (
     !(await isCartPlanAvailable(prisma, line.userId, line.plan)) ||
     line.signature !== cartSignature(line.plan)
@@ -134,9 +139,11 @@ cartRouter.use(authenticate, (req, _res, next) => {
   next();
 });
 cartRouter.get("/count", async (req, res) => {
-  const count = await prisma.cartLine.count({
+  const countAgg = await prisma.cartLine.aggregate({
+    _sum: { quantity: true },
     where: { userId: req.user!.id, orderId: null, expiresAt: { gt: new Date() } },
   });
+  const count = countAgg._sum.quantity ?? 0;
   res.setHeader("Cache-Control", "private, no-store");
   res.json({ count });
 });
@@ -151,6 +158,12 @@ cartRouter.get("/", async (req, res) => {
     lines: await Promise.all(
       lines.map(async (line) => ({
         id: line.id,
+        planId: line.planId,
+        quantity: line.quantity,
+        maxQuantity:
+          line.plan.source === "SUPPLIER"
+            ? 1
+            : Math.min(CART_LIMIT, availableStockForLine(line, available)),
         expiresAt: line.expiresAt,
         currency: line.currency,
         savedAmount: line.amount.toString(),
@@ -176,6 +189,8 @@ cartRouter.post(
     body: z
       .object({
         planId: id,
+        quantity: z.coerce.number().int().min(1).max(CART_LIMIT).optional(),
+        setQuantity: z.boolean().optional(),
         renewalOrderItemId: id.optional(),
         expectedCustomerId: id.optional(),
         customerEmail: emailField.optional(),
@@ -188,6 +203,8 @@ cartRouter.post(
     if (expectedCustomerId && expectedCustomerId !== userId)
       throw new AppError(403, "CART_SESSION_CHANGED", "Customer session changed");
     const idOfPlan: string = req.body.planId;
+    const requestedQuantity: number | undefined = req.body.quantity;
+    const setQuantity = req.body.setQuantity === true;
     const renewalOrderItemId: string | undefined = req.body.renewalOrderItemId;
     const requestedEmail: string | undefined = req.body.customerEmail;
     if (renewalOrderItemId)
@@ -202,6 +219,12 @@ cartRouter.post(
       !(await isCartPlanAvailable(prisma, userId, current))
     )
       throw unavailable();
+    if (current.source === "SUPPLIER" && (requestedQuantity ?? 1) > 1)
+      throw new AppError(
+        409,
+        "SUPPLIER_SINGLE_UNIT",
+        "Supplier plans are limited to one unit per item",
+      );
     const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
     let inviteEmail: string | null = null;
     if (current.source === "SUPPLIER") {
@@ -244,6 +267,12 @@ cartRouter.post(
         signature !== cartSignature(plan)
       )
         throw cartChanged();
+      if (plan.source === "SUPPLIER" && (requestedQuantity ?? 1) > 1)
+        throw new AppError(
+          409,
+          "SUPPLIER_SINGLE_UNIT",
+          "Supplier plans are limited to one unit per item",
+        );
       if (renewalOrderItemId) await assertRenewalCartPlan(tx, userId, renewalOrderItemId, idOfPlan);
       const existing = await tx.cartLine.findUnique({
         where: { userId_planId: { userId, planId: idOfPlan } },
@@ -259,29 +288,74 @@ cartRouter.post(
             throw new AppError(409, "ORDER_IN_PROGRESS", "This item already has an open order");
         }
         if (!locked.orderId && locked.expiresAt > new Date()) {
-          if (inviteEmail && locked.customerEmail !== inviteEmail)
-            return tx.cartLine.update({
-              where: { id: locked.id },
-              data: { customerEmail: inviteEmail },
-            });
-          return locked;
+          if ((requestedQuantity === undefined && !setQuantity) || plan.source === "SUPPLIER") {
+            if (inviteEmail && locked.customerEmail !== inviteEmail)
+              return tx.cartLine.update({
+                where: { id: locked.id },
+                data: { customerEmail: inviteEmail },
+              });
+            return locked;
+          }
+          const nextQty = setQuantity
+            ? (requestedQuantity ?? locked.quantity)
+            : locked.quantity + (requestedQuantity ?? 1);
+          const otherCountAgg = await tx.cartLine.aggregate({
+            _sum: { quantity: true },
+            where: { userId, orderId: null, id: { not: locked.id } },
+          });
+          if ((otherCountAgg._sum.quantity ?? 0) + nextQty > CART_LIMIT)
+            throw new AppError(409, "CART_FULL", "The cart supports up to ten items");
+          const [availCount, heldCount] = await Promise.all([
+            tx.inventoryItem.count({
+              where: { planId: plan.id, productId: plan.productId, status: "AVAILABLE" },
+            }),
+            tx.inventoryItem.count({
+              where: { cartLineId: locked.id, status: "RESERVED" },
+            }),
+          ]);
+          if (availCount + heldCount < nextQty)
+            throw new AppError(
+              409,
+              "INSUFFICIENT_STOCK",
+              "Not enough available stock for this quantity",
+            );
+          return tx.cartLine.update({
+            where: { id: locked.id },
+            data: {
+              quantity: nextQty,
+              ...(inviteEmail && locked.customerEmail !== inviteEmail
+                ? { customerEmail: inviteEmail }
+                : {}),
+            },
+          });
         }
         released = await releaseCartLine(tx, locked.id);
       }
-      if ((await tx.cartLine.count({ where: { userId, orderId: null } })) >= CART_LIMIT)
+      const createQty = requestedQuantity ?? 1;
+      const currentCountAgg = await tx.cartLine.aggregate({
+        _sum: { quantity: true },
+        where: { userId, orderId: null },
+      });
+      if ((currentCountAgg._sum.quantity ?? 0) + createQty > CART_LIMIT)
         throw new AppError(409, "CART_FULL", "The cart supports up to ten items");
       if (
         plan.source !== "SUPPLIER" &&
-        !(await tx.inventoryItem.findFirst({
+        (await tx.inventoryItem.count({
           where: { planId: plan.id, productId: plan.productId, status: "AVAILABLE" },
-          select: { id: true },
-        }))
+        })) < createQty
       )
-        throw unavailable();
+        throw createQty > 1
+          ? new AppError(
+              409,
+              "INSUFFICIENT_STOCK",
+              "Not enough available stock for this quantity",
+            )
+          : unavailable();
       return tx.cartLine.create({
         data: {
           userId,
           planId: idOfPlan,
+          quantity: createQty,
           signature,
           customerEmail: inviteEmail,
           expiresAt: new Date(Date.now() + CART_LIFETIME),
@@ -291,7 +365,7 @@ cartRouter.post(
       });
     });
     if (released) invalidateCatalogCache();
-    res.status(201).json({ id: line.id, expiresAt: line.expiresAt });
+    res.status(201).json({ id: line.id, quantity: line.quantity, expiresAt: line.expiresAt });
   },
 );
 cartRouter.delete("/items/:id", validate({ params }), async (req, res) => {
@@ -311,7 +385,7 @@ cartRouter.post(
     const extras: string[] = req.body.extraIds ?? [];
     if (extras.includes(line.id)) throw cartChanged();
     const lines = [line, ...(await Promise.all(extras.map((id) => readLine(line.userId, id))))];
-    if (lines.length > CART_LIMIT) throw cartChanged();
+    if (lines.reduce((sum, item) => sum + item.quantity, 0) > CART_LIMIT) throw cartChanged();
     const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
     const privateStock = lines.some((item) => !item.plan.isActive);
     const [availability, available] = await Promise.all([
@@ -350,12 +424,14 @@ cartRouter.post(
     }
     const items = lines.map((item) => {
       const firm = firms.get(item.id);
-      const rawPrice = firm ? new Prisma.Decimal(firm.amount) : cartPlanPrice(item.plan);
-      const rawBasePrice = firm ? new Prisma.Decimal(firm.amount) : item.plan.price;
-      const price = currency === "IRR" ? toIrr(rawPrice, item.currency) : rawPrice;
-      const basePrice = currency === "IRR" ? toIrr(rawBasePrice, item.currency) : rawBasePrice;
+      const rawUnit = firm ? new Prisma.Decimal(firm.amount) : cartPlanPrice(item.plan);
+      const rawBaseUnit = firm ? new Prisma.Decimal(firm.amount) : item.plan.price;
+      const unitPrice = currency === "IRR" ? toIrr(rawUnit, item.currency) : rawUnit;
+      const unitBasePrice = currency === "IRR" ? toIrr(rawBaseUnit, item.currency) : rawBaseUnit;
+      const price = unitPrice.mul(item.quantity);
+      const basePrice = unitBasePrice.mul(item.quantity);
       const saved = currency === "IRR" ? toIrr(item.amount, item.currency) : item.amount;
-      return { line: item, firm, price, basePrice, saved };
+      return { line: item, firm, unitPrice, price, basePrice, saved };
     });
     const subtotal = items.reduce((total, item) => total.add(item.price), new Prisma.Decimal(0));
     const baseSubtotal = items.reduce(
@@ -407,19 +483,21 @@ cartRouter.post(
       invoice: {
         id: line.id,
         currency,
-        items: items.map(({ line: item, firm, price, saved }, index) => {
+        items: items.map(({ line: item, firm, unitPrice, price, saved }, index) => {
           const netAmount = netAmounts[index];
           return {
             id: item.id,
             product: item.plan.product.name,
             label: item.plan.label,
+            quantity: item.quantity,
+            unitAmount: unitPrice.toString(),
             supplier: item.plan.source === "SUPPLIER",
             ...(item.customerEmail ? { customerEmail: item.customerEmail } : {}),
             ...(firm ? { quoteId: firm.id } : {}),
             amount: price.toString(),
             discountShare: price.sub(netAmount).toString(),
             netAmount: netAmount.toString(),
-            notice: cartNotice(saved, price, currency),
+            notice: cartNotice(saved, unitPrice, currency),
           };
         }),
         subtotal: subtotal.toString(),
