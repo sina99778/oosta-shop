@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/api-error-message";
 import { formatPrice } from "@/lib/format";
@@ -25,6 +25,12 @@ type SnappStatusResponse = {
     amount: number | null;
     error?: string;
   } | null;
+  payload?: {
+    cartList?: Array<{
+      cartItems?: Array<{ id: number; count: number; amount: number }>;
+    }>;
+  } | null;
+  itemMap?: Record<string, number> | null;
 };
 
 export function SnappPayOrderActions({
@@ -44,22 +50,74 @@ export function SnappPayOrderActions({
     token,
   );
 
-  const [removeIds, setRemoveIds] = useState<string[]>([]);
+  const [removeCounts, setRemoveCounts] = useState<Record<string, number>>({});
   const [discountToman, setDiscountToman] = useState("");
   const [confirmAction, setConfirmAction] = useState<"update" | "cancel" | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [feedback, setFeedback] = useState<{ tone: "good" | "danger"; text: string } | null>(null);
 
-  const activeItems = order.items.filter((item) => item.lineTotal > 0);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const activeItems = order.items.filter((item) => item.lineTotal > (item.refundedAmount ?? 0));
+  const removedItems = order.items.filter((item) => item.lineTotal <= (item.refundedAmount ?? 0));
   const canMutate = ["PAID", "PAID_PENDING_FULFILLMENT"].includes(order.paymentStatus);
 
-  function toggleRemove(itemId: string) {
+  const snappCartItems = data?.payload?.cartList?.[0]?.cartItems ?? [];
+  const liveCountOf = (item: AdminOrderDetail["items"][number]) => {
+    const snappId = data?.itemMap?.[item.id];
+    const entry = snappId !== undefined ? snappCartItems.find((c) => c.id === snappId) : undefined;
+    return entry?.count ?? item.quantity;
+  };
+  const remainingNetOf = (item: AdminOrderDetail["items"][number]) =>
+    Math.max(0, Math.round(item.lineTotal - (item.refundedAmount ?? 0)));
+
+  function setItemRemoveCount(itemId: string, nextCount: number) {
     setConfirmAction(null);
-    setRemoveIds((prev) =>
-      prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId],
-    );
+    setRemoveCounts((prev) => {
+      if (nextCount <= 0) {
+        const copy = { ...prev };
+        delete copy[itemId];
+        return copy;
+      }
+      return { ...prev, [itemId]: nextCount };
+    });
   }
+
+  const removeItemIds: string[] = [];
+  const removeQuantities: Record<string, number> = {};
+  let removedValueIrr = 0;
+  let remainingUnitsAfter = 0;
+  for (const item of activeItems) {
+    const liveCount = liveCountOf(item);
+    const chosen = Math.min(liveCount, Math.max(0, removeCounts[item.id] ?? 0));
+    remainingUnitsAfter += liveCount - chosen;
+    if (chosen <= 0) continue;
+    const remNet = remainingNetOf(item);
+    if (chosen >= liveCount) {
+      removeItemIds.push(item.id);
+      removedValueIrr += remNet;
+    } else {
+      removeQuantities[item.id] = chosen;
+      removedValueIrr += Math.min(remNet - 10, Math.round(remNet / liveCount) * chosen);
+    }
+  }
+  const extraToman = Math.max(0, Math.trunc(Number(discountToman.trim() || "0")) || 0);
+  const extraReductionIrr = extraToman * 10;
+  const currentOrderIrr = Math.round(data?.amountIrr ?? order.totalAmount);
+  const predictedTotalIrr = currentOrderIrr - removedValueIrr - extraReductionIrr;
+  const hasUpdateChange =
+    removeItemIds.length > 0 || Object.keys(removeQuantities).length > 0 || extraReductionIrr > 0;
+  const canSubmitUpdate =
+    hasUpdateChange &&
+    remainingUnitsAfter > 0 &&
+    predictedTotalIrr > 0 &&
+    predictedTotalIrr < currentOrderIrr;
 
   async function copyToken() {
     if (!data?.paymentToken) return;
@@ -76,21 +134,20 @@ export function SnappPayOrderActions({
     setBusy(true);
     setFeedback(null);
     try {
-      const extraToman = Number(discountToman.trim() || "0");
       await api.post(
         `/admin/orders/${order.id}/snapppay/update`,
         {
           confirm: true,
-          ...(removeIds.length ? { removeItemIds: removeIds } : {}),
-          ...(Number.isFinite(extraToman) && extraToman > 0
-            ? { additionalDiscountToman: Math.trunc(extraToman) }
-            : {}),
+          ...(removeItemIds.length ? { removeItemIds } : {}),
+          ...(Object.keys(removeQuantities).length ? { removeQuantities } : {}),
+          ...(extraToman > 0 ? { additionalDiscountToman: extraToman } : {}),
         },
         token,
       );
-      setRemoveIds([]);
+      setRemoveCounts({});
       setDiscountToman("");
       setConfirmAction(null);
+      setCooldown(30);
       setFeedback({
         tone: "good",
         text: fa
@@ -209,22 +266,75 @@ export function SnappPayOrderActions({
                     : "Updated amount must be strictly less than current order amount."}
                 </p>
 
-                {activeItems.length > 1 && (
-                  <div className="grid gap-1.5">
-                    {activeItems.map((item) => (
-                      <label key={item.id} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={removeIds.includes(item.id)}
-                          onChange={() => toggleRemove(item.id)}
-                          disabled={busy}
-                        />
-                        <span>
-                          {fa ? "حذف قلم:" : "Remove item:"} {item.product.name} ({item.plan.label}) —{" "}
-                          {formatPrice(item.lineTotal, order.currency, locale)}
-                        </span>
-                      </label>
+                {cooldown > 0 && (
+                  <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium">
+                    {fa
+                      ? `طبق قانون اسنپ‌پی، بین دو آپدیت حداقل ۳۰ ثانیه فاصله لازم است (${cooldown.toLocaleString("fa-IR")} ثانیه مانده).`
+                      : `Wait at least 30s between Snapp! Pay updates (${cooldown}s remaining).`}
+                  </p>
+                )}
+
+                {removedItems.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 text-xs text-muted">
+                    <span>{fa ? "اقلام حذف‌شده قبلی:" : "Previously removed:"}</span>
+                    {removedItems.map((item) => (
+                      <Badge key={item.id} tone="default">
+                        {item.product.name} ({item.plan.label})
+                      </Badge>
                     ))}
+                  </div>
+                )}
+
+                {activeItems.length > 0 && (
+                  <div className="grid gap-2">
+                    {activeItems.map((item) => {
+                      const liveCount = liveCountOf(item);
+                      const chosen = Math.min(liveCount, Math.max(0, removeCounts[item.id] ?? 0));
+                      const remNet = remainingNetOf(item);
+                      if (liveCount > 1) {
+                        return (
+                          <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span>
+                              {item.product.name} ({item.plan.label}) —{" "}
+                              {liveCount.toLocaleString(fa ? "fa-IR" : "en-US")} {fa ? "عدد" : "pcs"} (
+                              {formatPrice(remNet, order.currency, locale)})
+                            </span>
+                            <select
+                              aria-label={fa ? `تعداد حذف ${item.product.name}` : `Remove units of ${item.product.name}`}
+                              className="min-h-10 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground"
+                              value={chosen}
+                              disabled={busy}
+                              onChange={(e) => setItemRemoveCount(item.id, Number(e.target.value))}
+                            >
+                              <option value={0}>{fa ? "بدون تغییر (۰)" : "Keep all (0)"}</option>
+                              {Array.from({ length: liveCount - 1 }, (_, i) => i + 1).map((k) => (
+                                <option key={k} value={k}>
+                                  {fa ? `حذف ${k.toLocaleString("fa-IR")} عدد` : `Remove ${k}`}
+                                </option>
+                              ))}
+                              <option value={liveCount}>
+                                {fa ? `حذف کامل (${liveCount.toLocaleString("fa-IR")} عدد)` : `Remove all (${liveCount})`}
+                              </option>
+                            </select>
+                          </div>
+                        );
+                      }
+                      if (activeItems.length === 1) return null;
+                      return (
+                        <label key={item.id} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={chosen === 1}
+                            onChange={() => setItemRemoveCount(item.id, chosen === 1 ? 0 : 1)}
+                            disabled={busy}
+                          />
+                          <span>
+                            {fa ? "حذف قلم:" : "Remove item:"} {item.product.name} ({item.plan.label}) —{" "}
+                            {formatPrice(remNet, order.currency, locale)}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -250,15 +360,28 @@ export function SnappPayOrderActions({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={
-                      busy ||
-                      (removeIds.length === 0 && !(Number(discountToman.trim() || "0") > 0))
-                    }
+                    disabled={busy || !canSubmitUpdate}
                     onClick={() => setConfirmAction("update")}
                   >
                     {fa ? "ارسال درخواست Update" : "Request Update"}
                   </Button>
                 </div>
+
+                {hasUpdateChange && (
+                  <p className="text-xs text-muted">
+                    {remainingUnitsAfter === 0
+                      ? fa
+                        ? "برای حذف تمام اقلام باقی‌مانده باید از دکمهٔ «لغو سفارش (Cancel)» استفاده کنید."
+                        : "At least one unit must remain; use Cancel to refund the entire order."
+                      : predictedTotalIrr <= 0
+                        ? fa
+                          ? "مبلغ جدید باید بیشتر از صفر باشد؛ برای بازگشت کامل از Cancel استفاده کنید."
+                          : "Updated amount must stay positive; use Cancel for a full refund."
+                        : fa
+                          ? `مبلغ جدید پس از بروزرسانی: ${formatPrice(predictedTotalIrr, order.currency, locale)} (مبلغ بازگشتی: ${formatPrice(currentOrderIrr - predictedTotalIrr, order.currency, locale)})`
+                          : `New total after update: ${formatPrice(predictedTotalIrr, order.currency, locale)} (refund: ${formatPrice(currentOrderIrr - predictedTotalIrr, order.currency, locale)})`}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">

@@ -31,12 +31,18 @@ const updateSchema = z
   .object({
     confirm: z.literal(true),
     removeItemIds: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+    removeQuantities: z
+      .record(z.string().trim().min(1).max(100), z.coerce.number().int().min(1).max(20))
+      .optional(),
     additionalDiscountToman: z.coerce.number().int().min(0).max(500_000_000).optional(),
   })
   .strict()
   .refine(
-    (v) => (v.removeItemIds && v.removeItemIds.length > 0) || (v.additionalDiscountToman ?? 0) > 0,
-    "Select at least one item to remove or a positive discount reduction",
+    (v) =>
+      (v.removeItemIds && v.removeItemIds.length > 0) ||
+      (v.removeQuantities && Object.keys(v.removeQuantities).length > 0) ||
+      (v.additionalDiscountToman ?? 0) > 0,
+    "Select at least one item to remove, reduce a quantity, or enter a positive discount reduction",
   );
 
 const sessionOnly: RequestHandler = (req, _res, next) => {
@@ -109,6 +115,7 @@ snapppayAdminRouter.get(
       amountIrr: Math.round(Number(order.totalAmount)),
       gateway,
       payload: readSnappPayload(metadata),
+      itemMap: readSnappItemMap(metadata),
     });
   },
 );
@@ -254,9 +261,13 @@ snapppayAdminRouter.post(
         }
 
         const removeSet = new Set(body.removeItemIds ?? []);
+        const removeQtyMap = body.removeQuantities ?? {};
         const activeItems = order.items.filter((item) => item.refundedAmount.lt(item.lineTotal));
-        const removedItems = activeItems.filter((item) => removeSet.has(item.id));
-        if (removeSet.size > 0 && removedItems.length !== removeSet.size) {
+        const activeIds = new Set(activeItems.map((item) => item.id));
+        if (
+          [...removeSet].some((id) => !activeIds.has(id)) ||
+          Object.keys(removeQtyMap).some((id) => !activeIds.has(id))
+        ) {
           throw new AppError(
             400,
             "SNAPPPAY_UPDATE_INVALID",
@@ -264,17 +275,17 @@ snapppayAdminRouter.post(
           );
         }
 
-        const survivingItems = activeItems.filter((item) => !removeSet.has(item.id));
-        if (!survivingItems.length) {
-          throw new AppError(
-            409,
-            "SNAPPPAY_UPDATE_INVALID",
-            "At least one item must remain; use cancel to refund the full order",
-          );
-        }
-        const survivingCartItems = survivingItems.map((item) => {
+        const survivingCartItems: SnappPayCartPayload["cartList"][number]["cartItems"] = [];
+        const fullRemovals: typeof activeItems = [];
+        const partialUpdates: { item: (typeof activeItems)[number]; deltaIrr: number; unitsToRemove: number }[] = [];
+        let removedNetIrr = 0;
+
+        for (const item of activeItems) {
           const snappId = itemMap[item.id];
-          const entry = currentCart.cartItems.find((candidate) => candidate.id === snappId);
+          const entry =
+            snappId !== undefined
+              ? currentCart.cartItems.find((candidate) => candidate.id === snappId)
+              : undefined;
           if (snappId === undefined || !entry) {
             throw new AppError(
               409,
@@ -282,13 +293,39 @@ snapppayAdminRouter.post(
               "SnappPay cart does not match the order items",
             );
           }
-          return entry;
-        });
+          const unitsToRemove = removeSet.has(item.id)
+            ? entry.count
+            : (removeQtyMap[item.id] ?? 0);
+          if (unitsToRemove < 0 || unitsToRemove > entry.count) {
+            throw new AppError(
+              400,
+              "SNAPPPAY_UPDATE_INVALID",
+              "Cannot remove more units than remain on the order item",
+            );
+          }
+          const remainingNetIrr = Math.round(Number(item.lineTotal) - Number(item.refundedAmount));
+          if (unitsToRemove === 0) {
+            survivingCartItems.push(entry);
+          } else if (unitsToRemove < entry.count) {
+            const unitNetIrr = Math.round(remainingNetIrr / entry.count);
+            const deltaIrr = Math.min(remainingNetIrr - 10, unitNetIrr * unitsToRemove);
+            survivingCartItems.push({ ...entry, count: entry.count - unitsToRemove });
+            partialUpdates.push({ item, deltaIrr, unitsToRemove });
+            removedNetIrr += deltaIrr;
+          } else {
+            fullRemovals.push(item);
+            removedNetIrr += remainingNetIrr;
+          }
+        }
 
-        const removedNetIrr = removedItems.reduce(
-          (sum, item) => sum + Math.round(Number(item.lineTotal)),
-          0,
-        );
+        if (!survivingCartItems.length) {
+          throw new AppError(
+            409,
+            "SNAPPPAY_UPDATE_INVALID",
+            "At least one item must remain; use cancel to refund the full order",
+          );
+        }
+
         const extraReductionIrr = Math.round((body.additionalDiscountToman ?? 0) * 10);
         const currentAmountIrr = Math.round(Number(order.totalAmount));
         const amountIrr = currentAmountIrr - removedNetIrr - extraReductionIrr;
@@ -343,18 +380,39 @@ snapppayAdminRouter.post(
 
         const now = new Date();
         let released = 0;
-        if (removedItems.length) {
+        if (fullRemovals.length) {
           const resRel = await tx.inventoryItem.updateMany({
-            where: { orderItemId: { in: removedItems.map((i) => i.id) }, status: "RESERVED" },
+            where: { orderItemId: { in: fullRemovals.map((i) => i.id) }, status: "RESERVED" },
             data: { status: "AVAILABLE", orderItemId: null },
           });
-          released = resRel.count;
-          for (const rm of removedItems) {
+          released += resRel.count;
+          for (const rm of fullRemovals) {
             await tx.orderItem.update({
               where: { id: rm.id },
               data: { refundedAmount: rm.lineTotal, refundedAt: now },
             });
           }
+        }
+        for (const partial of partialUpdates) {
+          const reservedRows = await tx.inventoryItem.findMany({
+            where: { orderItemId: partial.item.id, status: "RESERVED" },
+            select: { id: true },
+            take: partial.unitsToRemove,
+          });
+          if (reservedRows.length) {
+            const rel = await tx.inventoryItem.updateMany({
+              where: { id: { in: reservedRows.map((r) => r.id) }, status: "RESERVED" },
+              data: { status: "AVAILABLE", orderItemId: null },
+            });
+            released += rel.count;
+          }
+          await tx.orderItem.update({
+            where: { id: partial.item.id },
+            data: {
+              refundedAmount: partial.item.refundedAmount.add(partial.deltaIrr),
+              refundedAt: now,
+            },
+          });
         }
         await tx.order.update({
           where: { id: orderId },
@@ -368,9 +426,13 @@ snapppayAdminRouter.post(
             },
           },
         });
-        // The money SnappPay returns: removed lines plus any extra reduction. An extra
+        // The money SnappPay returns: removed lines/units plus any extra reduction. An extra
         // reduction stays an order-level entry (no items): a partial line refund would hide
         // that line's credentials from the customer.
+        const touchedItems = [
+          ...fullRemovals.map((item) => item.id),
+          ...partialUpdates.map((p) => p.item.id),
+        ];
         const refund = await tx.orderRefund.create({
           data: {
             orderId,
@@ -378,8 +440,10 @@ snapppayAdminRouter.post(
             amountIrr: new Prisma.Decimal(currentAmountIrr - amountIrr),
             destination: "GATEWAY",
             reference: order.paymentRefId,
-            reason: removedItems.length ? "SnappPay update: items removed" : "SnappPay update: price reduced",
-            itemIds: removedItems.map((item) => item.id),
+            reason: touchedItems.length
+              ? "SnappPay update: items/quantities reduced"
+              : "SnappPay update: price reduced",
+            itemIds: touchedItems,
             actorId: actor.actorId,
             idempotencyKey: `snapppay-update:${orderId}:${randomUUID()}`,
           },
@@ -393,7 +457,8 @@ snapppayAdminRouter.post(
           before: { totalAmount: currentAmountIrr },
           after: {
             totalAmount: amountIrr,
-            removedItemIds: [...removeSet],
+            removedItemIds: fullRemovals.map((r) => r.id),
+            removeQuantities: removeQtyMap,
             additionalDiscountIrr: extraReductionIrr,
           },
         });
