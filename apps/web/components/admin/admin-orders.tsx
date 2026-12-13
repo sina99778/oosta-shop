@@ -163,7 +163,7 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
               return;
             }
             setInvalid(false);
-            if (raw.startsWith("#") || (/^[a-z0-9]{8,100}$/i.test(stripped) && /[a-z]/i.test(stripped))) {
+            if (raw.startsWith("#") || (/^[a-z0-9-]{8,100}$/i.test(stripped) && /[a-z]/i.test(stripped))) {
               setSearch({ kind: "q", value: stripped.toLowerCase() });
             } else {
               setSearch({ kind: "customer", value: raw });
@@ -172,7 +172,9 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
           }}
         >
           <label className={styles.searchBox}>
-            <span className="sr-only">{fa ? "شماره سفارش یا مشتری" : "Order ID or customer"}</span>
+            <span className="sr-only">
+              {fa ? "شماره سفارش، Transaction ID یا مشتری" : "Order ID, Transaction ID, or customer"}
+            </span>
             <svg
               aria-hidden="true"
               width="16"
@@ -192,8 +194,8 @@ export function AdminOrders({ locale, dict }: { locale: Locale; dict: Dictionary
               value={input}
               placeholder={
                 fa
-                  ? "شماره سفارش، ایمیل، موبایل یا نام مشتری"
-                  : "Order ID, email, phone, or customer"
+                  ? "شماره سفارش، Transaction ID، ایمیل، موبایل یا نام"
+                  : "Order ID, Transaction ID, email, phone, or name"
               }
               aria-invalid={invalid}
               aria-describedby={invalid ? "order-search-error" : undefined}

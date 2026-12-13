@@ -548,7 +548,13 @@ export async function listOrders(query: OrdersQuery) {
   const where: Prisma.OrderWhereInput = {};
   if (query.status) where.paymentStatus = query.status;
   if (query.provider) where.paymentProvider = query.provider;
-  if (query.q) where.id = query.q.length === 8 ? { endsWith: query.q } : query.q;
+  if (query.q) {
+    where.OR = [
+      { id: query.q.length === 8 ? { endsWith: query.q } : query.q },
+      { paymentRefId: { equals: query.q, mode: "insensitive" } },
+      { paymentAuthority: { equals: query.q, mode: "insensitive" } },
+    ];
+  }
   if (query.customer) {
     where.user = {
       OR: [

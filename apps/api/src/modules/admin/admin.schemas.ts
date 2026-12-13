@@ -96,7 +96,7 @@ export const inventoryQuerySchema = z.object({
 
 export const ordersQuerySchema = z.object({
   q: z.string().trim().toLowerCase().transform((q) => q.replace(/^#/, ""))
-    .pipe(z.string().regex(/^[a-z0-9]{8,100}$/)).optional(),
+    .pipe(z.string().regex(/^[a-z0-9-]{8,100}$/)).optional(),
   customer: z.string().trim().min(2).max(100).optional(),
   provider: z
     .enum([
