@@ -270,7 +270,8 @@ async function main() {
     assert.equal(tokenRequestPayload?.["amount"], 900_000);
     assert.equal(tokenRequestPayload?.["discountAmount"], 100_000);
     assert.equal(tokenRequestPayload?.["externalSourceAmount"], 0);
-    assert.equal(tokenRequestPayload?.["mobile"], "09000000000");
+    // SnappPay token API only accepts "+98" followed by 10 digits.
+    assert.equal(tokenRequestPayload?.["mobile"], "+989000000000");
     assert.match(String(tokenRequestPayload?.["returnURL"]), /\/api\/payments\/snapppay\/callback$/);
     const reqTxId = String(tokenRequestPayload?.["transactionId"]);
     assert.match(reqTxId, /^[A-Z0-9]{5,10}$/);

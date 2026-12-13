@@ -89,6 +89,24 @@ async function main() {
 
   console.log("PASS: SnappPay transactionId format, cart/discount math and verify/status/settle recovery");
 
+  // 3b. SnappPay mobile format: "+98" followed by 10 digits (token API pattern \+98\d{10}).
+  const { toSnappPayMobile } = require("../apps/api/src/modules/payments/snapppay.ts");
+  for (const [raw, want] of [
+    ["09000000000", "+989000000000"],
+    ["09121234567", "+989121234567"],
+    ["+989121234567", "+989121234567"],
+    ["00989121234567", "+989121234567"],
+    ["9121234567", "+989121234567"],
+    ["۰۹۱۲۱۲۳۴۵۶۷", "+989121234567"],
+    ["0912 123 4567", "+989121234567"],
+  ]) {
+    assert.equal(toSnappPayMobile(raw), want, raw);
+    assert.match(toSnappPayMobile(raw), /^\+98\d{10}$/);
+  }
+  for (const bad of ["", "0212345678", "+1 555 0100", "0912123456", null]) {
+    assert.equal(toSnappPayMobile(bad), null, String(bad));
+  }
+
   await relayContracts();
   console.log("PASS: SnappPay relay address parsing, TLS name, routing, timeout and fail-closed config");
 }

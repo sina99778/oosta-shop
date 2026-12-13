@@ -3,6 +3,7 @@ import type { ClientRequest, IncomingMessage, RequestOptions } from "node:http";
 import https from "node:https";
 import { env } from "../../config/env";
 import { AppError } from "../../utils/httpError";
+import { normalizeIranCellNumber } from "./digipay";
 
 export type SnappPayConfig = {
   baseUrl: string;
@@ -395,6 +396,12 @@ export async function checkSnappPayEligibility(
   return { eligible: false };
 }
 
+/** SnappPay's token API only accepts mobile numbers as `+98` followed by 10 digits. */
+export function toSnappPayMobile(raw?: string | null): string | null {
+  const local = normalizeIranCellNumber(raw);
+  return local ? `+98${local.slice(1)}` : null;
+}
+
 export async function requestSnappPayToken(
   input: SnappPayCartPayload & {
     mobile: string;
@@ -404,6 +411,10 @@ export async function requestSnappPayToken(
   },
   override?: Partial<SnappPayConfig>,
 ): Promise<{ paymentToken: string; paymentPageUrl: string }> {
+  const mobile = toSnappPayMobile(input.mobile);
+  if (!mobile) {
+    throw new AppError(400, "INVALID_CELL_NUMBER", "A valid Iranian mobile number is required for SnappPay");
+  }
   let res: SnappPayEnvelope<{ paymentToken?: string; paymentPageUrl?: string }>;
   try {
     res = await snappPayRequest("POST", "/api/online/payment/v1/token", {
@@ -412,7 +423,7 @@ export async function requestSnappPayToken(
         cartList: input.cartList,
         discountAmount: input.discountAmount,
         externalSourceAmount: input.externalSourceAmount,
-        mobile: input.mobile,
+        mobile,
         returnURL: input.returnURL,
         transactionId: input.transactionId,
         ...(input.forcedPaymentMethodTypes?.length
