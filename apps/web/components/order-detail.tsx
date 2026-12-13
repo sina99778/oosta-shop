@@ -73,6 +73,7 @@ export function OrderDetail({
     ["PENDING", "PENDING_REVIEW", "REJECTED"].includes(order.paymentStatus);
   const onlinePending =
     (order.paymentProvider === "DIGIPAY" ||
+      order.paymentProvider === "SNAPPPAY" ||
       order.paymentProvider === "ZARINPAL" ||
       order.paymentProvider === "PAYSTAR") &&
     ["PENDING", "FAILED"].includes(order.paymentStatus);
@@ -95,7 +96,11 @@ export function OrderDetail({
           ? fa
             ? "پرداخت اقساطی دیجی‌پی"
             : "DigiPay installment"
-          : order.paymentProvider === "CARD_TO_CARD"
+          : order.paymentProvider === "SNAPPPAY"
+            ? fa
+              ? "پرداخت قسطی اسنپ‌پی"
+              : "Snapp! Pay installment"
+            : order.paymentProvider === "CARD_TO_CARD"
             ? fa
               ? "کارت‌به‌کارت"
               : "Card transfer"
@@ -594,8 +599,8 @@ function PendingOnlineCancel({
     <div className="space-y-3 border-t border-border pt-3">
       <p className="text-sm leading-6 text-muted">
         {fa
-          ? "اگر پرداخت از درگاه کامل نشده است، این سفارش معلق را لغو کن تا سبد خرید و تخفیفت آزاد شود و دوباره اقدام کنی."
-          : "If gateway payment did not complete, cancel this pending order to unlock your cart and discount and try again."}
+          ? "اگه از خرید منصرف شدی یا پرداخت تو درگاه کامل نشده، این سفارش در انتظار رو لغو کن تا سبد خرید و تخفیفت آزاد بشه."
+          : "If gateway payment did not complete or you changed your mind, cancel this pending order to unlock your cart and discount."}
       </p>
       <Button variant="outline" onClick={handleCancelPending} disabled={canceling}>
         {canceling

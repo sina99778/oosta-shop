@@ -413,6 +413,14 @@ for (const type of ["manualSupplier", "cartPayment"]) {
   fixture[type].remainingMs = 1000;
   assert(render().includes("/fa/checkout/card/synthetic12345678"));
 }
+const cardFixture = fixture;
+fixture = { ...cardFixture, paymentProvider: "SNAPPPAY", paymentStatus: "PENDING" };
+const pendingSnapp = render();
+assert(pendingSnapp.includes("لغو سفارش و بازگشت به سبد خرید"));
+assert(pendingSnapp.includes("پرداخت قسطی اسنپ‌پی"));
+fixture = { ...cardFixture, paymentProvider: "SNAPPPAY", paymentStatus: "PAID" };
+assert(!render().includes("لغو سفارش و بازگشت به سبد خرید"));
+fixture = cardFixture;
 assert(render().includes("/fa/support?order=12345678#new-ticket"));
 fixture = {
   ...fixture,

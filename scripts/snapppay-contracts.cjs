@@ -2,6 +2,9 @@
 const assert = require("node:assert/strict");
 require("tsx/cjs");
 
+process.env.DATABASE_URL =
+  process.env.DATABASE_URL || "postgresql://oosta:oosta@127.0.0.1:5432/oosta";
+
 const {
   buildSnappPayCartPayload,
   generateSnappPayTransactionId,
