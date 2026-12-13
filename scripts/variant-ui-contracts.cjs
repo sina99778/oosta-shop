@@ -846,7 +846,8 @@ async function checkCartActions() {
       for (const [status, code, message] of errors) {
         api.post = async (url, body, token) => {
           assert.equal(url, "/cart/items");
-          assert.deepEqual(body, { planId: plan.id });
+          // Local plans carry the selected quantity (default 1); supplier plans stay single-unit.
+          assert.deepEqual(body, plan.source === "SUPPLIER" ? { planId: plan.id } : { planId: plan.id, quantity: 1 });
           assert.equal(token, "synthetic");
           throw new ApiError("SYNTHETIC_PRIVATE_ERROR", status, code);
         };
