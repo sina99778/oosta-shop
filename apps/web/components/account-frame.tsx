@@ -85,19 +85,54 @@ export function AccountFrame({
       <div className={styles.layout} data-account-section={section}>
         <aside className={styles.sideCard}>
           {user && (
-            <div className={styles.sideProfile}>
-              <span className={styles.sideAvatar} aria-hidden="true">
-                {initials || "•"}
-              </span>
-              <div className={styles.sideMeta}>
-                <strong>
-                  <bdi>{user.name}</bdi>
-                </strong>
-                <span>
-                  <bdi>{user.email ?? user.phone ?? ""}</bdi>
-                </span>
+            <>
+              <div className={styles.mobileProfile}>
+                <div className={styles.mobileProfileIdentity}>
+                  <span className={styles.sideAvatar} aria-hidden="true">
+                    {initials || "•"}
+                  </span>
+                  <div className={styles.sideMeta}>
+                    <strong>
+                      <bdi>{user.name}</bdi>
+                    </strong>
+                    <span>
+                      <bdi>{user.email ?? user.phone ?? ""}</bdi>
+                    </span>
+                  </div>
+                </div>
+                {logout && (
+                  <button
+                    type="button"
+                    className={styles.mobileLogout}
+                    onClick={() => void logout()}
+                  >
+                    {fa ? "خروج" : "Sign out"}
+                  </button>
+                )}
               </div>
-            </div>
+              <div className={styles.sideProfile}>
+                <span className={styles.sideAvatar} aria-hidden="true">
+                  {initials || "•"}
+                </span>
+                <div className={styles.sideMeta}>
+                  <strong>
+                    <bdi>{user.name}</bdi>
+                  </strong>
+                  <span>
+                    <bdi>{user.email ?? user.phone ?? ""}</bdi>
+                  </span>
+                  <small className={styles.sideStatusPill}>
+                    {user.recoveryEmailVerified
+                      ? fa
+                        ? "ایمیل تأییدشده"
+                        : "Verified account"
+                      : fa
+                        ? "حساب مشتری اوستا"
+                        : "Oosta account"}
+                  </small>
+                </div>
+              </div>
+            </>
           )}
           <p className={styles.navHeading}>{fa ? "حساب اوستا" : "Oosta account"}</p>
           <nav
@@ -141,13 +176,17 @@ export function AccountFrame({
                         ? fa
                           ? "پیام‌ها"
                           : "Inbox"
-                        : id === "security"
+                        : id === "reseller"
                           ? fa
-                            ? "امنیت"
-                            : "Security"
-                          : fa
-                            ? "پشتیبانی"
-                            : "Support"}
+                            ? "کیف پول"
+                            : "Wallet"
+                          : id === "security"
+                            ? fa
+                              ? "امنیت"
+                              : "Security"
+                            : fa
+                              ? "پشتیبانی"
+                              : "Support"}
                   </span>
                 )}
                 {id === "inbox" && unread > 0 && (

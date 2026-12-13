@@ -33,6 +33,7 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
   const statusMap = d.status as Record<string, string>;
   const fa = locale === "fa";
   const [filter, setFilter] = useState<"all" | "paid" | "active" | "failed">("all");
+  const [orderQuery, setOrderQuery] = useState("");
   const orders = data?.orders ?? [];
   const followUp = orders.filter((order) => followUpStates.includes(order.paymentStatus));
   const paidOrders = orders.filter((order) => order.paymentStatus === "PAID");
@@ -42,7 +43,7 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
       order.paymentStatus === "PENDING_REVIEW" ||
       order.paymentStatus === "PAID_PENDING_FULFILLMENT",
   );
-  const visible =
+  const filteredByStatus =
     filter === "active"
       ? followUp
       : filter === "paid"
@@ -50,6 +51,14 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
         : filter === "failed"
           ? failedOrders
           : orders;
+  const normalize = (value: string) =>
+    value.normalize("NFKC").replace(/[يى]/g, "ی").replace(/ك/g, "ک").toLowerCase().trim();
+  const term = normalize(orderQuery).replace(/^#/, "");
+  const visible = term
+    ? filteredByStatus.filter((order) =>
+        normalize(`${order.id} ${order.firstProductName ?? ""}`).includes(term),
+      )
+    : filteredByStatus;
   const {
     data: inbox,
     loading: inboxLoading,
@@ -179,6 +188,16 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
             </dd>
             <small>{fa ? "کدها در صندوق پیام" : "Codes are in your inbox"}</small>
           </div>
+          <div>
+            {statIcon("M2 7h20v12H2z M16 13h4 M6 7V5a2 2 0 0 1 2-2h8")}
+            <dt>{fa ? "کیف پول و نمایندگی" : "Wallet & reseller"}</dt>
+            <dd>
+              <Link href={`/${locale}/dashboard/reseller`}>
+                {fa ? "تا ۱۵٪ تخفیف" : "Up to 15% off"}
+              </Link>
+            </dd>
+            <small>{fa ? "شارژ کیف پول و ارتقای سطح" : "Top up wallet & tier"}</small>
+          </div>
         </dl>
       )}
       {hasReviewPending && (
@@ -198,21 +217,45 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
         <div className={styles.ordersHead}>
           <h2 id="account-orders-title">{d.orders}</h2>
           {orders.length > 0 && !loading && !error && (
-            <div
-              className={styles.filters}
-              role="group"
-              aria-label={fa ? "فیلتر سفارش‌ها" : "Order filters"}
-            >
-              {filters.map(([key, label, total]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={filter === key}
-                  onClick={() => setFilter(key)}
+            <div className={styles.ordersToolbar}>
+              <div
+                className={styles.filters}
+                role="group"
+                aria-label={fa ? "فیلتر سفارش‌ها" : "Order filters"}
+              >
+                {filters.map(([key, label, total]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
+                  >
+                    {label} · {total.toLocaleString(locale)}
+                  </button>
+                ))}
+              </div>
+              <label className={styles.ordersSearch}>
+                <span className="sr-only">{fa ? "جست‌وجوی سفارش" : "Search orders"}</span>
+                <svg
+                  aria-hidden="true"
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
                 >
-                  {label} · {total.toLocaleString(locale)}
-                </button>
-              ))}
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                <input
+                  type="search"
+                  value={orderQuery}
+                  onChange={(event) => setOrderQuery(event.target.value)}
+                  placeholder={fa ? "جست‌وجوی شماره یا محصول..." : "Order ID or product..."}
+                />
+              </label>
             </div>
           )}
         </div>
@@ -252,13 +295,17 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
           </div>
         ) : visible.length === 0 ? (
           <p className={styles.tableEmpty}>
-            {filter === "active"
+            {term
               ? fa
-                ? "سفارش در حال پیگیری نداری."
-                : "No orders in progress."
-              : fa
-                ? "سفارشی در این وضعیت نداری."
-                : "No orders match this status."}
+                ? "سفارشی با این جست‌وجو پیدا نشد."
+                : "No orders match your search."
+              : filter === "active"
+                ? fa
+                  ? "سفارش در حال پیگیری نداری."
+                  : "No orders in progress."
+                : fa
+                  ? "سفارشی در این وضعیت نداری."
+                  : "No orders match this status."}
           </p>
         ) : (
           <table className={styles.ordersTable}>
@@ -278,6 +325,7 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
               {visible.map((order) => {
                 const href = `/${locale}/dashboard/orders/${order.id}`;
                 const awaitingPayment = order.paymentStatus === "PENDING";
+                const deliveredOrder = order.paymentStatus === "PAID";
                 return (
                   <tr key={order.id} data-tone={orderStatusTone(order.paymentStatus)}>
                     <td data-label={fa ? "شماره" : "Order"}>
@@ -310,15 +358,25 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
                     <td className={styles.orderAction}>
                       <Link
                         href={href}
-                        className={awaitingPayment ? styles.payButton : styles.viewButton}
+                        className={
+                          awaitingPayment
+                            ? styles.payButton
+                            : deliveredOrder
+                              ? styles.deliveredButton
+                              : styles.viewButton
+                        }
                       >
                         {awaitingPayment
                           ? fa
                             ? "تکمیل پرداخت"
                             : "Complete payment"
-                          : fa
-                            ? "مشاهده"
-                            : "View"}
+                          : deliveredOrder
+                            ? fa
+                              ? "مشاهده تحویل"
+                              : "View delivery"
+                            : fa
+                              ? "مشاهده"
+                              : "View"}
                       </Link>
                     </td>
                   </tr>
