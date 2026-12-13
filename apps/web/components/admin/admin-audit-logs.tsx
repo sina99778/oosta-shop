@@ -17,13 +17,12 @@ import styles from "./admin.module.css";
 
 const ENTITY_OPTIONS: Array<{ value: string; fa: string; en: string }> = [
   { value: "", fa: "همه موجودیت‌ها", en: "All entities" },
-  { value: "invoice", fa: "فاکتور ارزی", en: "Custom invoice" },
-  { value: "wallet", fa: "کیف پول", en: "Wallet" },
-  { value: "reseller_topup", fa: "شارژ همکار", en: "Reseller top-up" },
-  { value: "reseller_user", fa: "حساب همکار", en: "Reseller user" },
-  { value: "reseller_config", fa: "تنظیمات همکاری", en: "Reseller config" },
-  { value: "discount_code", fa: "کد تخفیف", en: "Discount code" },
   { value: "order", fa: "سفارش", en: "Order" },
+  { value: "user", fa: "کاربر و کیف پول", en: "User & wallet" },
+  { value: "custom_invoice", fa: "فاکتور ارزی", en: "Custom invoice" },
+  { value: "wallet_topup", fa: "شارژ همکار", en: "Wallet top-up" },
+  { value: "discount_code", fa: "کد تخفیف", en: "Discount code" },
+  { value: "reseller_config", fa: "تنظیمات همکاری", en: "Reseller config" },
 ];
 
 const ACTION_LABELS: Record<string, [string, string]> = {
@@ -61,9 +60,10 @@ function actorTone(actorType: string): "primary" | "muted" | "success" {
 function entityHref(locale: Locale, item: AdminAuditLogItem): string | null {
   const base = `/${locale}/admin`;
   if (item.entityType === "order") return `${base}/orders/${item.entityId}`;
-  if (item.entityType === "invoice") return `${base}/invoices`;
+  if (item.entityType === "user") return `${base}/users/${item.entityId}`;
+  if (item.entityType === "custom_invoice") return `${base}/invoices`;
   if (item.entityType === "discount_code") return `${base}/discount-codes`;
-  if (item.entityType.startsWith("reseller") || item.entityType === "wallet" || item.entityType === "topup") {
+  if (item.entityType === "wallet_topup" || item.entityType === "reseller_config") {
     return `${base}/resellers`;
   }
   return null;

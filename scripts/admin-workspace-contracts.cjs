@@ -64,6 +64,7 @@ Module._load = function (request, ...args) {
     return {
       useApi: (url, token) => {
         assert.equal(token, "test-session");
+        const pagination = { page: emptyLastPage ? 2 : 1, pageSize: 50, total: 1, totalPages: 1 };
         // The sidebar polls the manual supplier queue; jobs lists render empty here.
         if (url === "/admin/suppliers/manual/pending")
           return { data: { enabled: true, count: 3 }, loading: false, refetch: () => {} };
@@ -128,7 +129,6 @@ Module._load = function (request, ...args) {
           return { data: { jobs: [] }, loading: false, refetch: () => {} };
         if (url === "/admin/blu/status")
           return { data: { state: "idle", checkedAt: today }, loading: false, refetch: () => {} };
-        const pagination = { page: emptyLastPage ? 2 : 1, pageSize: 50, total: 1, totalPages: 1 };
         if (url.startsWith("/admin/orders?"))
           return {
             data: {
@@ -357,6 +357,8 @@ const auditHtml = renderToStaticMarkup(
 );
 assert(auditHtml.includes("ساخت کد تخفیف"));
 assert(auditHtml.includes("admin@example.invalid"));
+assert(auditHtml.includes('href="/fa/admin/discount-codes"'));
+assert(auditHtml.includes("کاربر و کیف پول"));
 const ticketsHtml = screen(AdminTickets);
 assert(ticketsHtml.includes("مشکل فعال‌سازی"));
 assert(ticketsHtml.includes('type="search"'));
