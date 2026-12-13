@@ -35,6 +35,12 @@ async function main() {
   let verifyCallCount = 0;
   let settleCallCount = 0;
   let simulateVerifyTimeout = false;
+  // "applied": SnappPay applies the change but the response is lost (timeout).
+  // "rejected": SnappPay refuses and nothing changes.
+  let simulateUpdateFailure: "applied" | "rejected" | null = null;
+  let simulateCancelFailure: "applied" | "rejected" | null = null;
+  // Tokens SnappPay does not know (created but never opened): real API answers 404 / 1007.
+  const notFoundTokens = new Set<string>();
   let nextPaymentSeq = 0;
   const gatewayStatusByToken = new Map<string, string>();
   const amountByToken = new Map<string, number>();
@@ -104,6 +110,12 @@ async function main() {
     }
     if (path === "/api/online/payment/v1/status") {
       const pt = url.searchParams.get("paymentToken") ?? "";
+      if (notFoundTokens.has(pt)) {
+        return Response.json(
+          { successful: false, errorData: { errorCode: 1007, message: "اطلاعات مورد نظر پیدا نشد." } },
+          { status: 404 },
+        );
+      }
       return Response.json({
         successful: true,
         response: {
@@ -116,6 +128,19 @@ async function main() {
     if (path === "/api/online/payment/v1/update") {
       const body = JSON.parse(String(initArgs?.body ?? "{}")) as Record<string, unknown>;
       updateRequestPayload = body;
+      if (simulateUpdateFailure === "applied") {
+        amountByToken.set(String(body.paymentToken), Number(body.amount));
+        const err = new Error("timeout");
+        err.name = "TimeoutError";
+        throw err;
+      }
+      if (simulateUpdateFailure === "rejected") {
+        return Response.json(
+          { successful: false, errorData: { errorCode: 1, message: "rejected" } },
+          { status: 400 },
+        );
+      }
+      amountByToken.set(String(body.paymentToken), Number(body.amount));
       return Response.json({
         successful: true,
         response: { transactionId: txIdByToken.get(String(body.paymentToken)) },
@@ -124,7 +149,18 @@ async function main() {
     if (path === "/api/online/payment/v1/cancel") {
       const body = JSON.parse(String(initArgs?.body ?? "{}")) as { paymentToken: string };
       cancelCalledWith = body.paymentToken;
+      if (simulateCancelFailure === "rejected") {
+        return Response.json(
+          { successful: false, errorData: { errorCode: 1, message: "rejected" } },
+          { status: 400 },
+        );
+      }
       gatewayStatusByToken.set(body.paymentToken, "CANCEL");
+      if (simulateCancelFailure === "applied") {
+        const err = new Error("timeout");
+        err.name = "TimeoutError";
+        throw err;
+      }
       return Response.json({
         successful: true,
         response: { transactionId: txIdByToken.get(body.paymentToken) },
@@ -578,7 +614,172 @@ async function main() {
       "PAID",
     );
 
-    console.log("PASS: SnappPay eligibility, multi-item checkout, verify/settle recovery, update, cancel & N2 session guard");
+    // 10a. SnappPay Update/Cancel money is recorded as GATEWAY refunds (report, customer view, email)
+    const gatewayRefunds = await prisma.orderRefund.findMany({
+      where: { orderId: { in: [order1Id, order3Id] }, destination: "GATEWAY" },
+      orderBy: { createdAt: "asc" },
+    });
+    const amountsFor = (orderId: string) =>
+      gatewayRefunds.filter((r) => r.orderId === orderId).map((r) => Number(r.amountIrr));
+    assert.deepEqual(amountsFor(order1Id), [360_000, 540_000]);
+    assert.deepEqual(amountsFor(order3Id), [600_000, 10_000]);
+    assert.deepEqual(
+      gatewayRefunds.filter((r) => r.orderId === order1Id).map((r) => r.itemIds.length),
+      [1, 1],
+    );
+    const gwReport = await inject(app, {
+      method: "GET",
+      url: "/admin/refunds?destination=GATEWAY",
+      headers: adminHeaders,
+    });
+    assert.equal(gwReport.statusCode, 200, gwReport.body);
+    assert.equal(gwReport.json().totals.gatewayIrr, 1_510_000);
+    assert(gwReport.json().items.every((r: { destination: string }) => r.destination === "GATEWAY"));
+    const order1View = await inject(app, { method: "GET", url: `/orders/${order1Id}`, headers: buyerHeaders });
+    assert.equal(order1View.statusCode, 200, order1View.body);
+    assert.deepEqual(
+      order1View.json().order.refunds.map((r: { destination: string; amountIrr: number }) => [r.destination, r.amountIrr]),
+      [
+        ["GATEWAY", 360_000],
+        ["GATEWAY", 540_000],
+      ],
+    );
+    assert.equal(
+      await prisma.emailOutbox.count({ where: { orderId: order1Id, kind: { startsWith: "ORDER_REFUNDED:" } } }),
+      2,
+    );
+
+    // 10b. Update whose gateway response is lost: reconcile from Get Payment Status.
+    const order3Token = (await prisma.order.findUniqueOrThrow({ where: { id: order3Id } })).paymentAuthority!;
+    simulateUpdateFailure = "rejected";
+    const updRejected = await inject(app, {
+      method: "POST",
+      url: `/admin/orders/${order3Id}/snapppay/update`,
+      headers: adminHeaders,
+      payload: { confirm: true, additionalDiscountToman: 1000 },
+    });
+    assert.notEqual(updRejected.statusCode, 200, updRejected.body);
+    assert.equal(Number((await prisma.order.findUniqueOrThrow({ where: { id: order3Id } })).totalAmount), 390_000);
+    simulateUpdateFailure = "applied";
+    const updApplied = await inject(app, {
+      method: "POST",
+      url: `/admin/orders/${order3Id}/snapppay/update`,
+      headers: adminHeaders,
+      payload: { confirm: true, additionalDiscountToman: 1000 },
+    });
+    simulateUpdateFailure = null;
+    assert.equal(updApplied.statusCode, 200, updApplied.body);
+    assert.equal(Number((await prisma.order.findUniqueOrThrow({ where: { id: order3Id } })).totalAmount), 380_000);
+    assert.equal(amountByToken.get(order3Token), 380_000);
+
+    // 10c. Cancel refused by the gateway keeps the order; a retry after the gateway already
+    // cancelled (DB write lost) reconciles instead of failing forever.
+    simulateCancelFailure = "rejected";
+    const canRejected = await inject(app, {
+      method: "POST",
+      url: `/admin/orders/${order3Id}/snapppay/cancel`,
+      headers: adminHeaders,
+      payload: { confirm: true },
+    });
+    assert.notEqual(canRejected.statusCode, 200, canRejected.body);
+    assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: order3Id } })).paymentStatus, "PAID");
+    gatewayStatusByToken.set(order3Token, "CANCEL");
+    const canRetry = await inject(app, {
+      method: "POST",
+      url: `/admin/orders/${order3Id}/snapppay/cancel`,
+      headers: adminHeaders,
+      payload: { confirm: true },
+    });
+    assert.equal(canRetry.statusCode, 200, canRetry.body);
+    assert.equal(canRetry.json().paymentStatus, "REFUNDED");
+    simulateCancelFailure = "applied";
+    const canLost = await inject(app, {
+      method: "POST",
+      url: `/admin/orders/${retryOrderId}/snapppay/cancel`,
+      headers: adminHeaders,
+      payload: { confirm: true },
+    });
+    simulateCancelFailure = null;
+    assert.equal(canLost.statusCode, 200, canLost.body);
+    assert.equal(
+      (await prisma.order.findUniqueOrThrow({ where: { id: retryOrderId } })).paymentStatus,
+      "REFUNDED",
+    );
+    assert.equal(await prisma.orderRefund.count({ where: { orderId: retryOrderId, destination: "GATEWAY" } }), 1);
+
+    // 10d. A payment finished after the cart order expired is never verified/settled; a session
+    // that is already settled is kept as a late payment for reconciliation.
+    const verifiesBefore = verifyCallCount;
+    const settlesBefore = settleCallCount;
+    gatewayStatusByToken.set(failedToken, "VERIFY");
+    const lateVerify = await inject(app, {
+      method: "POST",
+      url: "/payments/snapppay/callback",
+      payload: { transactionId: failedTx, state: "OK" },
+    });
+    assert.equal(lateVerify.statusCode, 303, lateVerify.body);
+    assert(String(lateVerify.headers.location).includes("/fa/checkout/cancel"));
+    assert.equal(verifyCallCount, verifiesBefore, "expired order must not be verified");
+    assert.equal(settleCallCount, settlesBefore, "expired order must not be settled");
+    assert.equal(
+      (await prisma.order.findUniqueOrThrow({ where: { id: failedOrderId } })).paymentStatus,
+      "EXPIRED",
+    );
+    gatewayStatusByToken.set(failedToken, "SETTLE");
+    const lateSettled = await inject(app, {
+      method: "POST",
+      url: "/payments/snapppay/callback",
+      payload: { transactionId: failedTx, state: "OK" },
+    });
+    assert.equal(lateSettled.statusCode, 303, lateSettled.body);
+    const lateOrder = await prisma.order.findUniqueOrThrow({ where: { id: failedOrderId } });
+    assert.equal(lateOrder.paymentStatus, "PAID_PENDING_FULFILLMENT");
+    assert.equal((lateOrder.paymentMetadata as Record<string, unknown>).lateCartPayment, true);
+    assert(lateOrder.paidAt);
+
+    // 10e. A token SnappPay does not know (404 / 1007: never opened) is not a paid session:
+    // the customer can cancel instead of being blocked with PAYMENT_UNCONFIRMED.
+    await prisma.inventoryItem.create({
+      data: { type: "LICENSE", productId: prod2.id, planId: plan2, licenseKey: "SNAPP-K2-10E" },
+    });
+    const add10 = await inject(app, {
+      method: "POST",
+      url: "/cart/items",
+      headers: buyerHeaders,
+      payload: { planId: plan2 },
+    });
+    assert.equal(add10.statusCode, 201, add10.body);
+    const l10 = add10.json().id as string;
+    const rev10 = (
+      await inject(app, { method: "POST", url: `/cart/items/${l10}/review`, headers: buyerHeaders, payload: {} })
+    ).json().invoice;
+    const pay10 = await inject(app, {
+      method: "POST",
+      url: `/cart/items/${l10}/pay`,
+      headers: buyerHeaders,
+      payload: {
+        method: "snapppay",
+        subtotal: rev10.subtotal,
+        total: rev10.total,
+        revision: rev10.revision,
+        cellNumber: "09000000000",
+      },
+    });
+    assert.equal(pay10.statusCode, 201, pay10.body);
+    const order10Id = pay10.json().order.id as string;
+    notFoundTokens.add((await prisma.order.findUniqueOrThrow({ where: { id: order10Id } })).paymentAuthority!);
+    const cancel10 = await inject(app, {
+      method: "POST",
+      url: `/orders/${order10Id}/cancel`,
+      headers: buyerHeaders,
+    });
+    assert.equal(cancel10.statusCode, 200, cancel10.body);
+    assert.equal(
+      (await prisma.order.findUniqueOrThrow({ where: { id: order10Id } })).paymentStatus,
+      "EXPIRED",
+    );
+
+    console.log("PASS: SnappPay eligibility, multi-item checkout, verify/settle recovery, update, cancel & N2 session guard, gateway refunds, reconcile, late payment, unknown token");
   } finally {
     globalThis.fetch = originalFetch;
     env.SNAPPPAY_ENABLED = prevEnv.SNAPPPAY_ENABLED;

@@ -47,7 +47,12 @@ async function checkSession(order: Session, supplier: boolean): Promise<void> {
   if (order.paymentProvider === "SNAPPPAY") {
     const statusRes = await getSnappPayStatus(order.paymentAuthority).catch(() => null);
     if (!statusRes) throw unconfirmed();
-    if (statusRes.status === "CANCEL" || statusRes.status === "REVERT") return;
+    if (
+      statusRes.status === "CANCEL" ||
+      statusRes.status === "REVERT" ||
+      statusRes.status === "NOT_FOUND"
+    )
+      return;
     if (statusRes.status === "SETTLE" || statusRes.status === "VERIFY") {
       if (!supplier) {
         if (statusRes.status === "VERIFY") {

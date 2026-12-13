@@ -25,6 +25,7 @@ const DESTINATIONS = [
   { value: "", fa: "همه", en: "All" },
   { value: "WALLET", fa: "کیف پول", en: "Wallet" },
   { value: "CARD", fa: "کارت بانکی", en: "Bank card" },
+  { value: "GATEWAY", fa: "اسنپ‌پی", en: "SnappPay" },
 ] as const;
 
 export function AdminRefunds({ locale, dict }: { locale: Locale; dict: Dictionary }) {
@@ -113,7 +114,7 @@ export function AdminRefunds({ locale, dict }: { locale: Locale; dict: Dictionar
           <dl className={styles.metrics}>
             <div className={styles.metric}>
               <dt>{fa ? "جمع بازپرداخت" : "Total refunded"}</dt>
-              <dd>{money(data.totals.walletIrr + data.totals.cardIrr)}</dd>
+              <dd>{money(data.totals.walletIrr + data.totals.cardIrr + data.totals.gatewayIrr)}</dd>
               <small>
                 {fa ? `${data.pagination.total.toLocaleString("fa-IR")} مورد` : `${data.pagination.total} refunds`}
               </small>
@@ -125,6 +126,10 @@ export function AdminRefunds({ locale, dict }: { locale: Locale; dict: Dictionar
             <div className={styles.metric}>
               <dt>{fa ? "کارت به کارت" : "Bank transfers"}</dt>
               <dd>{money(data.totals.cardIrr)}</dd>
+            </div>
+            <div className={styles.metric}>
+              <dt>{fa ? "برگشت از اسنپ‌پی" : "Through SnappPay"}</dt>
+              <dd>{money(data.totals.gatewayIrr)}</dd>
             </div>
           </dl>
 
@@ -163,17 +168,39 @@ export function AdminRefunds({ locale, dict }: { locale: Locale; dict: Dictionar
                             #{row.order.id.slice(-8)}
                           </Link>
                           <small className={styles.customerContact}>
-                            {fa
-                              ? `${row.itemCount.toLocaleString("fa-IR")} قلم از ${money(row.order.totalAmount)}`
-                              : `${row.itemCount} line(s) of ${money(row.order.totalAmount)}`}
+                            {row.itemCount === 0
+                              ? fa
+                                ? `کاهش مبلغ · سفارش ${money(row.order.totalAmount)}`
+                                : `Price reduction · order ${money(row.order.totalAmount)}`
+                              : fa
+                                ? `${row.itemCount.toLocaleString("fa-IR")} قلم از ${money(row.order.totalAmount)}`
+                                : `${row.itemCount} line(s) of ${money(row.order.totalAmount)}`}
                           </small>
                         </td>
                         <td>
                           <strong>{money(row.amountIrr)}</strong>
                         </td>
                         <td>
-                          <Badge tone={row.destination === "WALLET" ? "success" : "primary"}>
-                            {row.destination === "WALLET" ? (fa ? "کیف پول" : "Wallet") : fa ? "کارت" : "Card"}
+                          <Badge
+                            tone={
+                              row.destination === "WALLET"
+                                ? "success"
+                                : row.destination === "GATEWAY"
+                                  ? "default"
+                                  : "primary"
+                            }
+                          >
+                            {row.destination === "WALLET"
+                              ? fa
+                                ? "کیف پول"
+                                : "Wallet"
+                              : row.destination === "GATEWAY"
+                                ? fa
+                                  ? "اسنپ‌پی"
+                                  : "SnappPay"
+                                : fa
+                                  ? "کارت"
+                                  : "Card"}
                           </Badge>
                           {row.reference && (
                             <small className={styles.customerContact} dir="ltr">

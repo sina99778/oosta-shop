@@ -49,9 +49,14 @@ export type SnappPayStatusValue =
   | "SETTLE"
   | "CANCEL"
   | "REVERT"
+  // Not a SnappPay value: Get Payment Status answered 404 / errorCode 1007 for the token.
+  // The customer never opened the payment, so no money can be held for it.
+  | "NOT_FOUND"
   | string;
 
 const DEFAULT_TIMEOUT_MS = 12_000;
+// "اطلاعات مورد نظر پیدا نشد" — returned with HTTP 404 for a token SnappPay has no payment for.
+const SNAPPPAY_NOT_FOUND_ERROR_CODE = 1007;
 const VERIFY_TIMEOUT_MS = 30_000;
 const DEFAULT_COMMISSION_TYPE = 100;
 const ALPHANUM = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -462,6 +467,13 @@ export async function getSnappPayStatus(
       { override },
     );
   } catch (error) {
+    if (
+      error instanceof SnappPayHttpError &&
+      error.statusCode === 404 &&
+      error.errorCode === SNAPPPAY_NOT_FOUND_ERROR_CODE
+    ) {
+      return { status: "NOT_FOUND", transactionId: null, amount: null };
+    }
     const msg = error instanceof Error ? error.message : "SnappPay status query failed";
     throw new AppError(502, "PAYMENT_GATEWAY_ERROR", msg);
   }

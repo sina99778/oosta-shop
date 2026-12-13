@@ -100,6 +100,8 @@ enum WalletTopupStatus {
 enum RefundDestination {
   WALLET
   CARD
+  // Returned by the payment gateway itself (SnappPay cancel/update).
+  GATEWAY
 }
 
 enum WalletTransactionType {

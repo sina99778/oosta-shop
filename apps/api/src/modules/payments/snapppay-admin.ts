@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { Router, type RequestHandler } from "express";
 import { z } from "zod";
 import { auditActorFromReq, writeAuditLog } from "../../lib/audit";
+import { queueOrderEmail } from "../../lib/mailer";
 import { lockOrder } from "../../lib/orderLock";
 import { prisma } from "../../lib/prisma";
 import { validate } from "../../middleware/validate";
@@ -68,6 +70,8 @@ export const snapppayAdminRouter = Router();
 
 snapppayAdminRouter.get(
   "/:id/snapppay/status",
+  // The response carries the live paymentToken: like cancel/update, session only.
+  sessionOnly,
   validate({ params: idParamSchema }),
   async (req, res) => {
     const orderId = String(req.params.id);
@@ -134,7 +138,14 @@ snapppayAdminRouter.post(
       throw new AppError(409, "SNAPPPAY_CANCEL_FAILED", "Only settled SnappPay orders can be cancelled");
     }
 
-    await cancelSnappPayPayment(order.paymentAuthority);
+    try {
+      await cancelSnappPayPayment(order.paymentAuthority);
+    } catch (error) {
+      // A timeout can hide an applied cancel, and a retry after a failed database write is
+      // refused by SnappPay as already cancelled. Only Get Payment Status decides.
+      const probed = await getSnappPayStatus(order.paymentAuthority).catch(() => null);
+      if (probed?.status !== "CANCEL" && probed?.status !== "REVERT") throw error;
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
@@ -150,6 +161,9 @@ snapppayAdminRouter.post(
         data: { status: "AVAILABLE", orderItemId: null },
       });
       const now = new Date();
+      const openItemIds = current.items
+        .filter((item) => item.refundedAmount.lt(item.lineTotal))
+        .map((item) => item.id);
       for (const item of current.items) {
         if (item.refundedAmount.lt(item.lineTotal)) {
           await tx.orderItem.update({
@@ -167,6 +181,21 @@ snapppayAdminRouter.post(
         },
       });
       await releaseOrderDiscountRedemptions(tx, [orderId]);
+      // SnappPay returns the whole remaining amount to the customer.
+      const refund = await tx.orderRefund.create({
+        data: {
+          orderId,
+          userId: current.userId,
+          amountIrr: current.totalAmount,
+          destination: "GATEWAY",
+          reference: current.paymentRefId,
+          reason: "SnappPay cancel",
+          itemIds: openItemIds,
+          actorId: actor.actorId,
+          idempotencyKey: `snapppay-cancel:${orderId}`,
+        },
+      });
+      await queueOrderEmail(tx, orderId, "ORDER_REFUNDED", refund.id);
       await writeAuditLog(tx, {
         actor,
         action: "order.snapppay.cancel",
@@ -302,8 +331,15 @@ snapppayAdminRouter.post(
           externalSourceAmount: 0,
         };
 
-        // A gateway refusal throws here and rolls back without touching the order.
-        await updateSnappPayPayment({ ...payload, paymentToken: order.paymentAuthority });
+        // A gateway refusal throws here and rolls back without touching the order. A lost
+        // response may hide an applied update (or one applied before a failed database
+        // write): continue only when Get Payment Status already shows this amount.
+        try {
+          await updateSnappPayPayment({ ...payload, paymentToken: order.paymentAuthority });
+        } catch (error) {
+          const probed = await getSnappPayStatus(order.paymentAuthority).catch(() => null);
+          if (probed?.status !== "SETTLE" || probed.amount !== amountIrr) throw error;
+        }
 
         const now = new Date();
         let released = 0;
@@ -332,6 +368,23 @@ snapppayAdminRouter.post(
             },
           },
         });
+        // The money SnappPay returns: removed lines plus any extra reduction. An extra
+        // reduction stays an order-level entry (no items): a partial line refund would hide
+        // that line's credentials from the customer.
+        const refund = await tx.orderRefund.create({
+          data: {
+            orderId,
+            userId: order.userId,
+            amountIrr: new Prisma.Decimal(currentAmountIrr - amountIrr),
+            destination: "GATEWAY",
+            reference: order.paymentRefId,
+            reason: removedItems.length ? "SnappPay update: items removed" : "SnappPay update: price reduced",
+            itemIds: removedItems.map((item) => item.id),
+            actorId: actor.actorId,
+            idempotencyKey: `snapppay-update:${orderId}:${randomUUID()}`,
+          },
+        });
+        await queueOrderEmail(tx, orderId, "ORDER_REFUNDED", refund.id);
         await writeAuditLog(tx, {
           actor,
           action: "order.snapppay.update",

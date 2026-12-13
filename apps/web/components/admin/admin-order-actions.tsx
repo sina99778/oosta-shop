@@ -488,12 +488,20 @@ export function OrderRefundPanel({
           {refunds.map((row) => (
             <li key={row.id} className="rounded-xl border border-border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={row.destination === "WALLET" ? "success" : "primary"}>
+                <Badge
+                  tone={
+                    row.destination === "WALLET" ? "success" : row.destination === "GATEWAY" ? "default" : "primary"
+                  }
+                >
                   {row.destination === "WALLET"
                     ? fa
                       ? "به کیف پول"
                       : "To wallet"
-                    : fa
+                    : row.destination === "GATEWAY"
+                      ? fa
+                        ? "از طریق اسنپ‌پی"
+                        : "Through SnappPay"
+                      : fa
                       ? "کارت به کارت"
                       : "Bank transfer"}
                 </Badge>

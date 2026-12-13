@@ -225,6 +225,8 @@ export function OrderDetail({
                         {(() => {
                           const where = order.refunds?.find((row) => row.itemIds.includes(item.id))?.destination;
                           if (!where) return null;
+                          if (where === "GATEWAY")
+                            return fa ? " · از طریق اسنپ‌پی برگشت داده شد" : " · returned through SnappPay";
                           return where === "WALLET"
                             ? fa
                               ? " · به کیف پولت برگشت"

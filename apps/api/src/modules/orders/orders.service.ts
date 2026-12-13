@@ -565,7 +565,8 @@ async function deliverVerifiedOrder(
       error.code === "ORDER_CLOSED" &&
       (order.paymentProvider === "ZARINPAL" ||
         order.paymentProvider === "PAYSTAR" ||
-        order.paymentProvider === "DIGIPAY") &&
+        order.paymentProvider === "DIGIPAY" ||
+        order.paymentProvider === "SNAPPPAY") &&
       metadata?.cartStockHeld === true
     ) {
       // A positively verified late charge must remain visible for reconciliation. Merge
@@ -784,6 +785,14 @@ export async function handleSnappPayCallback(input: {
   if (order.paymentStatus === "REFUNDED") {
     throw new AppError(409, "ORDER_CLOSED", "Order is closed");
   }
+  if (order.paymentStatus === "EXPIRED") {
+    // The reserved stock was already released. Never verify/settle an expired session:
+    // an unverified SnappPay payment is reverted by SnappPay. One that is already settled
+    // is real money and is kept as a late payment for admin review.
+    const probed = await getSnappPayStatus(order.paymentAuthority).catch(() => null);
+    if (probed?.status === "SETTLE") return deliverVerifiedOrder(order, input.transactionId);
+    return { status: "failed", orderId: order.id };
+  }
 
   const metadata = (order.paymentMetadata as Prisma.JsonObject | null) ?? {};
   const expectedAmountIrr = Math.round(Number(metadata.amountIrr ?? order.totalAmount));
@@ -808,6 +817,10 @@ export async function handleSnappPayCallback(input: {
       return "already_pending" as const;
     }
     if (curMeta.snapppayStatus === "SETTLE") return "settled_undelivered" as const;
+    // Expired while this callback was loading the order: same rule as above, never verify.
+    if (current.paymentStatus === "EXPIRED" || current.paymentStatus === "REFUNDED") {
+      return "closed" as const;
+    }
 
     const settlingAt =
       typeof curMeta.snapppaySettlingAt === "string" ? Date.parse(curMeta.snapppaySettlingAt) : 0;
@@ -828,6 +841,7 @@ export async function handleSnappPayCallback(input: {
   });
 
   if (claim === "already_paid") return { status: "paid", orderId: order.id };
+  if (claim === "closed") return { status: "failed", orderId: order.id };
   if (claim === "already_pending" || claim === "in_flight") {
     return { status: "pending", orderId: order.id };
   }

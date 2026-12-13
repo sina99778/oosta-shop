@@ -102,7 +102,8 @@ async function gatewayOutcome(order: {
     const res = await getSnappPayStatus(authority).catch(() => null);
     if (!res) return { outcome: "unknown", status: "UNAVAILABLE" };
     if (res.status === "SETTLE" || res.status === "VERIFY") return { outcome: "paid", status: res.status };
-    if (res.status === "CANCEL" || res.status === "REVERT") return { outcome: "unpaid", status: res.status };
+    if (res.status === "CANCEL" || res.status === "REVERT" || res.status === "NOT_FOUND")
+      return { outcome: "unpaid", status: res.status };
     return { outcome: "unknown", status: res.status };
   }
   // The mock provider never moves real money.
@@ -294,9 +295,19 @@ adminOrderActionsRouter.post(
       }
       const item = await tx.orderItem.findFirst({
         where: { id: itemId, orderId: id },
-        select: { id: true, planId: true, productId: true },
+        select: {
+          id: true,
+          planId: true,
+          productId: true,
+          refundedAt: true,
+          refundedAmount: true,
+        },
       });
       if (!item) throw new AppError(404, "NOT_FOUND", "Order item not found");
+      // A refunded line gets no new credential: the customer would keep both.
+      if (item.refundedAt || Number(item.refundedAmount) > 0) {
+        throw new AppError(409, "ITEM_ALREADY_REFUNDED", "This item was refunded and cannot be replaced");
+      }
       const unit = await tx.inventoryItem.findFirst({
         where: { id: inventoryItemId, orderItemId: item.id, status: "SOLD" },
         select: { id: true },
@@ -560,7 +571,7 @@ const reportQuery = z
   .object({
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
-    destination: z.enum(["WALLET", "CARD"]).optional(),
+    destination: z.enum(["WALLET", "CARD", "GATEWAY"]).optional(),
     page: z.coerce.number().int().min(1).max(1000).default(1),
   })
   .strict();
@@ -596,7 +607,7 @@ adminRefundsRouter.get("/", sessionOnly, validate({ query: reportQuery }), async
     prisma.orderRefund.groupBy({ by: ["destination"], where, _sum: { amountIrr: true } }),
   ]);
   const names = await actorNames(rows.map((row) => row.actorId));
-  const sumOf = (destination: "WALLET" | "CARD") =>
+  const sumOf = (destination: "WALLET" | "CARD" | "GATEWAY") =>
     Number(sums.find((row) => row.destination === destination)?._sum.amountIrr ?? 0);
   res.json({
     items: rows.map((row) => ({
@@ -617,6 +628,6 @@ adminRefundsRouter.get("/", sessionOnly, validate({ query: reportQuery }), async
       total,
       totalPages: Math.max(1, Math.ceil(total / REPORT_PAGE_SIZE)),
     },
-    totals: { walletIrr: sumOf("WALLET"), cardIrr: sumOf("CARD") },
+    totals: { walletIrr: sumOf("WALLET"), cardIrr: sumOf("CARD"), gatewayIrr: sumOf("GATEWAY") },
   });
 });

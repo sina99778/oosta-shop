@@ -300,7 +300,7 @@ export type ReceiptInfo = {
 };
 
 export type OrderDetail = {
-  refunds?: { amountIrr: number; destination: "WALLET" | "CARD"; itemIds: string[]; createdAt: string }[];
+  refunds?: { amountIrr: number; destination: "WALLET" | "CARD" | "GATEWAY"; itemIds: string[]; createdAt: string }[];
   cartPayment?: { expiresAt: string; remainingMs: number } | null;
   manualSupplier?: { expiresAt: string; remainingMs: number; deliveryHours: number | null } | null;
   isSupplierQa?: boolean;
@@ -350,7 +350,7 @@ export type CreateOrderResponse = {
 export type AdminOrderRefund = {
   id: string;
   amountIrr: number;
-  destination: "WALLET" | "CARD";
+  destination: "WALLET" | "CARD" | "GATEWAY";
   reference: string | null;
   reason: string;
   itemIds: string[];
@@ -361,7 +361,7 @@ export type AdminOrderRefund = {
 export type AdminRefundReportItem = {
   id: string;
   amountIrr: number;
-  destination: "WALLET" | "CARD";
+  destination: "WALLET" | "CARD" | "GATEWAY";
   reference: string | null;
   reason: string;
   itemCount: number;
@@ -372,7 +372,7 @@ export type AdminRefundReportItem = {
 };
 
 export type AdminRefundReport = Paginated<AdminRefundReportItem> & {
-  totals: { walletIrr: number; cardIrr: number };
+  totals: { walletIrr: number; cardIrr: number; gatewayIrr: number };
 };
 
 export type AdminOrderDetail = {

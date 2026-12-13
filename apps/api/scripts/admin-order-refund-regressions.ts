@@ -221,6 +221,25 @@ async function main() {
   assert.equal(again.json().error.code, "ITEM_ALREADY_REFUNDED");
   assert.equal(await balance(), 300000);
 
+  // 7b. A refunded line cannot get a replacement unit: the customer would keep both
+  // the refund and a working credential.
+  const spare = await prisma.inventoryItem.create({
+    data: { type: "LICENSE", productId: product.id, planId, licenseKey: `REFUND-SPARE-${stamp}` },
+  });
+  const replaceRefunded = await inject(app, {
+    method: "POST",
+    url: `/admin/orders/${orderA.id}/items/${lineA1.id}/replace`,
+    headers: adminHeaders,
+    payload: { inventoryItemId: (await prisma.inventoryItem.findFirstOrThrow({ where: { orderItemId: lineA1.id } })).id, reason: "defective after refund" },
+  });
+  assert.equal(replaceRefunded.statusCode, 409, replaceRefunded.body);
+  assert.equal(replaceRefunded.json().error.code, "ITEM_ALREADY_REFUNDED");
+  assert.equal(
+    (await prisma.inventoryItem.findUniqueOrThrow({ where: { id: spare.id } })).status,
+    "AVAILABLE",
+  );
+  await prisma.inventoryItem.delete({ where: { id: spare.id } });
+
   // 8. The customer sees line 1 refunded without its credentials; line 2 stays delivered.
   const customerView = await inject(app, {
     method: "GET",
