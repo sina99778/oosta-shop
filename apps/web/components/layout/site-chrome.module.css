@@ -219,7 +219,8 @@
   border-block-start: 1px solid var(--c-border);
 }
 .mobilePullTab,
-.mobileBackdrop {
+.mobileBackdrop,
+.mobileCloseBar {
   display: none;
 }
 .header :is(a, button):focus-visible,
@@ -340,19 +341,45 @@
 .backToTop:hover {
   text-decoration: underline;
 }
+@keyframes mobileDrawerIn {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
 @media (max-width: 63.99rem) {
   .header {
-    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-    will-change: transform;
+    position: relative;
+    z-index: 42;
   }
-  .header[data-mobile-collapsed="true"] {
-    transform: translateY(-108%);
-    pointer-events: none;
+  .header[data-mobile-drawer="fixed"] {
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline: 0;
+    z-index: 42;
+    animation: mobileDrawerIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .header[data-mobile-drawer="open"] .mobileNav {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 100%;
   }
   .mobileNav {
+    background: var(--c-card);
+    max-height: calc(100dvh - 60px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: 0 0 1.25rem 1.25rem;
     padding-block-end: env(safe-area-inset-bottom, 0px);
-    box-shadow: 0 22px 44px -18px rgb(5 12 22 / 65%);
+    box-shadow: 0 24px 48px -18px rgb(5 12 22 / 72%);
+  }
+  .header[data-tone="stage"] .mobileNav {
+    background: #0e1d30;
+  }
+  :global(.dark) .header:not([data-tone="stage"]) .mobileNav {
+    background: #1e1f24;
   }
   .mobileLinks .navLink {
     min-height: 48px;
@@ -362,7 +389,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 39;
+    z-index: 40;
     background: rgb(5 12 22 / 55%);
     backdrop-filter: blur(3px);
   }
@@ -374,14 +401,14 @@
     z-index: 41;
     display: inline-grid;
     justify-items: center;
-    gap: 0.2rem;
-    min-width: 6.25rem;
-    min-height: 36px;
-    padding: 0.32rem 1.1rem 0.42rem;
+    gap: 0.22rem;
+    min-width: 7.25rem;
+    min-height: 44px;
+    padding: calc(0.35rem + env(safe-area-inset-top, 0px)) 1.15rem 0.45rem;
     border: 1px solid rgb(183 236 216 / 32%);
     border-top: 0;
     border-radius: 0 0 1rem 1rem;
-    background: rgb(10 24 41 / 90%);
+    background: rgb(10 24 41 / 92%);
     backdrop-filter: blur(14px);
     color: #eaf4f1;
     box-shadow: 0 10px 26px -10px rgb(0 0 0 / 72%);
@@ -405,7 +432,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     font-weight: 800;
   }
   .mobilePullContent svg {
@@ -416,6 +443,24 @@
     block-size: 0.45rem;
     border-radius: 50%;
     background: var(--c-mint);
+  }
+  .mobileCloseBar {
+    display: grid;
+    justify-items: center;
+    gap: 0.25rem;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.45rem 1rem 0.65rem;
+    border-top: 1px solid var(--c-border);
+    background: color-mix(in srgb, var(--c-surface) 70%, transparent);
+    color: var(--c-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mobileCloseBar:focus-visible {
+    outline: 2px solid var(--c-primary);
+    outline-offset: -2px;
   }
 }
 @media (max-width: 47.99rem) {
@@ -491,7 +536,8 @@
   .menuButton,
   .mobileNav,
   .mobilePullTab,
-  .mobileBackdrop {
+  .mobileBackdrop,
+  .mobileCloseBar {
     display: none;
   }
   .desktopOnly {
@@ -501,11 +547,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .header,
+  .header[data-mobile-drawer="fixed"],
   .tool,
   .menuButton,
   .mobilePullTab,
   .navLink,
   .desktopAccount .accountAction:only-child {
+    animation: none;
     transition: none;
   }
   .header[data-tone="stage"] :is(.tool, .menuButton):hover,

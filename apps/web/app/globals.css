@@ -89,9 +89,11 @@
   --c-on-tint-gift: #e8d6c0;
 }
 
-html,
-body {
+html {
   height: 100%;
+}
+body {
+  min-height: 100%;
 }
 
 /* Convex face, a quiet lower edge, and tactile feedback for real actions. */

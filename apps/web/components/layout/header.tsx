@@ -57,10 +57,14 @@ export function Header({
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuOpen = openPath === pathname;
-  const mobileCollapsed = scrolled && !menuOpen;
+  const mobilePullVisible = scrolled && !menuOpen;
+  const mobileDrawerFixed = scrolled && menuOpen;
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 72);
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled((prev) => (prev ? y > 56 : y > 96));
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -327,7 +331,7 @@ export function Header({
         className={`oosta-header ${styles.header}`}
         // The home page opens on the navy brand stage; inner pages use the light bar.
         data-tone={pathname === base || pathname === `${base}/` ? "stage" : "light"}
-        data-mobile-collapsed={mobileCollapsed ? "true" : undefined}
+        data-mobile-drawer={mobileDrawerFixed ? "fixed" : menuOpen ? "open" : undefined}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !menuOpen) return;
           setOpenPath(null);
@@ -398,6 +402,15 @@ export function Header({
             <div className={styles.mobileLinks}>{navigation(mobileRoutes)}</div>
             {!loading && <div className={styles.mobileAccount}>{accountActions()}</div>}
           </Container>
+          <button
+            type="button"
+            className={styles.mobileCloseBar}
+            aria-label={fa ? "بستن منو" : "Close menu"}
+            onClick={() => setOpenPath(null)}
+          >
+            <span className={styles.mobilePullHandle} aria-hidden="true" />
+            <span>{fa ? "بستن منو" : "Close"}</span>
+          </button>
         </nav>
         {logoutError && (
           <p role="alert" className="px-4 pb-3 text-center text-sm text-danger">
@@ -405,7 +418,7 @@ export function Header({
           </p>
         )}
       </header>
-      {mobileCollapsed && (
+      {mobilePullVisible && (
         <button
           type="button"
           className={`oosta-mobile-chrome ${styles.mobilePullTab}`}
