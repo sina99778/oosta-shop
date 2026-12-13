@@ -52,10 +52,19 @@ export function Header({
   );
   const pathname = usePathname();
   const [openPath, setOpenPath] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuOpen = openPath === pathname;
+  const mobileCollapsed = scrolled && !menuOpen;
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 72);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const fa = locale === "fa";
   const base = `/${locale}`;
   const menuLabel = fa ? "منوی اصلی" : "Main menu";
@@ -306,86 +315,127 @@ export function Header({
   }
 
   return (
-    <header
-      className={`oosta-header ${styles.header}`}
-      // The home page opens on the navy brand stage; inner pages use the light bar.
-      data-tone={pathname === base || pathname === `${base}/` ? "stage" : "light"}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !menuOpen) return;
-        setOpenPath(null);
-        menuButton.current?.focus();
-      }}
-    >
-      <Container className={styles.headerRow}>
-        <Link
-          prefetch={false}
-          href={base}
-          aria-label={fa ? "اوستا، صفحهٔ اصلی" : "Oosta home"}
-          className={styles.brand}
+    <>
+      {menuOpen && (
+        <div
+          className={`oosta-mobile-chrome ${styles.mobileBackdrop}`}
+          aria-hidden="true"
           onClick={() => setOpenPath(null)}
-        >
-          <Wordmark />
-        </Link>
-        <nav className={styles.desktopNav} aria-label={menuLabel}>
-          {navigation()}
-        </nav>
-        <div className={styles.toolbar}>
-          {cartLink()}
-          <HeaderSearch locale={locale} buttonClassName={styles.tool} />
-          {inboxLink()}
-          <ThemeToggle label={themeLabel} />
-          <LocaleSwitcher current={locale} />
-          <div className={styles.desktopAccount}>{accountButton()}</div>
-          <button
-            type="button"
-            ref={menuButton}
-            className={`oosta-button ${styles.menuButton}`}
-            data-button-variant="outline"
-            aria-label={
-              menuOpen
-                ? fa
-                  ? "بستن منو"
-                  : "Close menu"
-                : unreadCount
-                  ? `${menuLabel}، ${unreadLabel}`
-                  : menuLabel
-            }
-            aria-expanded={menuOpen}
-            aria-controls="mobile-navigation"
-            onClick={() => setOpenPath(menuOpen ? null : pathname)}
+        />
+      )}
+      <header
+        className={`oosta-header ${styles.header}`}
+        // The home page opens on the navy brand stage; inner pages use the light bar.
+        data-tone={pathname === base || pathname === `${base}/` ? "stage" : "light"}
+        data-mobile-collapsed={mobileCollapsed ? "true" : undefined}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !menuOpen) return;
+          setOpenPath(null);
+          menuButton.current?.focus();
+        }}
+      >
+        <Container className={styles.headerRow}>
+          <Link
+            prefetch={false}
+            href={base}
+            aria-label={fa ? "اوستا، صفحهٔ اصلی" : "Oosta home"}
+            className={styles.brand}
+            onClick={() => setOpenPath(null)}
           >
+            <Wordmark />
+          </Link>
+          <nav className={styles.desktopNav} aria-label={menuLabel}>
+            {navigation()}
+          </nav>
+          <div className={styles.toolbar}>
+            {cartLink()}
+            <HeaderSearch locale={locale} buttonClassName={styles.tool} />
+            {inboxLink()}
+            <ThemeToggle label={themeLabel} />
+            <LocaleSwitcher current={locale} />
+            <div className={styles.desktopAccount}>{accountButton()}</div>
+            <button
+              type="button"
+              ref={menuButton}
+              className={`oosta-button ${styles.menuButton}`}
+              data-button-variant="outline"
+              aria-label={
+                menuOpen
+                  ? fa
+                    ? "بستن منو"
+                    : "Close menu"
+                  : unreadCount
+                    ? `${menuLabel}، ${unreadLabel}`
+                    : menuLabel
+              }
+              aria-expanded={menuOpen}
+              aria-controls="mobile-navigation"
+              onClick={() => setOpenPath(menuOpen ? null : pathname)}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                aria-hidden="true"
+                width="21"
+                height="21"
+              >
+                <path d={menuOpen ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
+              </svg>
+              {!menuOpen && unreadCount && <span className={styles.unreadDot} aria-hidden="true" />}
+            </button>
+          </div>
+        </Container>
+        <nav
+          id="mobile-navigation"
+          aria-label={menuLabel}
+          hidden={!menuOpen}
+          className={styles.mobileNav}
+        >
+          <Container className={styles.mobileInner}>
+            <div className={styles.mobileLinks}>{navigation(mobileRoutes)}</div>
+            {!loading && <div className={styles.mobileAccount}>{accountActions()}</div>}
+          </Container>
+        </nav>
+        {logoutError && (
+          <p role="alert" className="px-4 pb-3 text-center text-sm text-danger">
+            {logoutError}
+          </p>
+        )}
+      </header>
+      {mobileCollapsed && (
+        <button
+          type="button"
+          className={`oosta-mobile-chrome ${styles.mobilePullTab}`}
+          aria-controls="mobile-navigation"
+          aria-expanded={false}
+          aria-label={fa ? "باز کردن نوار و منو" : "Open menu drawer"}
+          onClick={() => setOpenPath(pathname)}
+        >
+          <span className={styles.mobilePullHandle} aria-hidden="true" />
+          <span className={styles.mobilePullContent}>
             <svg
+              width="14"
+              height="14"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.7"
+              strokeWidth="2.4"
               strokeLinecap="round"
+              strokeLinejoin="round"
               aria-hidden="true"
-              width="21"
-              height="21"
             >
-              <path d={menuOpen ? "M6 6l12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} />
+              <path d="m6 9 6 6 6-6" />
             </svg>
-            {!menuOpen && unreadCount && <span className={styles.unreadDot} aria-hidden="true" />}
-          </button>
-        </div>
-      </Container>
-      <nav
-        id="mobile-navigation"
-        aria-label={menuLabel}
-        hidden={!menuOpen}
-        className={styles.mobileNav}
-      >
-        <Container className={styles.mobileInner}>
-          <div className={styles.mobileLinks}>{navigation(mobileRoutes)}</div>
-          {!loading && <div className={styles.mobileAccount}>{accountActions()}</div>}
-        </Container>
-      </nav>
-      {logoutError && (
-        <p role="alert" className="px-4 pb-3 text-center text-sm text-danger">
-          {logoutError}
-        </p>
+            <span>{fa ? "منو" : "Menu"}</span>
+            {(unreadCount || count) && (
+              <span className={styles.mobilePullDot} aria-hidden="true" />
+            )}
+          </span>
+        </button>
       )}
-    </header>
+    </>
   );
 }

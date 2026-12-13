@@ -170,15 +170,20 @@ body {
 }
 
 /* The authenticated admin workspace has its own navigation and storefront link. */
-body:has([data-admin-shell]) > :is(.oosta-header, .oosta-footer, .oosta-announcement) {
+body:has([data-admin-shell]) > :is(.oosta-header, .oosta-footer, .oosta-announcement, .oosta-mobile-chrome) {
   display: none;
 }
 body {
+  overflow-x: clip;
   background-color: var(--color-background);
   color: var(--color-foreground);
   transition:
     background-color 0.25s ease,
     color 0.25s ease;
+}
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
 }
 :lang(fa) body {
   line-height: 1.75;

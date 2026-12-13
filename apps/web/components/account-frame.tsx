@@ -122,13 +122,17 @@ export function AccountFrame({
                     <bdi>{user.email ?? user.phone ?? ""}</bdi>
                   </span>
                   <small className={styles.sideStatusPill}>
-                    {user.recoveryEmailVerified
+                    {user.role === "ADMIN"
                       ? fa
-                        ? "ایمیل تأییدشده"
-                        : "Verified account"
-                      : fa
-                        ? "حساب مشتری اوستا"
-                        : "Oosta account"}
+                        ? "مدیر سیستم"
+                        : "Administrator"
+                      : user.recoveryEmailVerified
+                        ? fa
+                          ? "ایمیل تأییدشده"
+                          : "Verified account"
+                        : fa
+                          ? "حساب مشتری اوستا"
+                          : "Oosta account"}
                   </small>
                 </div>
               </div>

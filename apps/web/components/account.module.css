@@ -23,7 +23,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.75rem 0.9rem;
-  border: 1px solid var(--c-border);
+  border: 1px solid rgb(183 236 216 / 20%);
   border-radius: 0.95rem;
   background: linear-gradient(135deg, #0b1623 0%, #132a3e 100%);
   color: #eaf2f6;
@@ -34,14 +34,34 @@
   gap: 0.65rem;
   min-width: 0;
 }
-.mobileProfile .sideMeta strong {
-  color: #ffffff;
+.sideAvatar {
+  display: grid;
+  place-items: center;
+  inline-size: 2.35rem;
+  block-size: 2.35rem;
+  flex: none;
+  border-radius: 0.8rem;
+  background: rgb(183 236 216 / 18%);
+  border: 1px solid rgb(183 236 216 / 32%);
+  color: var(--c-mint);
+  font-size: 0.9rem;
+  font-weight: 850;
+}
+.sideMeta {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+.sideMeta strong {
   font-size: 0.9rem;
   font-weight: 800;
+  color: #ffffff;
+  overflow-wrap: anywhere;
 }
-.mobileProfile .sideMeta span {
-  color: #a9c0d1;
+.sideMeta span {
   font-size: 0.75rem;
+  color: #a9c0d1;
+  overflow-wrap: anywhere;
 }
 .mobileLogout {
   flex: none;
@@ -148,38 +168,19 @@
     align-items: flex-start;
     gap: 0.75rem;
     padding: 0.95rem;
+    border: 1px solid rgb(183 236 216 / 20%);
     border-radius: 0.9rem;
     background: linear-gradient(135deg, #0b1623 0%, #132a3e 100%);
     color: #eaf2f6;
   }
   .sideAvatar {
-    display: grid;
-    place-items: center;
     inline-size: 2.65rem;
     block-size: 2.65rem;
-    flex: none;
     border-radius: 0.85rem;
-    background: rgb(183 236 216 / 18%);
-    border: 1px solid rgb(183 236 216 / 32%);
-    color: var(--c-mint);
     font-size: 0.95rem;
-    font-weight: 850;
-  }
-  .sideMeta {
-    display: grid;
-    min-width: 0;
-    gap: 0.15rem;
   }
   .sideMeta strong {
     font-size: 0.9375rem;
-    font-weight: 800;
-    color: #ffffff;
-    overflow-wrap: anywhere;
-  }
-  .sideMeta span {
-    font-size: 0.75rem;
-    color: #a9c0d1;
-    overflow-wrap: anywhere;
   }
   .sideStatusPill {
     display: inline-flex;
@@ -224,6 +225,7 @@
   .sideLogout {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 0.5rem;
     width: 100%;
     min-height: 44px;
@@ -258,6 +260,14 @@
   transition:
     background-color 0.15s,
     color 0.15s;
+}
+@media (min-width: 60rem) {
+  .sideCard .nav a {
+    justify-content: flex-start;
+    text-align: start;
+    width: 100%;
+    padding-inline: 0.85rem;
+  }
 }
 .nav a:focus-visible,
 .sideLogout:focus-visible {
@@ -518,7 +528,20 @@
   font-size: clamp(1rem, 2.5vw, 1.35rem);
   font-weight: 850;
 }
-.metrics a,
+.metrics a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  color: var(--c-primary);
+  font-size: clamp(0.95rem, 2.2vw, 1.12rem);
+  line-height: 1.4;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.metrics a:hover,
+.metrics a:focus-visible {
+  text-decoration: underline;
+}
 .emptyGift {
   display: inline-flex;
   align-items: center;
@@ -1061,6 +1084,11 @@
 .tableEmpty {
   margin: 0 1.5rem 1.5rem;
 }
+.ordersCard > .empty {
+  justify-items: center;
+  text-align: center;
+  padding-block: 1.75rem 2rem;
+}
 .tableEmpty {
   color: var(--c-muted);
 }
@@ -1204,6 +1232,65 @@
   }
   .ordersHead {
     padding: 1rem 1.25rem;
+  }
+  .shell {
+    padding-block: 1rem 2.75rem;
+  }
+  .layout {
+    gap: 1rem;
+  }
+  .nav {
+    display: flex;
+    width: 100%;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+  .hero {
+    padding: 1rem;
+    gap: 0.85rem;
+  }
+  .hero h1 {
+    font-size: 1.35rem;
+  }
+  .heroDetail {
+    font-size: 0.875rem;
+  }
+  .hero .action {
+    width: 100%;
+  }
+  .ordersToolbar {
+    width: 100%;
+    justify-content: stretch;
+  }
+  .filters {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 0.15rem;
+  }
+  .filters::-webkit-scrollbar {
+    display: none;
+  }
+  .filters button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .ordersSearch {
+    width: 100%;
+  }
+  .ordersSearch input {
+    font-size: 1rem;
+    min-height: 2.75rem;
+  }
+  .viewButton,
+  .deliveredButton,
+  .payButton {
+    min-height: 2.75rem;
   }
 }
 

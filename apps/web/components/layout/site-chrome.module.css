@@ -218,6 +218,10 @@
   padding-block-start: 0.8rem;
   border-block-start: 1px solid var(--c-border);
 }
+.mobilePullTab,
+.mobileBackdrop {
+  display: none;
+}
 .header :is(a, button):focus-visible,
 .footer a:focus-visible {
   outline: 2px solid var(--c-primary);
@@ -336,6 +340,92 @@
 .backToTop:hover {
   text-decoration: underline;
 }
+@media (max-width: 63.99rem) {
+  .header {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  .header[data-mobile-collapsed="true"] {
+    transform: translateY(-108%);
+    pointer-events: none;
+  }
+  .mobileNav {
+    border-radius: 0 0 1.25rem 1.25rem;
+    padding-block-end: env(safe-area-inset-bottom, 0px);
+    box-shadow: 0 22px 44px -18px rgb(5 12 22 / 65%);
+  }
+  .mobileLinks .navLink {
+    min-height: 48px;
+    padding-inline: 0.9rem;
+  }
+  .mobileBackdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: rgb(5 12 22 / 55%);
+    backdrop-filter: blur(3px);
+  }
+  .mobilePullTab {
+    position: fixed;
+    inset-block-start: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 41;
+    display: inline-grid;
+    justify-items: center;
+    gap: 0.2rem;
+    min-width: 6.25rem;
+    min-height: 36px;
+    padding: 0.32rem 1.1rem 0.42rem;
+    border: 1px solid rgb(183 236 216 / 32%);
+    border-top: 0;
+    border-radius: 0 0 1rem 1rem;
+    background: rgb(10 24 41 / 90%);
+    backdrop-filter: blur(14px);
+    color: #eaf4f1;
+    box-shadow: 0 10px 26px -10px rgb(0 0 0 / 72%);
+    cursor: pointer;
+    transition: background-color 150ms ease, transform 150ms ease;
+  }
+  .mobilePullTab:active {
+    transform: translateX(-50%) translateY(1px);
+  }
+  .mobilePullTab:focus-visible {
+    outline: 2px solid var(--c-mint);
+    outline-offset: 2px;
+  }
+  .mobilePullHandle {
+    inline-size: 2rem;
+    block-size: 3px;
+    border-radius: 999px;
+    background: rgb(183 236 216 / 52%);
+  }
+  .mobilePullContent {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.78rem;
+    font-weight: 800;
+  }
+  .mobilePullContent svg {
+    color: var(--c-mint);
+  }
+  .mobilePullDot {
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 50%;
+    background: var(--c-mint);
+  }
+}
+@media (max-width: 47.99rem) {
+  .headerRow {
+    min-height: 60px;
+  }
+  .footer {
+    margin-block-start: 2.25rem;
+  }
+}
 @media (max-width: 26rem) {
   .headerRow {
     padding-inline: 0.75rem;
@@ -399,7 +489,9 @@
     transform: translateY(-1px);
   }
   .menuButton,
-  .mobileNav {
+  .mobileNav,
+  .mobilePullTab,
+  .mobileBackdrop {
     display: none;
   }
   .desktopOnly {
@@ -408,8 +500,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .header,
   .tool,
   .menuButton,
+  .mobilePullTab,
   .navLink,
   .desktopAccount .accountAction:only-child {
     transition: none;

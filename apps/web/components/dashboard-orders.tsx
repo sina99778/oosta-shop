@@ -76,7 +76,7 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
   const giftLabels = fa
     ? { RESERVED: "رزرو شده", USED: "مهلت پایان یافته" }
     : { RESERVED: "Reserved", USED: "No longer available" };
-  const openInbox = fa ? "باز کردن صندوق پیام" : "Open inbox";
+  const openInbox = fa ? "صندوق پیام" : "Open inbox";
   let giftLabel = openInbox;
   if (inboxLoading || inboxError) giftLabel = "—";
   else if (gift?.state === "AVAILABLE")
