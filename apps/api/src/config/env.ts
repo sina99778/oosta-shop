@@ -56,6 +56,13 @@ const EnvSchema = z.object({
   SNAPPPAY_CLIENT_SECRET: z.string().trim().optional(),
   SNAPPPAY_USERNAME: z.string().trim().optional(),
   SNAPPPAY_PASSWORD: z.string().trim().optional(),
+  // Optional host:port of a local TCP forward (SSH -L) that reaches SnappPay from an allowed IP.
+  // TLS still terminates at SnappPay: SNI, certificate check and Host stay on SNAPPPAY_BASE_URL's host.
+  SNAPPPAY_CONNECT_ADDRESS: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
 
   // PayStar (pardakht-yari) gateway. The admin panel can also save the gateway id and
   // signing key; these env values are the defaults. Use https://core.paystar.click/api/pardakht

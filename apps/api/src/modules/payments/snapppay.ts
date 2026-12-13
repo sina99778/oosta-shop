@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import type { ClientRequest, IncomingMessage, RequestOptions } from "node:http";
+import https from "node:https";
 import { env } from "../../config/env";
 import { AppError } from "../../utils/httpError";
 
@@ -78,7 +80,116 @@ function runtimeConfig(override?: Partial<SnappPayConfig>): SnappPayConfig {
   if (!cfg.clientId || !cfg.clientSecret || !cfg.username || !cfg.password) {
     throw new AppError(503, "SNAPPPAY_NOT_CONFIGURED", "SnappPay credentials are not configured");
   }
+  if (env.SNAPPPAY_CONNECT_ADDRESS) {
+    // Fail closed before any credential leaves the process: a relay only ever carries TLS.
+    parseSnappPayConnectAddress(env.SNAPPPAY_CONNECT_ADDRESS);
+    if (!cfg.baseUrl.startsWith("https://")) {
+      throw new AppError(503, "SNAPPPAY_NOT_CONFIGURED", "SNAPPPAY_CONNECT_ADDRESS requires an https SnappPay base URL");
+    }
+  }
   return cfg;
+}
+
+export type SnappPayConnectAddress = { host: string; port: number };
+
+type SnappPayFetchInit = {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+};
+
+type SnappPayRelayTransport = {
+  request(
+    options: RequestOptions & { servername?: string; rejectUnauthorized?: boolean },
+    callback: (response: IncomingMessage) => void,
+  ): ClientRequest;
+};
+
+const CONNECT_ADDRESS_PATTERN = /^([A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?):(\d{1,5})$/;
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+const MAX_RELAY_RESPONSE_BYTES = 1_000_000;
+
+export function parseSnappPayConnectAddress(value: string): SnappPayConnectAddress {
+  const match = CONNECT_ADDRESS_PATTERN.exec(value);
+  const port = match ? Number(match[2]) : 0;
+  if (!match || port < 1 || port > 65_535) {
+    throw new AppError(503, "SNAPPPAY_NOT_CONFIGURED", "SNAPPPAY_CONNECT_ADDRESS must be host:port");
+  }
+  return { host: match[1], port };
+}
+
+/**
+ * fetch-compatible request that dials `connect` (a local SSH -L forward) instead of resolving the
+ * SnappPay hostname. TLS SNI, certificate verification and the Host header all use the URL's real
+ * host, so the relay only ever sees encrypted bytes and a wrong forward fails the certificate check.
+ */
+export function snappPayRelayFetch(
+  input: string,
+  init: SnappPayFetchInit,
+  connect: SnappPayConnectAddress,
+  transport: SnappPayRelayTransport = https,
+): Promise<Response> {
+  const url = new URL(input);
+  if (url.protocol !== "https:") {
+    return Promise.reject(
+      new AppError(503, "SNAPPPAY_NOT_CONFIGURED", "SnappPay relay only carries https requests"),
+    );
+  }
+  return new Promise<Response>((resolve, reject) => {
+    const signal = init.signal;
+    const fail = (error: unknown) => reject(signal?.aborted ? signal.reason : error);
+    const headers: Record<string, string> = { ...(init.headers ?? {}), Host: url.host };
+    if (init.body !== undefined) headers["Content-Length"] = String(Buffer.byteLength(init.body));
+
+    const request = transport.request(
+      {
+        host: connect.host,
+        port: connect.port,
+        servername: url.hostname,
+        method: init.method ?? "GET",
+        path: `${url.pathname}${url.search}`,
+        headers,
+        signal,
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_RELAY_RESPONSE_BYTES) {
+            request.destroy(new Error("SnappPay relay response too large"));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on("error", fail);
+        response.on("end", () => {
+          try {
+            const status = response.statusCode ?? 502;
+            const responseHeaders = new Headers();
+            for (const [name, value] of Object.entries(response.headers)) {
+              if (Array.isArray(value)) value.forEach((item) => responseHeaders.append(name, item));
+              else if (value !== undefined) responseHeaders.set(name, value);
+            }
+            const body = NULL_BODY_STATUSES.has(status) ? null : new Uint8Array(Buffer.concat(chunks));
+            resolve(new Response(body, { status, headers: responseHeaders }));
+          } catch (error) {
+            reject(error);
+          }
+        });
+      },
+    );
+    request.on("error", fail);
+    if (init.body !== undefined) request.write(init.body);
+    request.end();
+  });
+}
+
+function snappPayFetch(input: string, init: SnappPayFetchInit): Promise<Response> {
+  const relay = env.SNAPPPAY_CONNECT_ADDRESS;
+  if (!relay) return fetch(input, init);
+  return snappPayRelayFetch(input, init, parseSnappPayConnectAddress(relay));
 }
 
 /**
@@ -178,7 +289,7 @@ export async function getSnappPayToken(override?: Partial<SnappPayConfig>): Prom
 
   let response: Response;
   try {
-    response = await fetch(`${cfg.baseUrl}/api/online/v1/oauth/token`, {
+    response = await snappPayFetch(`${cfg.baseUrl}/api/online/v1/oauth/token`, {
       method: "POST",
       headers: {
         Authorization: `Basic ${basic}`,
@@ -220,7 +331,7 @@ async function snappPayRequest<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${cfg.baseUrl}${path}`, {
+    response = await snappPayFetch(`${cfg.baseUrl}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,

@@ -1,0 +1,29 @@
+[Unit]
+Description=Oosta SnappPay relay (SSH -L through the Iran server, TLS stays end-to-end)
+# The Iran server reaches this host through the existing reverse tunnel on 127.0.0.1:42292.
+# The forward binds only on the Docker bridge gateway so only the API container can use it.
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=oosta-snapppay-relay
+Group=oosta-snapppay-relay
+ExecStart=/usr/bin/ssh -F /dev/null -N -T -p 42292 \
+  -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 \
+  -o ExitOnForwardFailure=yes \
+  -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+  -o UserKnownHostsFile=/etc/oosta-snapppay-relay/known_hosts \
+  -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  -i /etc/oosta-snapppay-relay/id_ed25519 \
+  -L 172.30.0.1:44300:api.snapppay.dev:443 \
+  snapppay-relay@127.0.0.1
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
