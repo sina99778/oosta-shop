@@ -3,6 +3,14 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const directory = path.join(__dirname, "product-content");
+const searchMetadata = require("./product-content-batch2/search-metadata-20261215.fa.json");
+assert.deepEqual(searchMetadata.map((item) => item.slug), ["lovable", "antigravity", "runway"]);
+for (const item of searchMetadata) {
+  assert.deepEqual(Object.keys(item).sort(), ["metaDescription", "metaTitle", "previousTitle", "slug"]);
+  assert(item.metaTitle.includes("خرید") && item.metaTitle.toLowerCase().includes(item.slug));
+  assert(item.metaTitle !== item.previousTitle && item.metaTitle.length <= 55);
+  assert(item.metaDescription.length >= 110 && item.metaDescription.length <= 180);
+}
 const files = fs.readdirSync(directory).filter((file) => /^top-[a-z-]+\.fa\.json$/.test(file));
 const products = files.flatMap((file) =>
   JSON.parse(fs.readFileSync(path.join(directory, file), "utf8")),
