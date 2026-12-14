@@ -934,6 +934,23 @@ const server = http.createServer((req, res) => {
     body = { enabled: true, count: 3 };
   else if (previewRole === "ADMIN" && url.pathname === "/admin/queues")
     body = { receiptsPending: 4, ticketsOpen: 2, topupsPending: 1, invoicesAction: 2, reviewsPending: 1 };
+  else if (previewRole === "ADMIN" && url.pathname === "/admin/seo/overview") {
+    const example = { clicks: 4, impressions: 120, position: 11 };
+    body = {
+      products: [{ id: "sample", name: "نمونه", slug: "sample", description: "متن کوتاه",
+        hasImage: false, planCount: 1, specCount: 0 }],
+      pages: [], posts: [], sales: [],
+      search: {
+        days: Array.from({ length: 14 }, (_, i) => ({
+          ...example, key: "2026-11-" + (10 + i), clicks: (i * 3) % 8,
+        })),
+        pages: [{ ...example, key: "https://oostaai.store/fa" }],
+        queries: [{ ...example, key: "جست‌وجوی آزمایشی" }],
+        coverage: { date: "2026-11-23", indexed: 2, excluded: 1 },
+        issues: [{ reason: "Not found (404)", path: "/fa/products/sample" }],
+      },
+    };
+  }
   else if (previewRole === "ADMIN" && url.pathname === "/admin/stats")
     body = {
       currency: "IRR",

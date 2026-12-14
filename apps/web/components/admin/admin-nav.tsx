@@ -144,6 +144,7 @@ export function AdminNav({
             : []),
           { path: "/refunds", label: fa ? "بازپرداخت‌ها" : "Refunds" },
           { path: "/visits", label: fa ? "بازدید سایت" : "Site traffic" },
+          { path: "/seo", label: fa ? "مرکز سئو" : "SEO Center" },
         ],
       },
       {

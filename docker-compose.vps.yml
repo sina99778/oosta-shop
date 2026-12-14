@@ -36,6 +36,7 @@ services:
       SNAPPPAY_PASSWORD: ${SNAPPPAY_PASSWORD:-}
       SNAPPPAY_CONNECT_ADDRESS: ${SNAPPPAY_CONNECT_ADDRESS:-}
     volumes:
+      - /opt/oostaAI/shared/search-reports:/run/oosta-search:ro
       # Allow the container's node user (UID/GID 1000) to read the host file via a narrow ACL.
       - /opt/oostaAI/shared/suppliers.env:/run/secrets/oosta-suppliers.env:ro
       - /var/lib/oosta-blu-status:/run/oosta-blu-status:ro

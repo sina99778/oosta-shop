@@ -24,6 +24,7 @@ import { adminOrderActionsRouter, adminRefundsRouter } from "../orders/admin-ord
 import { resellerAdminRouter } from "../reseller/reseller.routes";
 import { ticketAttachmentParamsSchema } from "../tickets/tickets.schemas";
 import { getVisitStats } from "../analytics/analytics.service";
+import { getSeoOverview } from "./seo-overview";
 
 export const adminRouter = Router();
 
@@ -49,6 +50,10 @@ adminRouter.post("/blu/qa-invoice", validate({ body: z.object({}).strict() }), a
 
 // Dashboard
 adminRouter.get("/stats", ctrl.stats);
+adminRouter.get("/seo/overview", async (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await getSeoOverview());
+});
 adminRouter.get("/queues", ctrl.queues);
 adminRouter.get(
   "/audit-logs",

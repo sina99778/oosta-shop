@@ -1,0 +1,81 @@
+import { readFile, stat } from "node:fs/promises";
+import { z } from "zod";
+import { prisma } from "../../lib/prisma";
+
+const metric = z.object({
+  key: z.string().min(1).max(500),
+  clicks: z.number().int().nonnegative(),
+  impressions: z.number().int().nonnegative(),
+  position: z.number().nonnegative(),
+});
+const snapshot = z.object({
+  days: z.array(metric).max(500),
+  queries: z.array(metric).max(1000),
+  pages: z.array(metric).max(1000),
+  coverage: z.object({
+    date: z.string().max(10),
+    indexed: z.number().int(),
+    excluded: z.number().int(),
+  }),
+  issues: z.array(z.object({ reason: z.string().max(120), path: z.string().max(400) })).max(5000),
+});
+async function report() {
+  const file = "/run/oosta-search/overview.json";
+  try {
+    if ((await stat(file)).size > 2_000_000) return null;
+    return snapshot.parse(JSON.parse(await readFile(file, "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+export async function getSeoOverview() {
+  const [search, products, posts, pages, sales] = await Promise.all([
+    report(),
+    prisma.product.findMany({
+      where: { isActive: true },
+      orderBy: { slug: "asc" },
+      take: 2500,
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        description: true,
+        shortDescription: true,
+        metaTitle: true,
+        metaDescription: true,
+        imageMimeType: true,
+        image: true,
+        specs: true,
+        _count: { select: { plans: true } },
+      },
+    }),
+    prisma.blogPost.findMany({
+      where: { status: "PUBLISHED" },
+      take: 1000,
+      select: { slug: true, title: true, content: true },
+    }),
+    prisma.page.findMany({ where: { status: "PUBLISHED" }, take: 500, select: { slug: true } }),
+    prisma.$queryRaw<{ day: string; orders: number; revenue: number }[]>`
+      SELECT to_char((o."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Los_Angeles','YYYY-MM-DD') AS day,
+        COUNT(*)::int AS orders,
+        SUM((o."totalAmount" - COALESCE(r.refunded,0)) * CASE WHEN o.currency='IRT' THEN 10 ELSE 1 END)::float AS revenue
+      FROM orders o LEFT JOIN LATERAL (
+        SELECT SUM(i."refundedAmount") AS refunded FROM order_items i WHERE i."orderId"=o.id
+      ) r ON TRUE
+      WHERE o."paymentStatus"='PAID' AND o."paidAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '91 days'
+      GROUP BY 1 ORDER BY 1`,
+  ]);
+  return {
+    search,
+    sales,
+    posts,
+    pages: pages.map((p) => p.slug),
+    products: products.map(({ imageMimeType, image, _count, specs, ...p }) => ({
+      ...p,
+      hasImage: Boolean(imageMimeType || image),
+      planCount: _count.plans,
+      specCount: Array.isArray(specs) ? specs.length : 0,
+    })),
+  };
+}

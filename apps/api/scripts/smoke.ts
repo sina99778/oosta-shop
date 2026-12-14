@@ -570,6 +570,14 @@ async function testAdmin(): Promise<void> {
   record("admin route as USER -> 403", asUser.statusCode === 403, `status=${asUser.statusCode}`);
 
   const usersPath = "/admin/users";
+  const seoPath = "/admin/seo/overview";
+  record("SEO anonymous denied", (await get(seoPath)).statusCode === 401, "anonymous");
+  record("SEO customer denied", (await get(seoPath, userToken)).statusCode === 403, "customer");
+  const seo = await get(seoPath, adminToken);
+  record("SEO private admin read", seo.statusCode === 200 &&
+    String(seo.headers["cache-control"]).includes("no-store") &&
+    Array.isArray(body(seo).products) && Array.isArray(body(seo).sales) &&
+    !/passwordHash|imageData|customerEmail|visitorHash/.test(seo.payload), String(seo.statusCode));
   const userPath = `${usersPath}/${userId}`;
   const fixturePlan = await prisma.productPlan.findFirstOrThrow({
     select: { id: true, productId: true },
