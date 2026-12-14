@@ -19,7 +19,7 @@ const rankReport = z.object({
           .string()
           .startsWith("/")
           .max(1000)
-          .regex(/^[^?#]*$/)
+          .regex(/^(?:[^?#]*|\/(?:fa|en)\/products\?category=ai-tools)$/)
           .nullable(),
       ]),
     )

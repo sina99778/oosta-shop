@@ -15,7 +15,11 @@ import styles from "./seo-center.module.css";
 const f = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
 const n = (x: number) => f.format(x);
 const pos = (x: number) => (x ? n(x) : "—");
-const brand = ["اوستا", "هوش مصنوعی اوستا", "اوستا هوش مصنوعی", "oosta", "oosta ai"];
+const tracked = [
+  "اوستا", "هوش مصنوعی اوستا", "اوستا هوش مصنوعی", "oosta", "oosta ai",
+  "جیپیتی", "خرید اکانت هوش مصنوعی", "خرید جیپیتی", "خرید جمنای", "پرداخت ارزی",
+  "چت جی پی تی", "خرید چت جی پی تی", "خرید اشتراک chatgpt", "خرید جمینای", "خرید اکانت gemini",
+];
 
 export function RankTracker({ data }: { data: Overview }) {
   if (!data.ranks) return <p role="status">هنوز دادهٔ تفکیکی رتبه از گوگل دریافت نشده است.</p>;
@@ -25,7 +29,7 @@ function Tracker({ data, report }: { data: Overview; report: RankData }) {
   const { token } = useAuth();
   const [country, setCountry] = useState("irn"),
     [device, setDevice] = useState("");
-  const [term, setTerm] = useState(brand[1]),
+  const [term, setTerm] = useState(tracked[1]),
     [query, setQuery] = useState("");
   const [history, setHistory] = useState(data.changes ?? []);
   const [event, setEvent] = useState("");
@@ -34,7 +38,7 @@ function Tracker({ data, report }: { data: Overview; report: RankData }) {
   const [size, setSize] = useState(7);
   const { start, end, rows } = report;
   const filtered = segment(rows, country, device);
-  const terms = [...new Set([...brand, ...rows.filter((r) => !r[7]).map((r) => r[1])])];
+  const terms = [...new Set([...tracked, ...rows.filter((r) => !r[7]).map((r) => r[1])])];
   const from = event ? shift(event, -size) : shift(end, 1 - size * 2);
   const to = event ? shift(event, size) : end;
   const ready = from >= start && to <= end;

@@ -4,8 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const directory = path.join(__dirname, "product-content");
 const searchMetadata = require("./product-content-batch2/search-metadata-20261215.fa.json");
+const aiMetadata = require("./product-content-batch2/search-metadata-ai.fa.json");
+assert.deepEqual(aiMetadata.map((item) => item.slug), ["chatgpt", "gemini"]);
+assert.match(aiMetadata[0].metaTitle, /خرید جیپیتی/);
+assert.match(aiMetadata[1].metaTitle, /خرید جمنای/);
 assert.deepEqual(searchMetadata.map((item) => item.slug), ["lovable", "antigravity", "runway"]);
-for (const item of searchMetadata) {
+for (const item of [...searchMetadata, ...aiMetadata]) {
   assert.deepEqual(Object.keys(item).sort(), ["metaDescription", "metaTitle", "previousTitle", "slug"]);
   assert(item.metaTitle.includes("خرید") && item.metaTitle.toLowerCase().includes(item.slug));
   assert(item.metaTitle !== item.previousTitle && item.metaTitle.length <= 55);

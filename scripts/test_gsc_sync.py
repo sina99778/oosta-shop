@@ -89,6 +89,16 @@ class SyncTest(unittest.TestCase):
                 sync.access_token(self.dest)
 
     def test_window(self):
+        category = sync.SITE+"fa/products?category=ai-tools"
+        self.assertEqual(sync.report_path(category+"&q=private"),"/fa/products")
+        self.assertEqual(sync.report_path(category+"#private"),"/fa/products")
+        self.assertEqual(sync.report_path(category),"/fa/products?category=ai-tools")
+        def category_request(body):
+            result = google(body)
+            if body["dimensions"] == ["page"]:
+                result["rows"][0]["keys"] = [category]
+            return result
+        self.assertEqual(sync.analytics(category_request,date(2026,12,14))["pages"][0]["key"],category)
         calls = []
         def request(body):
             calls.append(body)

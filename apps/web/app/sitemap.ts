@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { fetchJson, siteUrl } from "@/lib/seo";
 import { locales } from "@/lib/i18n";
 import { CONTENT_LOCALE } from "@/lib/page-metadata";
-import { NOINDEX_PRODUCTS, PRODUCT_REDIRECTS } from "@/lib/catalog-editorial";
+import { AI_CATEGORY_PATH, NOINDEX_PRODUCTS, PRODUCT_REDIRECTS } from "@/lib/catalog-editorial";
 import { indexedPolicySlugs, siteInfoSlugs } from "@/lib/site-policies";
 
 // Build containers do not have a live API. Generate XML at request time and
@@ -17,6 +17,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   for (const locale of locales) {
     entries.push({ url: `${site}/${locale}`, changeFrequency: "daily", priority: 1 });
     entries.push({ url: `${site}/${locale}/products`, changeFrequency: "daily", priority: 0.8 });
+    entries.push({ url: `${site}/${locale}${AI_CATEGORY_PATH}`, changeFrequency: "daily", priority: 0.8 });
     entries.push({ url: `${site}/${locale}/currency-payment`, changeFrequency: "daily", priority: 0.8 });
     entries.push({ url: `${site}/${locale}/reseller`, changeFrequency: "weekly", priority: 0.8 });
     entries.push({ url: `${site}/${locale}/blog`, changeFrequency: "daily", priority: 0.6 });

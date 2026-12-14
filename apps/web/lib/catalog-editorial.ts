@@ -1,6 +1,7 @@
 export const PRODUCT_REDIRECTS = { deepseek: "deepseek-api" } as const;
 export const NOINDEX_PRODUCTS = new Set(["snapppay-test"]);
 export const CATALOG_PAGE_SIZE = 12;
+export const AI_CATEGORY_PATH = "/products?category=ai-tools";
 
 // These catalog entries share the same short summary. Explicit CMS metadata wins.
 export const API_PLAN_DESCRIPTIONS = new Map([

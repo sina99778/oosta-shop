@@ -97,6 +97,7 @@ Module._load = function (request, ...args) {
     return {
       ...originalLoad.call(this, path.resolve(__dirname, "../apps/web/lib/settings.ts"), ...args),
       getSiteSettings: async () => contactSettings,
+      getSiteConfig: async () => ({settings:contactSettings}),
     };
   if (request === "next/server") return { connection: async () => undefined };
   if (request === "next/navigation")
@@ -127,6 +128,7 @@ Module._load = function (request, ...args) {
 };
 const app = (file) => require(path.join("../apps/web/app/[locale]", file));
 const catalog = app("products/page.tsx");
+const fx = app("currency-payment/page.tsx");
 const blogIndex = app("blog/page.tsx");
 const blogPost = app("blog/[slug]/page.tsx");
 const cms = app("p/[slug]/page.tsx");
@@ -314,12 +316,36 @@ async function main() {
   );
 
   const urls = (await sitemap()).map((entry) => entry.url);
+  for (const locale of ["fa", "en"]) {
+    const categoryUrl = SITE + "/" + locale + "/products?category=ai-tools";
+    const args = {...params(locale),searchParams:Promise.resolve({category:"ai-tools"})};
+    const categoryMeta = await catalog.generateMetadata(args);
+    assert.equal(categoryMeta.alternates.canonical,categoryUrl);
+    assert.equal(categoryMeta.openGraph.url,categoryUrl);
+    assert(urls.includes(categoryUrl));
+    if(locale==="fa") assert.match(categoryMeta.title,/خرید اکانت هوش مصنوعی/);
+    const graph = jsonLdFrom(renderToStaticMarkup(await catalog.default(args)))["@graph"];
+    assert.equal(graph.find(item=>item["@type"]==="CollectionPage").url, categoryUrl);
+    const fxMeta = await fx.generateMetadata(params(locale));
+    const fxUrl = SITE + "/" + locale + "/currency-payment";
+    assert.equal(fxMeta.openGraph.url,fxUrl);
+    assert.equal(fxMeta.twitter.title,fxMeta.title);
+    assert.equal(fxMeta.alternates.canonical,fxUrl);
+    assert.equal(fxMeta.alternates.languages["x-default"],SITE + "/fa/currency-payment");
+    const service = jsonLdFrom(renderToStaticMarkup(await fx.default(params(locale))))["@graph"].find(item=>item["@type"]==="Service");
+    assert.equal(service.url,fxUrl);
+    assert.equal(service.provider["@id"],SITE + "/#organization");
+    assert(!service.offers);
+  }
   for (const [filters, suffix] of [
     [{ page: "2" }, "?page=2"],
     [{ page: "2", q: "private" }, ""],
     [{ page: "1" }, ""],
     [{ page: ["2","3"] }, ""],
     [{ page: "400" }, ""],
+    [{ category: "ai-tools", q: "private" }, ""],
+    [{ category: ["ai-tools","other"] }, ""],
+    [{ category: "unknown" }, ""],
   ]) {
     const meta = await catalog.generateMetadata({ ...params("fa"), searchParams: Promise.resolve(filters) });
     assert.equal(meta.alternates.canonical, SITE + "/fa/products" + suffix);

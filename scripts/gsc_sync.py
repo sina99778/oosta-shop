@@ -17,6 +17,14 @@ SITE = "https://oostaai.store/"
 TOKEN = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/webmasters/v3/sites/" + quote(SITE, safe="") + "/searchAnalytics/query"
 LIMIT = 2_000_000
+AI_COLLECTIONS = {SITE+lang+"/products?category=ai-tools" for lang in ("fa", "en")}
+
+
+def report_path(url):
+    if not url.startswith(SITE):
+        raise ValueError("Wrong site")
+    # Keep only canonical public category URLs. Never persist visitor parameters.
+    return url[len(SITE)-1:] if url in AI_COLLECTIONS else urlsplit(url).path
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -71,9 +79,7 @@ def analytics(request, today):
         for row in response["rows"]:
             key, = row["keys"]
             if dim == "page":
-                if not key.startswith(SITE):
-                    raise ValueError("Wrong site")
-                key = SITE[:-1] + urlsplit(key).path
+                key = SITE[:-1] + report_path(key)
             yield dict(key=key, clicks=row["clicks"], impressions=row["impressions"],
                        position=row["position"])
 
@@ -104,7 +110,7 @@ def validate(report):
             require(fits(row["key"], 500) and count(row["clicks"]) and count(row["impressions"]))
             require(type(row["position"]) in (int, float) and 0 <= row["position"] < 2**53)
             if dim == "pages":
-                require(row["key"].startswith(SITE) and not any(c in row["key"] for c in "?#"))
+                require(row["key"] == SITE[:-1] + report_path(row["key"]))
     dates = [date.fromisoformat(r["key"]) for r in report["days"]]
     require(dates == sorted(set(dates)) and dates[-1] <= date.today())
     coverage = report["coverage"]
@@ -165,7 +171,7 @@ def rankings(request, end):
                     or type(clicks) is not int or type(impressions) is not int
                     or clicks < 0 or impressions <= 0 or not 1 <= position < 2**53):
                 raise ValueError("Invalid rank row")
-            path = urlsplit(urls[0]).path[:500] if pages else None
+            path = report_path(urls[0])[:500] if pages else None
             rows.append([day, term, country.lower(), device, clicks, impressions, position, path])
     return dict(start=start.isoformat(), end=end.isoformat(), rows=rows)
 

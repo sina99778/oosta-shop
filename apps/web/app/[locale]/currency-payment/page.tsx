@@ -5,6 +5,13 @@ import { fetchJson } from "@/lib/seo";
 import { getSiteConfig, telegramSupportHref } from "@/lib/settings";
 import { CurrencyPaymentPage } from "@/components/currency-payment-page";
 import type { PublicFxRates } from "@/lib/types";
+import { absoluteUrl, localizedPageMetadata, organizationJsonLd, safeJsonLd } from "@/lib/page-metadata";
+
+const path = "/currency-payment";
+const serviceTitle = {
+  fa: "پرداخت ارزی سایت‌های خارجی | محاسبه هزینه دلار و یورو",
+  en: "International payments | USD and EUR cost calculator",
+};
 
 export async function generateMetadata({
   params,
@@ -14,16 +21,9 @@ export async function generateMetadata({
   const { locale } = await params;
   if (!isLocale(locale)) return {};
   const fa = locale === "fa";
-  return {
-    title: fa ? "پرداخت ارزی در هر وبسایت خارجی" : "International Currency Payment",
-    description: fa
-      ? "محاسبه لحظه‌ای نرخ دلار و یورو با کارمزد شفاف و انجام پرداخت ارزی در تمام وبسایت‌های خارجی با فاکتور اختصاصی اوستا."
-      : "Calculate live USD and EUR payments with transparent tiered fees and settle via custom invoices.",
-    alternates: {
-      canonical: `/${locale}/currency-payment`,
-      languages: { fa: "/fa/currency-payment", en: "/en/currency-payment" },
-    },
-  };
+  return localizedPageMetadata(locale, path, serviceTitle[locale], fa
+    ? "برای پرداخت ارزی در سایت‌های خارجی، مبلغ دلاری یا یورویی را وارد کنید تا کارمزد و هزینه به تومان را ببینید. پیش از پرداخت، امکان انجام سفارش را با اوستا بررسی کنید."
+    : "Estimate USD or EUR payments in tomans, including fees. Check the request with Oosta support before paying a custom invoice.");
 }
 
 export default async function Page({
@@ -37,11 +37,28 @@ export default async function Page({
     fetchJson<PublicFxRates>("/currency-payment/rates", 60),
     getSiteConfig(),
   ]);
-  return (
+  const url = absoluteUrl(`/${locale}${path}`);
+  const provider = organizationJsonLd();
+  const name = serviceTitle[locale];
+  const graph = {
+    "@context": "https://schema.org",
+    "@graph": [
+      provider,
+      { "@type": "Service", name, url, provider: { "@id": provider["@id"] },
+        serviceType: locale === "fa" ? "پرداخت ارزی" : "International payments" },
+      { "@type": "BreadcrumbList", itemListElement: [
+        { "@type": "ListItem", position: 1, name: locale === "fa" ? "خانه" : "Home", item: absoluteUrl(`/${locale}`) },
+        { "@type": "ListItem", position: 2, name, item: url },
+      ] },
+    ],
+  };
+  return (<>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(graph) }} />
     <CurrencyPaymentPage
       locale={locale}
       initialRates={initialRates}
       telegramHref={telegramSupportHref(siteConfig.settings)}
     />
+    </>
   );
 }

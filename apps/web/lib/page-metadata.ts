@@ -82,6 +82,7 @@ export function localizedPageMetadata(
   return {
     title,
     description,
+    twitter: { card: "summary_large_image", title, description, images: [DEFAULT_SHARE_IMAGE] },
     alternates: {
       canonical: url,
       languages: {
