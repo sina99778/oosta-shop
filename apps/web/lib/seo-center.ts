@@ -10,6 +10,8 @@ type Product = Omit<SeoInput, "shortDescription" | "metaTitle" | "metaDescriptio
 type Article = { slug: string; title: string; content: string };
 export type SearchReport = { queries: Metric[]; days: Metric[]; pages: Metric[] };
 export type Overview = {
+  ranks?: import("./seo-ranks").RankData | null;
+  changes?: import("./seo-ranks").Change[];
   products: Product[];
   posts: Article[];
   pages: string[];

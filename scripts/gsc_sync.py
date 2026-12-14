@@ -122,6 +122,12 @@ def publish(update, dest, production=False):
     if (report["days"][-1]["key"] < old["days"][-1]["key"] or
             report["coverage"]["date"] < old["coverage"]["date"]):
         raise ValueError("Older export")
+    write_snapshot(report, dest, production)
+    print("Performance", report["days"][-1]["key"], "Coverage", report["coverage"]["date"],
+          "queries", len(report["queries"]), "pages", len(report["pages"]), "issues", len(report["issues"]))
+
+
+def write_snapshot(report, dest, production):
     data = json.dumps(report, ensure_ascii=False, allow_nan=False).encode()
     if len(data) > LIMIT:
         raise ValueError("Snapshot too large")
@@ -138,17 +144,43 @@ def publish(update, dest, production=False):
         os.replace(name, dest)
     finally:
         name.unlink(missing_ok=True)
-    print("Performance", report["days"][-1]["key"], "Coverage", report["coverage"]["date"],
-          "queries", len(report["queries"]), "pages", len(report["pages"]), "issues", len(report["issues"]))
 
 
-def fetch_report(file):
+def rankings(request, end):
+    start = end - timedelta(days=89)
+    rows = []
+    # Property positions cannot be reconstructed by summing page impressions.
+    for pages in (False, True):
+        dimensions = ["date", "query", "country", "device"] + (["page"] if pages else [])
+        result = request(dict(startDate=start.isoformat(), endDate=end.isoformat(),
+                              dimensions=dimensions, dataState="final", type="web", rowLimit=10000))
+        if not result.get("rows") or len(result["rows"]) >= 10000:
+            raise ValueError("Missing or truncated rank report")
+        for item in result["rows"]:
+            day, term, country, device, *urls = item["keys"]
+            clicks, impressions, position = (item[k] for k in ("clicks", "impressions", "position"))
+            if (not start <= date.fromisoformat(day) <= end or not 0 < len(term.encode("utf-16-le")) <= 1000
+                    or device not in ("MOBILE", "DESKTOP", "TABLET") or len(country) != 3
+                    or len(urls) != int(pages) or (pages and not urls[0].startswith(SITE))
+                    or type(clicks) is not int or type(impressions) is not int
+                    or clicks < 0 or impressions <= 0 or not 1 <= position < 2**53):
+                raise ValueError("Invalid rank row")
+            path = urlsplit(urls[0]).path[:500] if pages else None
+            rows.append([day, term, country.lower(), device, clicks, impressions, position, path])
+    return dict(start=start.isoformat(), end=end.isoformat(), rows=rows)
+
+
+def google_query(file):
     token = access_token(file)
 
     def query(body):
         return post(API, json.dumps(body).encode(),
                     {"Content-Type": "application/json", "Authorization": "Bearer "+token})
-    return analytics(query, datetime.now(ZoneInfo("America/Los_Angeles")).date())
+    return query
+
+
+def fetch_report(file):
+    return analytics(google_query(file), datetime.now(ZoneInfo("America/Los_Angeles")).date())
 
 
 def install_account(dest):
@@ -190,6 +222,11 @@ def main():
         else:
             raise ValueError("Unexpected argument")
         publish(update, folder/"overview.json", production=True)
+        if not sys.argv[1:]:
+            end = date.fromisoformat(update["days"][-1]["key"])
+            data = rankings(google_query(ROOT/"gsc.json"), end)
+            write_snapshot(data, folder/"ranks.json", production=True)
+            print("Rank rows", len(data["rows"]), "through", data["end"])
 
 
 if __name__ == "__main__":

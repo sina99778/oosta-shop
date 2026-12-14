@@ -6,6 +6,24 @@ process.env.TSX_TSCONFIG_PATH = require("node:path").resolve(
 );
 require("tsx/cjs");
 const { readMetrics, totals, auditCatalog, compareDays } = require("../apps/web/lib/seo-center.ts");
+const { rankSummary } = require("../apps/web/lib/seo-ranks.ts");
+const sampleRanks = [
+  ["2026-12-01", "brand", "irn", "MOBILE", 1, 10, 4, null],
+  ["2026-12-01", "brand", "irn", "MOBILE", 1, 10, 4, "/fa"],
+  ["2026-12-01", "brand", "ita", "DESKTOP", 0, 30, 8, null],
+  ["2026-12-09", "brand", "irn", "MOBILE", 0, 10, 7, null],
+];
+const ranks = rankSummary(sampleRanks, "2026-12-14", "irn", "MOBILE", 7);
+assert.equal(ranks.get("brand").change, 3);
+assert.equal(ranks.get("brand").before.impressions, 10);
+assert.equal(ranks.get("brand").after.impressions, 10);
+assert.equal(rankSummary(sampleRanks, "2026-12-14", "", "", 7).get("brand").before.position, 7);
+assert.equal(rankSummary(sampleRanks, "2026-12-14", "other", "", 7).get("brand").change, null);
+assert.equal(rankSummary(sampleRanks, "2026-12-16", "", "", 7, "2026-12-09").has("brand"), false);
+assert.equal(
+  rankSummary(sampleRanks, "2026-12-14", "", "", 7, "2026-12-07").get("brand").change,
+  0,
+);
 const csv =
   "Date,Clicks,Impressions,CTR,Position\r\n2026-12-01,2,10,20%,5\r\n2026-12-02,0,0,,\r\n2026-12-03,1,30,3.3%,9";
 const rows = readMetrics(csv).rows;

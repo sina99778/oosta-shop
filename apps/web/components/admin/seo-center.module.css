@@ -128,6 +128,57 @@
   overflow-wrap: anywhere;
   max-width: 340px;
 }
+.root td:nth-child(n+2):nth-child(-n+5) {
+  overflow-wrap: normal;
+}
+.tools select {
+  max-width: 100%;
+}
+.rankPlot {
+  display: flex;
+  position: relative;
+  margin-left: 52px;
+  height: 140px;
+  margin-block: 40px 16px;
+  background: repeating-linear-gradient(0deg, var(--c-border) 0 1px, transparent 1px 35px);
+}
+.rankPlot small {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: -12px;
+  margin: 0;
+}
+.rankPlot small + small { top: auto; bottom: -12px; }
+.rankPlot div {
+  flex: 1;
+  position: relative;
+}
+.rankPlot button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  left: 50%;
+  background: var(--c-primary);
+  border: none;
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+}
+.rankPlot span {
+  display: none;
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--c-fg);
+  color: var(--c-bg);
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.rankPlot div:nth-child(-n+7) span { transform: none; }
+.rankPlot div:nth-last-child(-n+7) span { transform: translateX(-100%); }
+.rankPlot button:is(:hover,:focus) span { display: block; z-index: 2; }
 .root th {
   background: var(--c-surface);
   position: sticky;

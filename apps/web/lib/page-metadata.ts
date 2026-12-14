@@ -14,7 +14,7 @@ import { siteUrl } from "@/lib/seo";
 // their canonical at the Persian URL and are not advertised as English hreflang.
 export const CONTENT_LOCALE: Locale = "fa";
 export const SITE_NAME = "اوستا ای‌آی";
-const BRAND_ALIASES = ["Oosta AI", "oostaAI", "اوستا ای آی", "oostaai.store"];
+const BRAND_ALIASES = ["اوستا", "Oosta AI", "oostaAI", "اوستا ای آی", "oostaai.store"];
 
 // Landscape card for Open Graph/Telegram/X previews (a square image renders as
 // a small thumbnail). Rendered from the brand mark with Persian text set in Estedad.
@@ -136,6 +136,7 @@ export function organizationJsonLd() {
     "@id": `${site}/#organization`,
     name: SITE_NAME,
     alternateName: BRAND_ALIASES,
+    sameAs: ["https://t.me/oostaAi"],
     url: `${site}/${CONTENT_LOCALE}`,
     logo: {
       "@type": "ImageObject",

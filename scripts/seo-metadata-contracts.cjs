@@ -299,6 +299,8 @@ async function main() {
   assert.equal(organization.logo.url, `${SITE}/brand/oosta-logo-640.png`);
   assert.equal(website.publisher["@id"], organization["@id"]);
   assert.equal(website.name, "اوستا ای‌آی");
+  assert(website.alternateName.includes("اوستا"));
+  assert(homeHtml.includes("https://t.me/oostaAi"));
   assert.equal(website.name, organization.name);
   assert(website.alternateName.includes("Oosta AI"));
   assert.equal(website.url, `${SITE}/fa`);

@@ -19,6 +19,22 @@ def google(body):
 
 
 class SyncTest(unittest.TestCase):
+    def test_rank_filters_and_private_url(self):
+        calls = []
+        def request(body):
+            calls.append(body)
+            keys = ["2026-12-12", "brand", "irn", "MOBILE"]
+            if "page" in body["dimensions"]:
+                keys.append(sync.SITE+"fa?token=private")
+            return {"rows": [dict(keys=keys, clicks=1, impressions=4, position=4.25)]}
+        data = sync.rankings(request, date(2026, 12, 12))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(data["rows"][0][-1], None)
+        self.assertEqual(data["rows"][1][-1], "/fa")
+        self.assertNotIn("private", str(data))
+        with self.assertRaises(ValueError):
+            sync.rankings(lambda _: {}, date(2026, 12, 12))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

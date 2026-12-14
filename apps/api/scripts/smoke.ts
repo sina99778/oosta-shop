@@ -571,10 +571,17 @@ async function testAdmin(): Promise<void> {
 
   const usersPath = "/admin/users";
   const seoPath = "/admin/seo/overview";
+  const changePath = "/admin/seo/changes";
+  const seoChange = {day:"2025-01-02",note:"Synthetic SEO change"};
+  record("SEO change anonymous denied",(await post(changePath,seoChange)).statusCode===401,"anonymous");
+  record("SEO change customer denied",(await post(changePath,seoChange,userToken)).statusCode===403,"customer");
+  record("SEO invalid change denied",(await post(changePath,{...seoChange,day:"2025-02-31"},adminToken)).statusCode===400,"date");
+  record("SEO change recorded",(await post(changePath,seoChange,adminToken)).statusCode===201,"admin");
   record("SEO anonymous denied", (await get(seoPath)).statusCode === 401, "anonymous");
   record("SEO customer denied", (await get(seoPath, userToken)).statusCode === 403, "customer");
   const seo = await get(seoPath, adminToken);
   record("SEO private admin read", seo.statusCode === 200 &&
+    body(seo).changes[0]?.note===seoChange.note &&
     String(seo.headers["cache-control"]).includes("no-store") &&
     Array.isArray(body(seo).products) && Array.isArray(body(seo).sales) &&
     !/passwordHash|imageData|customerEmail|visitorHash/.test(seo.payload), String(seo.statusCode));
