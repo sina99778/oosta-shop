@@ -1,0 +1,19 @@
+[Unit]
+Description=Refresh Oosta Search Console statistics
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/opt/oostaAI/shared/gsc.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /opt/oostaAI/shared/gsc-worker/gsc_sync.py
+TimeoutStartSec=8min
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/opt/oostaAI/shared/search-reports
+CapabilityBoundingSet=CAP_CHOWN
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

@@ -16,5 +16,6 @@ coverage
 ChatExport*
 **/*.pem
 **/*.key
+**/gsc.json
 backups
 docs
