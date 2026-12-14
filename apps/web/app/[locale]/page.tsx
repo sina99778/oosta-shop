@@ -21,7 +21,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: safeJsonLd(homeJsonLd(locale, dict.meta.title, dict.meta.description)),
+          __html: safeJsonLd(homeJsonLd(locale, dict.meta.description)),
         }}
       />
       <Landing3DSections

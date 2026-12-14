@@ -13,6 +13,8 @@ import { siteUrl } from "@/lib/seo";
 // The /en/... copies render the same body inside English chrome, so they point
 // their canonical at the Persian URL and are not advertised as English hreflang.
 export const CONTENT_LOCALE: Locale = "fa";
+export const SITE_NAME = "اوستا ای‌آی";
+const BRAND_ALIASES = ["Oosta AI", "oostaAI", "اوستا ای آی", "oostaai.store"];
 
 // Landscape card for Open Graph/Telegram/X previews (a square image renders as
 // a small thumbnail). Rendered from the brand mark with Persian text set in Estedad.
@@ -24,7 +26,7 @@ export const DEFAULT_SHARE_IMAGE = {
 };
 
 // Square brand mark for schema.org Organization.logo.
-const ORGANIZATION_LOGO = { url: "/brand/oosta-ai.png", width: 640, height: 640 };
+const ORGANIZATION_LOGO = { url: "/brand/oosta-logo-640.png", width: 640, height: 640 };
 
 export function absoluteUrl(path: string): string {
   return `${siteUrl()}${path}`;
@@ -92,7 +94,7 @@ export function localizedPageMetadata(
       title,
       description,
       url,
-      siteName: "oostaAI",
+      siteName: SITE_NAME,
       locale: locale === "fa" ? "fa_IR" : "en_US",
       type: "website",
       images: [DEFAULT_SHARE_IMAGE],
@@ -132,8 +134,8 @@ export function organizationJsonLd() {
   return {
     "@type": "Organization",
     "@id": `${site}/#organization`,
-    name: "oostaAI",
-    alternateName: "اوستا ای‌آی",
+    name: SITE_NAME,
+    alternateName: BRAND_ALIASES,
     url: `${site}/${CONTENT_LOCALE}`,
     logo: {
       "@type": "ImageObject",
@@ -145,7 +147,7 @@ export function organizationJsonLd() {
 }
 
 // Home page graph: the Organization plus the WebSite with its catalog search.
-export function homeJsonLd(locale: Locale, name: string, description: string) {
+export function homeJsonLd(locale: Locale, description: string) {
   const site = siteUrl();
   return {
     "@context": "https://schema.org",
@@ -154,8 +156,9 @@ export function homeJsonLd(locale: Locale, name: string, description: string) {
       {
         "@type": "WebSite",
         "@id": `${site}/#website`,
-        url: `${site}/${locale}`,
-        name,
+        url: `${site}/${CONTENT_LOCALE}`,
+        name: SITE_NAME,
+        alternateName: BRAND_ALIASES,
         description,
         inLanguage: locale === "fa" ? "fa-IR" : "en",
         publisher: { "@id": `${site}/#organization` },

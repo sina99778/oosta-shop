@@ -36,6 +36,7 @@ const cmsPage = {
   updatedAt: "2026-11-17T10:00:00.000Z",
 };
 let cmsAvailable = true;
+let missingFeed = "";
 let cmsContactAvailable = false;
 let contactSettings = {
   contactEmail: "support@example.test",
@@ -79,14 +80,15 @@ Module._load = function (request, ...args) {
       siteUrl: () => SITE,
       fetchJson: async (route) => {
         fetches++;
+        if (missingFeed && route.startsWith(missingFeed)) return null;
         if (route.startsWith("/blog/")) return { post };
         if (route === "/blog") return { posts: [post] };
         if (route === "/pages/about" && cmsAvailable) return { page: cmsPage };
         if (route === "/pages/contact" && cmsContactAvailable)
           return { page: { ...cmsPage, slug: "contact", title: "Published contact details" } };
-        if (route === "/pages") return { pages: [cmsPage] };
+        if (route === "/pages") return { pages: [cmsPage, { slug: "not-indexable" }] };
         if (route === "/products/chatgpt") return { product: { slug: "chatgpt", name: "ChatGPT" } };
-        if (route.startsWith("/products?")) return { items: [], pagination: { totalPages: 1 } };
+        if (route.startsWith("/products?")) return { items: [], pagination: { totalPages: route.includes("pageSize=12") ? 3 : 1 } };
         return null;
       },
     };
@@ -294,18 +296,42 @@ async function main() {
   const graph = jsonLdFrom(homeHtml)["@graph"];
   const organization = graph.find((entry) => entry["@type"] === "Organization");
   const website = graph.find((entry) => entry["@type"] === "WebSite");
-  assert.equal(organization.logo.url, `${SITE}/brand/oosta-ai.png`);
+  assert.equal(organization.logo.url, `${SITE}/brand/oosta-logo-640.png`);
   assert.equal(website.publisher["@id"], organization["@id"]);
+  assert.equal(website.name, "اوستا ای‌آی");
+  assert.equal(website.name, organization.name);
+  assert(website.alternateName.includes("Oosta AI"));
+  assert.equal(website.url, `${SITE}/fa`);
+  const english = jsonLdFrom(renderToStaticMarkup(await home.default(params("en"))));
+  const enSite = english["@graph"].find((item) => item["@type"] === "WebSite");
+  assert.equal(enSite.name, website.name);
+  assert.equal(enSite.url, website.url);
   assert.equal(
     website.potentialAction.target.urlTemplate,
     `${SITE}/fa/products?q={search_term_string}`,
   );
 
   const urls = (await sitemap()).map((entry) => entry.url);
+  for (const [filters, suffix] of [
+    [{ page: "2" }, "?page=2"],
+    [{ page: "2", q: "private" }, ""],
+    [{ page: "1" }, ""],
+    [{ page: ["2","3"] }, ""],
+    [{ page: "400" }, ""],
+  ]) {
+    const meta = await catalog.generateMetadata({ ...params("fa"), searchParams: Promise.resolve(filters) });
+    assert.equal(meta.alternates.canonical, SITE + "/fa/products" + suffix);
+    assert.equal(meta.alternates.languages.en, SITE + "/en/products" + suffix);
+  }
   assert(urls.includes(canonicalPost));
   const postEntry = (await sitemap()).find((entry) => entry.url === canonicalPost);
   assert.equal(postEntry.lastModified.toISOString(), post.updatedAt);
   assert(urls.includes(`${SITE}/fa/p/about`));
+  assert(!urls.includes(`${SITE}/fa/p/not-indexable`));
+  for (missingFeed of ["/products?", "/blog"]) {
+    await assert.rejects(sitemap(), /for sitemap/);
+  }
+  missingFeed = "";
   for (const slug of ["terms", "return-policy", "privacy-policy"]) {
     assert.equal(urls.filter((url) => url === `${SITE}/fa/p/${slug}`).length, 1);
     assert(!urls.includes(`${SITE}/en/p/${slug}`));

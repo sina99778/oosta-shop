@@ -69,7 +69,7 @@ Module._load = function (request, ...args) {
         fetches++;
         if (route.startsWith("/products?"))
           return {
-            items: [product, { slug: "deepseek" }, { slug: "deepseek-api" }],
+            items: [product, { slug: "deepseek" }, { slug: "deepseek-api" }, { slug: "snapppay-test" }],
             pagination: { totalPages: 1 },
           };
         if (route === "/blog")
@@ -124,6 +124,7 @@ async function main() {
   assert.equal(item.offers.url, metadata.alternates.canonical);
   assert(!item.aggregateRating);
   const sitemapEntries = await sitemap();
+  assert(!sitemapEntries.some((entry) => entry.url.endsWith("/products/snapppay-test")));
   assert(!sitemapEntries.some((entry) => entry.url.endsWith("/products/deepseek")));
   assert(sitemapEntries.some((entry) => entry.url.endsWith("/products/deepseek-api")));
   assert(!sitemapEntries.some((entry) => entry.url.includes("/en/products/")));
@@ -188,6 +189,16 @@ async function main() {
   assert(!(await graphs()).html.includes("</script><script>unsafe()"));
   product.slug = "chatgpt";
   assert.match((await graphs()).html, /href="\/fa\/blog\/buy-chatgpt-plus-iran"/);
+  product.slug = "claude-api";
+  assert.equal((await page.generateMetadata(props)).description, product.metaDescription);
+  product.metaDescription = null;
+  product.metaTitle = null;
+  product.name = "Claude API";
+  const apiMeta = await page.generateMetadata(props);
+  assert.match(apiMeta.description, /Claude API/);
+  assert.match(apiMeta.title, /خرید/);
+  product.slug = "snapppay-test";
+  assert.equal((await page.generateMetadata(props)).robots.index, false);
   product.slug = "synthetic";
   product.image = "javascript:unsafe()";
   const unsafeImages = (await page.generateMetadata(props)).openGraph.images;

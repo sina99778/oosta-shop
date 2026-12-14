@@ -2,10 +2,13 @@ import type { MetadataRoute } from "next";
 import { fetchJson, siteUrl } from "@/lib/seo";
 import { locales } from "@/lib/i18n";
 import { CONTENT_LOCALE } from "@/lib/page-metadata";
-import { PRODUCT_REDIRECTS } from "@/lib/catalog-editorial";
+import { NOINDEX_PRODUCTS, PRODUCT_REDIRECTS } from "@/lib/catalog-editorial";
 import { indexedPolicySlugs, siteInfoSlugs } from "@/lib/site-policies";
 
-export const revalidate = 3600;
+// Build containers do not have a live API. Generate XML at request time and
+// cache the catalog responses independently so a build cannot pin an empty feed.
+export const revalidate = 0;
+const cacheSeconds = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const site = siteUrl();
@@ -25,21 +28,23 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     items: { slug: string; updatedAt?: string }[];
     pagination: { totalPages: number };
   };
-  // Cached with the sitemap's own revalidate window; a no-store fetch here would turn
-  // every crawler hit into up to 50 live catalog queries.
-  const first = await fetchJson<ProductsPage>("/products?pageSize=50&page=1", revalidate);
-  const productSlugs = [...(first?.items ?? [])];
-  const totalPages = Math.min(first?.pagination?.totalPages ?? 1, 50); // hard cap, safety
+  const first = await fetchJson<ProductsPage>("/products?pageSize=50&page=1", cacheSeconds, true);
+  if (!first) throw new Error("Missing catalog for sitemap");
+  const productSlugs = [...first.items];
+  const totalPages = Math.min(first.pagination.totalPages, 50);
   const rest = await Promise.all(
     Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
-      fetchJson<ProductsPage>(`/products?pageSize=50&page=${index + 2}`, revalidate),
+      fetchJson<ProductsPage>(`/products?pageSize=50&page=${index + 2}`, cacheSeconds, true),
     ),
   );
-  for (const next of rest) productSlugs.push(...(next?.items ?? []));
+  for (const next of rest) {
+    if (!next) throw new Error("Missing catalog page for sitemap");
+    productSlugs.push(...next.items);
+  }
   // Products, posts and CMS pages are single-language (Persian); their /en
   // copies canonicalize to /fa, so only the canonical URL is listed.
   for (const product of productSlugs) {
-    if (Object.hasOwn(PRODUCT_REDIRECTS, product.slug)) continue;
+    if (Object.hasOwn(PRODUCT_REDIRECTS, product.slug) || NOINDEX_PRODUCTS.has(product.slug)) continue;
     const updatedAt = product.updatedAt ? new Date(product.updatedAt) : undefined;
     entries.push({
       url: `${site}/${CONTENT_LOCALE}/products/${encodeURIComponent(product.slug)}`,
@@ -49,8 +54,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     });
   }
 
-  const blog = await fetchJson<{ posts: { slug: string; updatedAt?: string }[] }>("/blog", revalidate);
-  for (const post of blog?.posts ?? []) {
+  const blog = await fetchJson<{ posts: { slug: string; updatedAt?: string }[] }>("/blog", cacheSeconds, true);
+  if (!blog) throw new Error("Missing journal for sitemap");
+  for (const post of blog.posts) {
     const updatedAt = post.updatedAt ? new Date(post.updatedAt) : undefined;
     entries.push({
       url: `${site}/${CONTENT_LOCALE}/blog/${encodeURIComponent(post.slug)}`,
@@ -60,12 +66,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     });
   }
 
-  const pages = await fetchJson<{ pages: { slug: string }[] }>("/pages", revalidate);
-  const pageSlugs = new Set([
-    ...indexedPolicySlugs,
-    ...siteInfoSlugs,
-    ...(pages?.pages ?? []).map((page) => page.slug),
-  ]);
+  // Only these CMS pages are indexable at the public proxy.
+  const pageSlugs = new Set([...indexedPolicySlugs, ...siteInfoSlugs]);
   for (const slug of pageSlugs) {
     entries.push({
       url: `${site}/${CONTENT_LOCALE}/p/${encodeURIComponent(slug)}`,

@@ -11,7 +11,7 @@ import { getDictionary } from "./dictionaries";
 import { dirFor, isLocale, locales } from "@/lib/i18n";
 import { getSiteConfig, localizedSetting, themeCss } from "@/lib/settings";
 import { siteUrl } from "@/lib/seo";
-import { DEFAULT_SHARE_IMAGE } from "@/lib/page-metadata";
+import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/page-metadata";
 import { Providers } from "@/components/providers";
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
@@ -38,6 +38,11 @@ export async function generateMetadata({
   const base = siteUrl();
   return {
     metadataBase: new URL(base),
+    applicationName: SITE_NAME,
+    icons: {
+      icon: { url: "/brand/oosta-icon-96.png", sizes: "96x96", type: "image/png" },
+      apple: "/brand/oosta-logo-640.png",
+    },
     title: {
       default: dict.meta.title,
       template: locale === "fa" ? "%s — اوستا ای‌آی" : `%s${TITLE_SUFFIX}`,
@@ -52,7 +57,7 @@ export async function generateMetadata({
       title: dict.meta.title,
       description: dict.meta.description,
       url: `${base}/${locale}`,
-      siteName: "oostaAI",
+      siteName: SITE_NAME,
       locale: locale === "fa" ? "fa_IR" : "en_US",
       type: "website",
       images: [DEFAULT_SHARE_IMAGE],

@@ -5,7 +5,12 @@ import { getDictionary } from "../../dictionaries";
 import { isLocale } from "@/lib/i18n";
 import { ProductDetailView } from "@/components/product-detail-view";
 import { RelatedContentLinks } from "@/components/related-content-links";
-import { ARTICLE_PRODUCTS, PRODUCT_API_PAIRS } from "@/lib/catalog-editorial";
+import {
+  API_PLAN_DESCRIPTIONS,
+  ARTICLE_PRODUCTS,
+  NOINDEX_PRODUCTS,
+  PRODUCT_API_PAIRS,
+} from "@/lib/catalog-editorial";
 import { fetchJson, siteUrl } from "@/lib/seo";
 import { getSiteSettings, telegramSupportHref } from "@/lib/settings";
 import { productImageUrl } from "@/lib/api";
@@ -50,8 +55,9 @@ export async function generateMetadata({
   const p = await loadProduct(slug);
   if (!p) return { title: "Not found" };
 
-  const title = p.metaTitle || p.name;
-  const description = p.metaDescription || p.shortDescription || metadataExcerpt(p.description);
+  const apiSummary = API_PLAN_DESCRIPTIONS.get(p.slug);
+  const title = p.metaTitle || (apiSummary ? `خرید اعتبار ${p.name} | قیمت و شرایط پلن‌ها` : p.name);
+  const description = p.metaDescription || apiSummary || p.shortDescription || metadataExcerpt(p.description);
   const image = imageFor(p);
   // Product copy is stored in Persian only, so /en/products/<slug> is the same
   // content in English chrome: both locales canonicalize to the Persian URL.
@@ -60,6 +66,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    robots: NOINDEX_PRODUCTS.has(p.slug) ? { index: false, follow: false } : undefined,
     alternates: contentAlternates(`/products/${encodeURIComponent(p.slug)}`),
     openGraph: {
       title,

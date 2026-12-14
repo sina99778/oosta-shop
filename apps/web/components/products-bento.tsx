@@ -8,6 +8,7 @@ import { formatPrice } from "@/lib/format";
 import type { Locale } from "@/lib/i18n";
 import { availabilityLabel, availabilityOf } from "@/lib/product-availability";
 import { fetchJson } from "@/lib/seo";
+import { CATALOG_PAGE_SIZE } from "@/lib/catalog-editorial";
 import type { Category, Paginated, ProductSummary } from "@/lib/types";
 import { TiltCard } from "./landing-3d-tilt";
 import { monogram } from "./product-card";
@@ -169,7 +170,7 @@ export async function ProductsBento({
   const fa = locale === "fa";
   const arrow = fa ? "←" : "→";
 
-  const apiQuery = new URLSearchParams({ page: String(page), pageSize: "12", sort });
+  const apiQuery = new URLSearchParams({ page: String(page), pageSize: String(CATALOG_PAGE_SIZE), sort });
   if (category) apiQuery.set("category", category);
   if (term) apiQuery.set("q", term);
   if (access) apiQuery.set("access", access);
@@ -552,9 +553,15 @@ export async function ProductsBento({
         <div className={styles.spotlight}>
           <div className={styles.spotlightCopy}>
             <div className={styles.spotlightBadges}>
-              <span className={styles.spotlightTag}>
-                {fa ? "پیشنهاد ویژه اوستا" : "Oosta Spotlight"}
-              </span>
+              {styleVariant === "bento" ? (
+                <h1 className={styles.spotlightTag}>
+                  {fa ? "فروشگاه اشتراک‌های اوستا" : "Oosta AI subscription store"}
+                </h1>
+              ) : (
+                <span className={styles.spotlightTag}>
+                  {fa ? "پیشنهاد ویژه اوستا" : "Oosta Spotlight"}
+                </span>
+              )}
               {spotlight && (
                 <span className={styles.spotlightChip}>
                   <span className={styles.orbChipDot} aria-hidden="true" />
@@ -562,27 +569,15 @@ export async function ProductsBento({
                 </span>
               )}
             </div>
-            {styleVariant === "bento" ? (
-              <h1 id="spotlight-title">
-                {spotlight ? (
-                  <bdi>{spotlight.name}</bdi>
-                ) : fa ? (
-                  "اشتراک‌ها و ابزارهای هوش مصنوعی"
-                ) : (
-                  "AI Subscriptions & Tools"
-                )}
-              </h1>
-            ) : (
-              <h2 id="spotlight-title">
-                {spotlight ? (
-                  <bdi>{spotlight.name}</bdi>
-                ) : fa ? (
-                  "پرطرفدارترین اکانت‌های هوش مصنوعی"
-                ) : (
-                  "Featured AI Flagship Plans"
-                )}
-              </h2>
-            )}
+            <h2 id="spotlight-title">
+              {spotlight ? (
+                <bdi>{spotlight.name}</bdi>
+              ) : fa ? (
+                "اشتراک‌ها و ابزارهای هوش مصنوعی"
+              ) : (
+                "AI Subscriptions & Tools"
+              )}
+            </h2>
             <p>
               {fa
                 ? "مدت اشتراک، روش تحویل و ضمانت هر پلن رو قبل از خرید مقایسه کن."

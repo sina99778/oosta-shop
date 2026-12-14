@@ -9,6 +9,13 @@ const nextConfig: NextConfig = {
   // Trace workspace dependencies from the monorepo root so the bundle is complete.
   outputFileTracingRoot: path.join(__dirname, "../../"),
   poweredByHeader: false,
+  // Keep the search identity URLs stable even if the underlying artwork moves.
+  async rewrites() {
+    return [
+      { source: "/brand/oosta-icon-96.png", destination: "/brand/oosta-email-mark-96.png" },
+      { source: "/brand/oosta-logo-640.png", destination: "/brand/oosta-ai.png" },
+    ];
+  },
   async redirects() {
     return [
       ...Object.entries(PRODUCT_REDIRECTS).map(([from, to]) => ({

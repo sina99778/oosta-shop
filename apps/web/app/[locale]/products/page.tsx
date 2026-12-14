@@ -8,23 +8,43 @@ import { Spinner } from "@/components/ui/spinner";
 import type { CatalogParams } from "@/components/products-browser";
 import { ProductsBento } from "@/components/products-bento";
 import { collectionJsonLd, localizedPageMetadata, safeJsonLd } from "@/lib/page-metadata";
+import { CATALOG_PAGE_SIZE } from "@/lib/catalog-editorial";
+import { fetchJson } from "@/lib/seo";
+import { cache } from "react";
 
-// Filtered and paged catalog URLs (?category=, ?page=) share the catalog's
-// canonical; only the catalog root is the indexable entry.
+// Check the page bound with one shared cache key, never a visitor's search term.
+const pageCount = cache(async () => {
+  const result = await fetchJson<{ pagination: { totalPages: number } }>(
+    `/products?page=1&pageSize=${CATALOG_PAGE_SIZE}&sort=recommended`,
+    60,
+  );
+  return result?.pagination.totalPages ?? 1;
+});
+
+async function catalogIdentity(filters: CatalogParams, title: string, locale: string) {
+  const page = filters.page;
+  if (
+    typeof page === "string" && /^[1-9]\d{0,5}$/.test(page) && Number(page) > 1 &&
+    Object.keys(filters).length === 1 && Number(page) <= await pageCount()
+  ) {
+    const label = locale === "fa" ? `صفحهٔ ${Number(page).toLocaleString("fa-IR")}` : `Page ${page}`;
+    return { path: `/products?page=${page}`, title: `${title} | ${label}` };
+  }
+  return { path: "/products", title };
+}
+
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams?: Promise<CatalogParams>;
 }): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const dict = await getDictionary(locale);
-  return localizedPageMetadata(
-    locale,
-    "/products",
-    dict.meta.catalogTitle,
-    dict.meta.catalogDescription,
-  );
+  const identity = await catalogIdentity((await searchParams) ?? {}, dict.meta.catalogTitle, locale);
+  return localizedPageMetadata(locale, identity.path, identity.title, dict.meta.catalogDescription);
 }
 
 export default async function ProductsPage({
@@ -38,10 +58,11 @@ export default async function ProductsPage({
   if (!isLocale(locale)) notFound();
   const dict = await getDictionary(locale);
   const filters = await searchParams;
+  const identity = await catalogIdentity(filters, dict.meta.catalogTitle, locale);
   const schema = collectionJsonLd(
     locale,
-    "/products",
-    dict.meta.catalogTitle,
+    identity.path,
+    identity.title,
     dict.meta.catalogDescription,
   );
 

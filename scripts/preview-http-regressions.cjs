@@ -23,6 +23,13 @@ const run = promisify(execFile);
     "utf8",
   );
   const matcher = new RegExp(config.match(/^location ~ "([^"]+)" \{/m)[1]);
+  const publicRules = [...config.matchAll(/^location ~ "([^"]+)" \{/gm)].map((m) => new RegExp(m[1]));
+  const exposed = (url) => publicRules.some((rule) => rule.test(url));
+  for (const url of ["/", "/favicon.ico", "/brand/oosta-email-mark-96.png", "/brand/oosta-ai.png",
+    "/brand/oosta-icon-96.png", "/brand/oosta-logo-640.png", "/sitemap.xml", "/robots.txt",
+    "/fa/p/api-guide", "/fa/reseller", "/en/currency-payment"]) assert(exposed(url), url);
+  for (const url of ["/fa/login", "/fa/reseller/orders", "/fa/admin", "/fa/cart", "/fa/dashboard",
+    "/api/orders", "/brand/private.png", "/faviconXico", "/fa/p/draft"]) assert(!exposed(url), url);
   const contact = /^\/fa\/p\/(?:about|contact)$/;
   const policy = /^\/fa\/p\/(?:terms|return-policy|privacy-policy)$/;
   for (const path of [
