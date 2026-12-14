@@ -1,5 +1,13 @@
 # Search Console daily Performance refresh
 
+## Production activation on 14 December 2026
+
+The following supersedes the initial rollout notes below. Restricted access failed because Google could not resolve the new service account. With explicit approval the account became a verified owner for https://oostaai.store/ only. Keep both Nginx ownership responses. The service uses webmasters.readonly for daily reads, but the account has owner authority. Its private key stays on the VPS (root 0600). Rotate the uploaded certificate before 14 December 2027. Revoking a key alone does not remove ownership. For full removal also remove the service verification response and revoke that owner in Search Console, keeping the original owner.
+
+Nginx configuration validated, both HTTPS files matched, both owners were visible. After registration the account listed exactly one property. The production systemd service succeeded. An independent API fetch matched every day, query and page returned by getSeoOverview. The 28 days ending 12 December included 54 clicks and 570 impressions, 42 queries and 102 pages. Coverage stayed at 11 December. Browser access redirected to admin login.
+
+## Initial rollout
+
 The VPS runs deploy/ops/oosta-gsc.timer daily at 07:15 UTC with persistent catch-up. The path unit triggers on credential changes. Both are enabled. The service skips runs until a key exists. No Google account was provisioned during deployment.
 
 ## Connect once
