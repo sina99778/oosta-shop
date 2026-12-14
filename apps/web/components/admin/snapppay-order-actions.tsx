@@ -114,6 +114,7 @@ export function SnappPayOrderActions({
   const hasUpdateChange =
     removeItemIds.length > 0 || Object.keys(removeQuantities).length > 0 || extraReductionIrr > 0;
   const canSubmitUpdate =
+    cooldown === 0 &&
     hasUpdateChange &&
     remainingUnitsAfter > 0 &&
     predictedTotalIrr > 0 &&
@@ -424,7 +425,7 @@ export function SnappPayOrderActions({
                     <Button
                       type="button"
                       variant={confirmAction === "cancel" ? "danger" : "primary"}
-                      disabled={busy}
+                      disabled={busy || (confirmAction === "update" && !canSubmitUpdate)}
                       onClick={() =>
                         void (confirmAction === "cancel" ? runCancel() : runUpdate())
                       }

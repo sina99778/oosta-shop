@@ -135,8 +135,12 @@ function failure(error: unknown, fa: boolean) {
       : "This item is no longer in your cart or has expired.";
   if (error instanceof ApiError && error.code === "INVALID_CELL_NUMBER")
     return fa
-      ? "برای پرداخت با دیجی‌پی یک شماره موبایل معتبر با 09 وارد کن."
-      : "Enter a valid Iranian mobile number (09xxxxxxxxx) for DigiPay.";
+      ? "برای پرداخت اقساطی یک شماره موبایل معتبر با 09 وارد کن."
+      : "Enter a valid Iranian mobile number (09xxxxxxxxx) for installment payment.";
+  if (error instanceof ApiError && error.code === "SNAPPPAY_NOT_ELIGIBLE")
+    return fa
+      ? "پرداخت اقساطی اسنپ‌پی برای مبلغ این فاکتور در دسترس نیست. فاکتور تازه بگیر یا روش دیگری را انتخاب کن."
+      : "Snapp! Pay is not available for this invoice amount. Refresh the invoice or choose another method.";
   if (error instanceof ApiError && error.code === "OUT_OF_STOCK")
     return fa
       ? "موجودی یکی از کالاها تغییر کرده است. به سبد برگرد و گزینه‌های موجود را بررسی کن."

@@ -204,7 +204,15 @@ paymentsRouter.all("/snapppay/callback", paystarForm, async (req, res) => {
       return;
     }
     res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(outcome.orderId)}`);
-  } catch {
-    res.redirect(303, `${base}/fa/checkout/cancel`);
+  } catch (error) {
+    // Unknown outcome (gateway or database error mid-settle): the customer may already be
+    // charged. Show the order page, which reports its real state, and let the recovery job
+    // finish it. Only a transactionId no order owns goes to the cancel page.
+    const orderId =
+      error instanceof AppError && error.code === "NOT_FOUND"
+        ? null
+        : await orders.findSnappPayOrderId(transactionId).catch(() => null);
+    if (orderId) res.redirect(303, `${base}/fa/dashboard/orders/${encodeURIComponent(orderId)}`);
+    else res.redirect(303, `${base}/fa/checkout/cancel`);
   }
 });

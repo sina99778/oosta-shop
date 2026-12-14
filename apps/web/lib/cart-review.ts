@@ -13,6 +13,9 @@ export function cartReviewRecovery(
     case "CART_CHANGED":
     case "SUPPLIER_QUOTE_EXPIRED":
     case "INVOICE_EXPIRED":
+    // Eligibility changed after the invoice was shown: a fresh invoice re-asks SnappPay and
+    // drops the method when it is no longer offered.
+    case "SNAPPPAY_NOT_ELIGIBLE":
       return "refresh";
     case "OUT_OF_STOCK":
     case "NOT_FOUND":

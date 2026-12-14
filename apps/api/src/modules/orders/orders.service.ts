@@ -759,6 +759,18 @@ export async function handleDigipayCallback(input: {
   return outcome;
 }
 
+/** The order a SnappPay transactionId belongs to, or null when no SnappPay order has it. */
+export async function findSnappPayOrderId(transactionId: string): Promise<string | null> {
+  const order = await prisma.order.findFirst({
+    where: {
+      paymentProvider: "SNAPPPAY",
+      paymentMetadata: { path: ["snapppayTransactionId"], equals: transactionId },
+    },
+    select: { id: true },
+  });
+  return order?.id ?? null;
+}
+
 export async function handleSnappPayCallback(input: {
   transactionId: string;
   state: string;

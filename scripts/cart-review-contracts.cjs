@@ -102,7 +102,7 @@ assert.equal(isInvoiceExpired(new Date(now).toISOString(), now), true);
 assert.equal(isInvoiceExpired(new Date(now + 1).toISOString(), now), false);
 assert.equal(isInvoiceExpired("not-a-timestamp", now), true);
 
-for (const code of ["CART_CHANGED", "SUPPLIER_QUOTE_EXPIRED", "INVOICE_EXPIRED"]) {
+for (const code of ["CART_CHANGED", "SUPPLIER_QUOTE_EXPIRED", "INVOICE_EXPIRED", "SNAPPPAY_NOT_ELIGIBLE"]) {
   assert.equal(cartReviewRecovery(code, true), "refresh");
   assert.equal(cartReviewRecovery(code, false), "refresh");
 }

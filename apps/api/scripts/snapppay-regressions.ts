@@ -388,6 +388,24 @@ async function main() {
       }),
     );
 
+    // 6b. A callback whose outcome errors for a known order (here: the order is closed)
+    // must land on that order's page, never on the cancel page a paid buyer would misread.
+    const closedCb = await inject(app, {
+      method: "POST",
+      url: "/payments/snapppay/callback",
+      payload: { transactionId: reqTxId, state: "OK", amount: "900000" },
+    });
+    assert.equal(closedCb.statusCode, 303);
+    assert(String(closedCb.headers.location).includes(`/fa/dashboard/orders/${order1Id}`));
+    // An unknown transactionId still goes to the cancel page.
+    const unknownCb = await inject(app, {
+      method: "POST",
+      url: "/payments/snapppay/callback",
+      payload: { transactionId: "OOSNOTREAL", state: "OK" },
+    });
+    assert.equal(unknownCb.statusCode, 303);
+    assert(String(unknownCb.headers.location).includes("/fa/checkout/cancel"));
+
     // 7. Verify timeout recovery: verify times out -> status (VERIFY) -> settle + deliver
     simulateVerifyTimeout = true;
     const add3 = await inject(app, {
