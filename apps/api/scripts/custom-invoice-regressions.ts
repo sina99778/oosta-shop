@@ -231,6 +231,33 @@ async function main() {
   assert.equal(myInvRes.statusCode, 200);
   assert(myInvRes.json().invoices.some((row: { code: string }) => row.code === inv2.code));
 
+  // The list applies the same lazy expiry as the single-invoice view.
+  const staleInv = (
+    await inject(app, {
+      method: "POST",
+      url: "/admin/invoices",
+      headers: auth(admin),
+      payload: { title: "Stale linked invoice", amountToman: 120_000, userId: customer.id },
+    })
+  ).json().invoice;
+  await prisma.customInvoice.update({
+    where: { id: staleInv.id },
+    data: { expiresAt: new Date(Date.now() - 60_000) },
+  });
+  const myAfterExpiry = await inject(app, {
+    method: "GET",
+    url: "/invoices/my",
+    headers: auth(customer),
+  });
+  const staleRow = myAfterExpiry
+    .json()
+    .invoices.find((row: { code: string }) => row.code === staleInv.code);
+  assert.equal(staleRow?.status, "EXPIRED");
+  assert.equal(
+    (await prisma.customInvoice.findUniqueOrThrow({ where: { id: staleInv.id } })).status,
+    "EXPIRED",
+  );
+
   const boundary1 = "----OostaInvBoundary1";
   const upload1 = await inject(app, {
     method: "POST",

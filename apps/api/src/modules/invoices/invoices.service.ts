@@ -272,6 +272,11 @@ export async function getAdminInvoice(id: string) {
 }
 
 export async function listUserInvoices(userId: string) {
+  // Same lazy expiry as the single-invoice view, so the list never offers an expired invoice.
+  await prisma.customInvoice.updateMany({
+    where: { userId, status: "PENDING", expiresAt: { lte: new Date() } },
+    data: { status: "EXPIRED" },
+  });
   const rows = await prisma.customInvoice.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },

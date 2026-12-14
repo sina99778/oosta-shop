@@ -116,6 +116,40 @@ const messages: Record<string, readonly [fa: string, en: string]> = {
     "قیمت‌گذاری موقتاً در دسترس نیست. کمی بعد دوباره تلاش کن.",
     "Pricing is temporarily unavailable. Try again shortly.",
   ],
+  INVOICE_EXPIRED: [
+    "مهلت پرداخت این فاکتور تمام شده است. برای فاکتور تازه با پشتیبانی هماهنگ کن.",
+    "This invoice has expired. Contact support for a new one.",
+  ],
+  INVOICE_NOT_PAYABLE: [
+    "این فاکتور دیگر منتظر پرداخت نیست. وضعیت تازه‌اش را ببین.",
+    "This invoice is no longer awaiting payment. Check its current status.",
+  ],
+  INVOICE_CLOSED: ["این فاکتور بسته شده است.", "This invoice is closed."],
+  METHOD_UNAVAILABLE: [
+    "این روش پرداخت فعلاً در دسترس نیست. روش دیگری را انتخاب کن.",
+    "This payment method is currently unavailable. Choose another one.",
+  ],
+  INVALID_CELL_NUMBER: [
+    "یک شماره موبایل معتبر با 09 وارد کن.",
+    "Enter a valid mobile number starting with 09.",
+  ],
+  PAYMENT_GATEWAY_ERROR: [
+    "درگاه پرداخت پاسخ نداد. کمی بعد دوباره تلاش کن یا روش دیگری را انتخاب کن.",
+    "The payment gateway didn’t respond. Try again shortly or choose another method.",
+  ],
+  PAYMENT_INIT_FAILED: [
+    "درگاه پرداخت آماده نشد. کمی بعد دوباره تلاش کن یا روش دیگری را انتخاب کن.",
+    "The payment gateway couldn’t start. Try again shortly or choose another method.",
+  ],
+  INVALID_PAYMENT_AMOUNT: ["مبلغ پرداخت معتبر نیست.", "The payment amount is invalid."],
+  RESELLER_DISABLED: [
+    "شارژ کیف پول فعلاً غیرفعال است.",
+    "Wallet top-ups are currently disabled.",
+  ],
+  CSRF_REJECTED: [
+    "درخواست از این صفحه پذیرفته نشد. صفحه را تازه کن و دوباره تلاش کن.",
+    "This request was blocked. Refresh the page and try again.",
+  ],
   NO_FILE: ["فایل رسید را انتخاب کن.", "Choose a receipt file."],
   INVALID_FILE: [
     "فایل JPG، PNG، WebP، GIF یا PDF تا ۵ مگابایت انتخاب کن.",

@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { QueryError } from "@/components/query-error";
 import { useApi } from "@/lib/use-api";
 import { AccountFrame } from "@/components/account-frame";
+import { DashboardInvoices } from "@/components/dashboard-invoices";
 import styles from "./account.module.css";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
@@ -427,6 +428,7 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
           </div>
         )}
       </section>
+      <DashboardInvoices locale={locale} />
     </AccountFrame>
   );
 }

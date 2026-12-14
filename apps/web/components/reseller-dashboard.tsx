@@ -21,6 +21,31 @@ import type { CardInfo, PaymentMethod, ResellerDashboardData } from "@/lib/types
 
 const TOPUP_PRESETS = [2_000_000, 5_000_000, 8_000_000];
 
+type Topup = ResellerDashboardData["topups"][number];
+
+function topupStatus(status: Topup["status"], fa: boolean) {
+  switch (status) {
+    case "PENDING":
+      return { label: fa ? "در انتظار پرداخت" : "Awaiting payment", tone: "muted" as const };
+    case "PENDING_REVIEW":
+      return { label: fa ? "در انتظار بررسی رسید" : "Receipt under review", tone: "muted" as const };
+    case "PAID":
+      return { label: fa ? "شارژ شد" : "Credited", tone: "success" as const };
+    case "REJECTED":
+      return { label: fa ? "رسید رد شد" : "Receipt rejected", tone: "danger" as const };
+    case "CANCELLED":
+      return { label: fa ? "لغو شد" : "Cancelled", tone: "danger" as const };
+  }
+}
+
+// The API accepts a receipt for a card transfer that is still open or was rejected.
+function acceptsReceipt(topup: Topup) {
+  return (
+    topup.paymentProvider === "CARD_TO_CARD" &&
+    (topup.status === "PENDING" || topup.status === "REJECTED")
+  );
+}
+
 export function ResellerDashboard({ locale }: { locale: Locale }) {
   const fa = locale === "fa";
   const searchParams = useSearchParams();
@@ -222,8 +247,8 @@ export function ResellerDashboard({ locale }: { locale: Locale }) {
                     ? `${formatPrice(data.reseller.remainingToNextTierToman * 10, "IRR", locale)} تا سطح ${data.reseller.nextTier.nameFa} (${data.reseller.nextTier.discountPercent.toLocaleString("fa-IR")}٪)`
                     : `${formatPrice(data.reseller.remainingToNextTierToman * 10, "IRR", locale)} to ${data.reseller.nextTier.nameEn}`
                   : fa
-                    ? "بالاترین سطح تخفیف (۱۵٪) فعال است ✓"
-                    : "Maximum tier (15%) unlocked ✓"}
+                    ? `بالاترین سطح تخفیف (${data.reseller.discountPercent.toLocaleString("fa-IR")}٪) فعال است ✓`
+                    : `Maximum tier (${data.reseller.discountPercent}%) unlocked ✓`}
               </span>
             </Card>
           </div>
@@ -382,6 +407,66 @@ export function ResellerDashboard({ locale }: { locale: Locale }) {
               </p>
             )}
           </Card>
+
+          {data.topups.length > 0 && (
+            <Card className="p-5 grid gap-3">
+              <h2 className="text-base font-extrabold">
+                {fa ? "درخواست‌های شارژ" : "Top-up requests"}
+              </h2>
+              <div className="grid gap-2">
+                {data.topups.map((topup) => {
+                  const meta = topupStatus(topup.status, fa);
+                  const card = acceptsReceipt(topup) ? cfg?.card : null;
+                  return (
+                    <div
+                      key={topup.id}
+                      className="grid gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="grid gap-0.5">
+                          <span className="font-semibold">
+                            {formatPrice(topup.amountIrr, "IRR", locale)}
+                          </span>
+                          <span className="text-xs text-muted">
+                            {formatDate(topup.createdAt, locale)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                          {card && pendingCardTopup?.topupId !== topup.id && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setActionError(null);
+                                setReceiptSuccess(null);
+                                setPendingCardTopup({ topupId: topup.id, card });
+                              }}
+                            >
+                              {topup.status === "REJECTED"
+                                ? fa
+                                  ? "ارسال رسید جدید"
+                                  : "Send a new receipt"
+                                : fa
+                                  ? "ارسال رسید"
+                                  : "Send receipt"}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                      {topup.status === "REJECTED" && topup.reviewerNote && (
+                        <p className="text-xs text-danger">
+                          {fa ? "دلیل رد: " : "Reason: "}
+                          <bdi>{topup.reviewerNote}</bdi>
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
 
           <Card className="p-5 grid gap-3">
             <h2 className="text-base font-extrabold">

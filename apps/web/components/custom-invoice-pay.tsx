@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/api-error-message";
 import { receiptFileError } from "@/lib/receipt-file";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -16,24 +16,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { QueryError } from "@/components/query-error";
 import type { Locale } from "@/lib/i18n";
 import type { CardInfo, CustomInvoiceDetail, PaymentConfig, PaymentMethod } from "@/lib/types";
+import { invoiceStatusMeta } from "@/lib/invoice-status";
 import styles from "./custom-invoice.module.css";
-
-function statusMeta(status: CustomInvoiceDetail["status"], fa: boolean) {
-  switch (status) {
-    case "PENDING":
-      return { label: fa ? "در انتظار پرداخت" : "Awaiting payment", tone: "primary" as const };
-    case "PENDING_REVIEW":
-      return { label: fa ? "در انتظار بررسی رسید" : "Receipt under review", tone: "muted" as const };
-    case "PAID":
-      return { label: fa ? "پرداخت شده — در حال انجام پرداخت ارزی" : "Paid — Processing FX", tone: "success" as const };
-    case "COMPLETED":
-      return { label: fa ? "تکمیل شده" : "Completed", tone: "success" as const };
-    case "CANCELLED":
-      return { label: fa ? "لغو شده" : "Cancelled", tone: "danger" as const };
-    case "EXPIRED":
-      return { label: fa ? "منقضی شده" : "Expired", tone: "danger" as const };
-  }
-}
 
 function groupedCard(number: string) {
   return number.replace(/(\d{4})(?=\d)/g, "$1 ");
@@ -125,6 +109,8 @@ export function CustomInvoicePay({
           fa ? "شروع پرداخت ناموفق بود." : "Unable to start payment.",
         ),
       );
+      // 409: the invoice changed elsewhere (paid, cancelled, expired): show its real state.
+      if (err instanceof ApiError && err.status === 409) refetch();
     } finally {
       setBusy(false);
     }
@@ -173,6 +159,7 @@ export function CustomInvoicePay({
           fa ? "ارسال رسید ناموفق بود." : "Unable to upload receipt.",
         ),
       );
+      if (err instanceof ApiError && err.status === 409) refetch();
     } finally {
       setBusy(false);
     }
@@ -211,7 +198,7 @@ export function CustomInvoicePay({
     );
   }
 
-  const badge = statusMeta(invoice.status, fa);
+  const badge = invoiceStatusMeta(invoice.status, fa);
   const displayCard = cardInfo ?? config?.card ?? null;
 
   return (

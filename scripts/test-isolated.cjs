@@ -147,7 +147,9 @@ async function main() {
                                 ? "admin-order-actions-regressions"
                                 : process.argv.includes("--admin-refunds-only")
                                   ? "admin-order-refund-regressions"
-                                  : null;
+                                  : process.argv.includes("--custom-invoice-only")
+                                    ? "custom-invoice-regressions"
+                                    : null;
     if (focusedScript) {
       console.log(
         run(
