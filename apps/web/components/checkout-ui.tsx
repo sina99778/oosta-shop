@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Locale } from "@/lib/i18n";
+import { brandThemeFor } from "@/lib/brand-themes";
 import { monogram } from "./product-card";
 import styles from "./checkout.module.css";
 
@@ -47,8 +48,17 @@ export function LineTile({ name, imageUrl }: { name: string; imageUrl?: string |
       </span>
     );
   }
+  const theme = brandThemeFor({ slug: name.replace(/\s+/g, "-"), type: "ACCOUNT" });
   return (
-    <span className={styles.tile} aria-hidden="true">
+    <span
+      className={styles.tile}
+      style={{
+        background: `linear-gradient(145deg, ${theme.from}, var(--c-navy))`,
+        color: `color-mix(in srgb, ${theme.glow} 45%, white)`,
+        borderColor: theme.glow,
+      }}
+      aria-hidden="true"
+    >
       {monogram(name)}
     </span>
   );

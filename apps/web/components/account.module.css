@@ -334,15 +334,29 @@
   padding: clamp(1rem, 2.5vw, 1.45rem);
   border: 1px solid var(--c-border);
   border-radius: 1.15rem;
-  background:
-    radial-gradient(
-      115% 130% at 100% 0%,
-      color-mix(in srgb, var(--c-mint) 18%, transparent),
-      transparent 58%
-    ),
-    var(--c-card);
-  box-shadow: var(--shadow-card);
+  --c-fg: #f5fafc;
+  --c-muted: #c4d6e5;
+  --c-primary: var(--c-mint);
+  --c-primary-hover: #c0fae9;
+  --c-on-primary: #092733;
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(115deg, #123f4e, var(--c-navy) 74%);
   color: var(--c-fg);
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 65%;
+  z-index: -1;
+  background: url("/brand/atlas-lines.svg") center / cover no-repeat;
+  opacity: 0.32;
+  mask-image: radial-gradient(ellipse, black, transparent 80%);
+  pointer-events: none;
 }
 .hero > div {
   min-width: 0;
@@ -474,11 +488,8 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding-inline: 0.8rem;
-  border-radius: 0.55rem;
-  border: 1px solid #f0b46b;
-  background: var(--c-warning-bg, #fef3e2);
-  color: var(--c-warning, #b45309);
+  padding-inline: 0.35rem;
+  color: #ffda9d;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 0.2em;
@@ -988,7 +999,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "label icon" "value value" "note note";
   align-items: center;
-  row-gap: 0.35rem;
+  row-gap: 0.5rem;
+  column-gap: 0.35rem;
 }
 .metrics dt {
   grid-area: label;
@@ -999,9 +1011,9 @@
 }
 .metrics small {
   grid-area: note;
-  font-size: 0.75rem;
-  font-weight: 650;
-  color: var(--c-primary);
+  font-size: 0.78rem;
+  font-weight: 550;
+  color: var(--c-muted);
 }
 .statIcon {
   grid-area: icon;
@@ -1050,7 +1062,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  flex: 1 1 100%;
   gap: 0.65rem;
 }
 .ordersSearch {

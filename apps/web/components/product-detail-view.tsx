@@ -714,7 +714,7 @@ export function ProductDetailView({
                   />
                 )}
               {plan && availabilityOf(plan) === "LOCAL_STOCK" && plan.availableStock <= 5 && (
-                <p className="mt-3 text-sm text-danger">
+                <p className={layout.stockNote}>
                   {plan.availableStock.toLocaleString(locale)} {t.left}
                 </p>
               )}

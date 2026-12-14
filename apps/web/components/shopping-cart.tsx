@@ -361,7 +361,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
       </header>
       <p className="mb-5 max-w-3xl text-sm leading-7 text-muted">
         {fa
-          ? "اقلام تا ۲۴ ساعت در سبد می‌مانند و در مرحلهٔ بازبینی فاکتور قیمت نهایی تا پیش از اتمام مهلت فاکتور برایت ثابت می‌شود. کد تخفیف هم در همین مرحلهٔ بازبینی فاکتور قابل ثبت است."
+          ? "سبدت تا ۲۴ ساعت ذخیره می‌شه. در بازبینی فاکتور کد تخفیفت رو وارد کن. قیمت تا پایان مهلت فاکتور ثابته."
           : "Items stay in your cart for 24 hours, and your final price locks during the invoice review step. Discount codes can also be applied there."}
       </p>
       <div className={styles.notices}>
@@ -453,8 +453,8 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                 <dd>{digits.format(guestCart.length)}</dd>
               </div>
               {guestSubtotal !== null && guestSubtotal > 0 && (
-                <div>
-                  <dt>{fa ? "جمع کل اقلام" : "Estimated total"}</dt>
+                <div className={styles.subtotal}>
+                  <dt>{fa ? "جمع تقریبی" : "Estimated total"}</dt>
                   <dd>{renderLtrPrice(formatPrice(guestSubtotal, "IRR", locale))}</dd>
                 </div>
               )}
@@ -636,7 +636,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                 <dd>{digits.format(lines.length)}</dd>
               </div>
               {reviewLinks.map((group) => (
-                <div key={group.currency}>
+                <div className={styles.subtotal} key={group.currency}>
                   <dt>{fa ? "جمع اقلام قابل خرید" : "Purchasable subtotal"}</dt>
                   <dd>{formatPrice(group.subtotal, group.currency, locale)}</dd>
                 </div>

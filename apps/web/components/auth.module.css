@@ -28,17 +28,15 @@
   border-inline-end: 3px solid var(--c-mint);
   isolation: isolate;
 }
-/* A quiet grid echo of the home hero; decorative only. */
+/* Fine linework behind the brand artwork. */
 .panel::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--c-mint) 9%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--c-mint) 9%, transparent) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: linear-gradient(to bottom, #000, transparent 75%);
+  background: url("/brand/atlas-lines.svg") center 10% / auto 58% no-repeat;
+  opacity: 0.52;
+  mask-image: linear-gradient(to bottom, transparent, black 28%, transparent 64%);
 }
 .brand {
   align-self: flex-start;
@@ -48,8 +46,8 @@
   justify-content: center;
 }
 .art {
-  width: 9rem;
-  height: 9rem;
+  width: 10rem;
+  height: 10rem;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid color-mix(in srgb, var(--c-mint) 36%, transparent);
@@ -213,6 +211,21 @@
 .form {
   padding: clamp(1.5rem, 4vw, 2.5rem);
 }
+.shell:not([data-mode="recovery"]) .form {
+  align-self: center;
+}
+
+.form input:not([type="checkbox"], [type="radio"]) {
+  min-height: 3.1rem;
+  background: var(--c-card);
+  border: 1px solid color-mix(in srgb, var(--c-muted) 36%, var(--c-card));
+}
+
+.form input:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
 .form h1 {
   font-size: 1.5rem;
   font-weight: 800;

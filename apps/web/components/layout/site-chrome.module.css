@@ -32,13 +32,13 @@
   pointer-events: none;
 }
 :global(.dark) .header {
-  background: rgb(27 27 29 / 82%);
+  background: color-mix(in srgb, var(--c-bg) 92%, transparent);
   backdrop-filter: blur(16px);
   border-block-end: 1px solid rgb(255 255 255 / 10%);
   box-shadow: 0 14px 34px -18px rgb(0 0 0 / 85%);
 }
 .header[data-tone="stage"] {
-  background: rgb(10 24 41 / 80%);
+  background: rgb(8 22 40 / 97%);
   backdrop-filter: blur(16px);
   border-block-end: 1px solid rgb(183 236 216 / 14%);
   box-shadow: 0 14px 34px -18px rgb(3 10 20 / 85%);
@@ -478,6 +478,15 @@
   }
   .toolbar {
     gap: 4px;
+  }
+}
+@media (max-width: 23.5rem) {
+  .brand :global(.oosta-wordmark) > span {
+    display: none;
+  }
+  .brand {
+    min-width: 44px;
+    justify-content: center;
   }
 }
 @media (min-width: 48rem) {

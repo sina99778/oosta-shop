@@ -281,7 +281,14 @@
   font-weight: 850;
   letter-spacing: -0.01em;
   line-height: 1.3;
-  color: #f4fbf9;
+  color: var(--c-mint);
+}
+
+.stockNote {
+  margin-block-start: 0.8rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #ffd298;
 }
 
 .trustSummary {
@@ -1086,12 +1093,12 @@
 
 /* ---- Dark product stage (design canvas concept "د"): glowing logo, navy aurora, mint accents ---- */
 .stage:global(.dark) {
-  --c-bg: #050b16;
-  --c-surface: #0b1b33;
-  --c-card: rgb(11 27 51 / 82%);
+  --c-bg: #0a192a;
+  --c-surface: #122a42;
+  --c-card: #10243a;
   --c-fg: #e8f1f8;
-  --c-muted: #a9bccf;
-  --c-border: #1c3352;
+  --c-muted: #bdcfdf;
+  --c-border: #304961;
   --c-primary: #5ee6b5;
   --c-primary-hover: #8ff0cc;
   --c-on-primary: #052419;
@@ -1118,7 +1125,7 @@
     radial-gradient(62% 48% at 82% 16%, color-mix(in srgb, var(--brand-glow, #36b9c6) 34%, transparent) 0%, transparent 68%),
     radial-gradient(50% 45% at 14% 86%, color-mix(in srgb, var(--brand-mid, #176c80) 32%, transparent) 0%, transparent 70%),
     radial-gradient(38% 36% at 50% 0%, rgb(183 236 216 / 12%) 0%, transparent 65%),
-    #050b16;
+    #08182b;
   box-shadow:
     0 32px 72px -34px rgb(4 10 20 / 78%),
     inset 0 1px 0 rgb(183 236 216 / 20%);
@@ -1134,6 +1141,7 @@
     linear-gradient(90deg, rgb(255 255 255 / 3.5%) 1px, transparent 1px),
     var(--girih);
   background-size: 56px 56px, 56px 56px, 120px 120px;
+  mask-image: linear-gradient(180deg, #0009, transparent 56%);
   pointer-events: none;
 }
 
@@ -1153,7 +1161,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: clamp(9rem, 22vw, 15rem);
+  width: clamp(8rem, 15vw, 12rem);
   aspect-ratio: 1;
 }
 
@@ -1425,12 +1433,34 @@
   }
 
   .stage .head {
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
+    gap: 0.8rem;
   }
 
-  .stage .chips {
-    justify-content: center;
+  .stage .title {
+    font-size: clamp(1.35rem, 6vw, 1.9rem);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .halo {
+    width: clamp(5.5rem, 25vw, 7rem);
+  }
+
+  .halo .tile[data-kind="mark"] {
+    font-size: 1.2rem;
+  }
+
+  .halo .haloBadge {
+    font-size: 0.68rem;
+    padding: 0.1rem 0.4rem;
+  }
+
+  .stage .purchaseCard {
+    padding: 1rem;
+  }
+
+  .halo .haloBadge[data-pos="bottom"] {
+    inset-block-end: -0.3rem;
+    inset-inline: auto;
   }
 }

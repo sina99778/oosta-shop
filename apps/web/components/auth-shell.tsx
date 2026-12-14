@@ -29,8 +29,9 @@ export function AuthShell({
             <div className={styles.artWrap} aria-hidden="true">
               <Image
                 src="/brand/oosta-hero-v2-320.webp"
-                width={148}
-                height={148}
+                width={160}
+                height={160}
+                loading="eager"
                 alt=""
                 unoptimized
                 className={styles.art}

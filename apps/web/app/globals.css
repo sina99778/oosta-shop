@@ -29,19 +29,19 @@
 /* ---- Light theme (default) ---- */
 :root {
   /* Brand constants shared by both themes: the navy stage and its mint highlight. */
-  --c-navy: #101d2e;
-  --c-mint: #b7ecd8;
+  --c-navy: #0b1c32;
+  --c-mint: #8af1cf;
   --radius-control: 0.75rem;
   --radius-card: 1rem;
   --c-on-primary: #ffffff;
-  --c-bg: #f8fbfc;
-  --c-surface: #eef4f6;
+  --c-bg: #f8fbfb;
+  --c-surface: #edf5f4;
   --c-card: #ffffff;
-  --c-fg: #173342;
-  --c-muted: #5c717e;
-  --c-border: #dce7eb;
-  --c-primary: #176c80;
-  --c-primary-hover: #11586a;
+  --c-fg: #102b40;
+  --c-muted: #526977;
+  --c-border: #dae6e7;
+  --c-primary: #086c69;
+  --c-primary-hover: #095654;
   --c-accent: #36b9c6;
   --c-danger-text: #b91c1c;
   --shadow-card: 0 2px 8px -5px rgba(18, 59, 66, 0.12);
@@ -64,13 +64,13 @@
 /* ---- Dark theme ---- */
 .dark {
   --c-on-primary: #102c2d;
-  --c-bg: #1b1b1d;
-  --c-surface: #222226;
-  --c-card: #26262a;
-  --c-fg: #f2f4f5;
-  --c-muted: #a1a4ac;
-  --c-border: #36363c;
-  --c-primary: #55cebd;
+  --c-bg: #0c1624;
+  --c-surface: #111f2f;
+  --c-card: #162638;
+  --c-fg: #f2f7fa;
+  --c-muted: #afc0d0;
+  --c-border: #304357;
+  --c-primary: #76e3c2;
   --c-primary-hover: #80dfd0;
   --c-accent: #36b9c6;
   --c-danger-text: #fca5a5;

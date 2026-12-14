@@ -14,7 +14,7 @@
   gap: 0.75rem;
   width: fit-content;
   max-width: 100%;
-  margin: 0 auto 2rem;
+  margin: 0 auto 1.5rem;
   padding: 0.7rem 1.25rem;
   border-radius: 1.25rem;
   background: var(--c-card);
@@ -90,7 +90,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem 1.5rem;
-  margin-bottom: 1.5rem;
+  margin-bottom: 0.65rem;
 }
 
 .headTitle {
@@ -163,6 +163,10 @@
   margin-bottom: 1.25rem;
 }
 
+.notices:empty {
+  display: none;
+}
+
 .notice {
   display: flex;
   flex-wrap: wrap;
@@ -203,7 +207,7 @@
     column-gap: 2rem;
   }
 
-  .aside {
+  .summary.aside {
     position: sticky;
     top: 5.5rem;
   }
@@ -263,11 +267,15 @@
   align-items: center;
   gap: 0.5rem 1rem;
   border-bottom: 1px solid var(--c-border);
-  border-radius: 0.85rem;
   margin-inline: -0.55rem;
   padding-inline: 0.55rem;
   padding-block: 1.125rem;
   transition: background-color 150ms ease;
+}
+
+.line:last-child {
+  border-bottom: 0;
+  padding-block-end: 0.25rem;
 }
 
 .line:hover {
@@ -409,6 +417,22 @@
 
 .summary {
   position: relative;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-mint) 9%, var(--c-card)), var(--c-card) 8rem);
+  box-shadow: 0 16px 36px -26px rgb(6 38 57 / 36%);
+}
+
+.rows .subtotal {
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding-block-start: 0.85rem;
+  border-top: 1px dashed color-mix(in srgb, var(--c-muted) 50%, transparent);
+}
+
+.rows .subtotal dd {
+  font-size: 1.18rem;
+  font-weight: 850;
+  color: var(--c-primary);
 }
 
 .summary::before {
@@ -836,6 +860,22 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
+  }
+
+  .head {
+    gap: 0.2rem 0.5rem;
+  }
+
+  .headTitle {
+    gap: 0.35rem;
+  }
+
+  .headTitle h1 {
+    font-size: 1.55rem;
+  }
+
+  .textLink {
+    font-size: 0.8rem;
   }
 
   .card {

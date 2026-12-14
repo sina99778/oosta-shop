@@ -555,14 +555,12 @@ export async function ProductsBento({
               <span className={styles.spotlightTag}>
                 {fa ? "پیشنهاد ویژه اوستا" : "Oosta Spotlight"}
               </span>
-              <span className={styles.spotlightChip}>
-                <span className={styles.orbChipDot} aria-hidden="true" />
-                {fa ? "تحویل آنی خودکار" : "Instant delivery"}
-              </span>
-              <span className={styles.spotlightChip}>
-                <span className={styles.orbChipDot} aria-hidden="true" />
-                {fa ? "ضمانت شفاف اوستا" : "Verified warranty"}
-              </span>
+              {spotlight && (
+                <span className={styles.spotlightChip}>
+                  <span className={styles.orbChipDot} aria-hidden="true" />
+                  {availabilityLabel(spotlight, locale)}
+                </span>
+              )}
             </div>
             {styleVariant === "bento" ? (
               <h1 id="spotlight-title">
@@ -587,8 +585,8 @@ export async function ProductsBento({
             )}
             <p>
               {fa
-                ? "دسترسی به بهترین ابزارهای هوش مصنوعی با تحویل سریع، ضمانت مشخص و پشتیبانی تو تلگرام."
-                : "Instant automatic access to leading AI models with clear plan terms and dedicated Telegram support."}
+                ? "مدت اشتراک، روش تحویل و ضمانت هر پلن رو قبل از خرید مقایسه کن."
+                : "Compare plan duration, delivery and warranty before you buy."}
             </p>
             <div className={styles.spotlightActions}>
               <Link
