@@ -90,8 +90,13 @@ export function createApp(
   app.use(express.json({ limit: "1mb", inflate: false }));
   app.use(express.urlencoded({ extended: false, limit: "64kb", inflate: false }));
 
-  // Logging (mask invoice/one-time access tokens in URL query parameters)
+  // Logging: mask payment identifiers, invoice tokens and contact details in the
+  // request URL and in the Referer, which can carry the previous page's query.
   morgan.token("url", (req) => redactLogUrl((req as express.Request).originalUrl || req.url));
+  morgan.token("referrer", (req) => {
+    const value = req.headers.referer ?? req.headers.referrer;
+    return redactLogUrl(Array.isArray(value) ? value[0] : value);
+  });
   app.use(morgan(env.isProduction ? "combined" : "dev"));
 
   // Global rate limiting

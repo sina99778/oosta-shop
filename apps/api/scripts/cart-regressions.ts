@@ -165,6 +165,90 @@ async function verifyPaidPendingResolution() {
   );
 }
 
+// Order history is paged newest-first; counts cover all orders, never another buyer's.
+async function verifyOrderHistoryPages() {
+  const app = createApp();
+  const [buyer, other] = await Promise.all(
+    ["History buyer", "History other"].map((name) =>
+      prisma.user.create({ data: { name, passwordHash: "unused", role: "USER" } }),
+    ),
+  );
+  const tie = new Date(Date.now() - 5 * 60_000);
+  const statuses = ["PAID", "PAID", "FAILED", "PENDING", "PAID"] as const;
+  const created = [];
+  for (const [index, paymentStatus] of statuses.entries())
+    created.push(
+      await prisma.order.create({
+        data: {
+          userId: buyer.id,
+          totalAmount: 1000 + index,
+          currency: "IRR",
+          paymentStatus,
+          paymentProvider: "ZARINPAL",
+          // Two orders share a timestamp so the id tie-break is exercised.
+          createdAt: index < 2 ? tie : new Date(tie.getTime() + index * 1000),
+        },
+      }),
+    );
+  await prisma.order.create({
+    data: { userId: other.id, totalAmount: 1, currency: "IRR", paymentStatus: "PAID", paymentProvider: "ZARINPAL" },
+  });
+  const auth = { authorization: `Bearer ${signAccessToken({ sub: buyer.id, role: "USER" })}` };
+  const get = (url: string, headers: Record<string, string> = auth) =>
+    inject(app, { method: "GET", url, headers });
+  assert.equal((await get("/orders", {})).statusCode, 401);
+  assert.equal((await get("/orders?limit=101")).statusCode, 400);
+  assert.equal((await get("/orders?limit=0")).statusCode, 400);
+  const badCursor = await get("/orders?cursor=not-a-cursor");
+  assert.equal(badCursor.statusCode, 400, badCursor.body);
+  assert.equal(badCursor.json().error.code, "INVALID_CURSOR");
+
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const page = await get("/orders?limit=2" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    assert.equal(page.statusCode, 200, page.body);
+    assert.match(String(page.headers["cache-control"]), /no-store/);
+    const body = page.json() as {
+      orders: { id: string }[];
+      nextCursor: string | null;
+      statusCounts: Record<string, number>;
+    };
+    assert.ok(body.orders.length <= 2, "a page never exceeds its limit");
+    assert.deepEqual(body.statusCounts, { PAID: 3, FAILED: 1, PENDING: 1 });
+    seen.push(...body.orders.map((order) => order.id));
+    cursor = body.nextCursor;
+    pages += 1;
+  } while (cursor && pages < 10);
+  assert.equal(pages, 3);
+  const expected = [...created]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+    .map((order) => order.id);
+  assert.deepEqual(seen, expected, "pages are newest first, without gaps or repeats");
+  const firstPage = (await get("/orders")).json() as { orders: unknown[]; nextCursor: string | null };
+  assert.equal(firstPage.orders.length, 5);
+  assert.equal(firstPage.nextCursor, null);
+  const plan = await prisma.productPlan.findFirstOrThrow();
+  const line = await prisma.cartLine.create({
+    data: {
+      userId: buyer.id,
+      planId: plan.id,
+      quantity: 10,
+      amount: 1,
+      currency: "IRR",
+      signature: "synthetic",
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  await assert.rejects(
+    prisma.cartLine.update({ where: { id: line.id }, data: { quantity: 11 } }),
+    /cart_lines_quantity_range/,
+  );
+  await prisma.cartLine.delete({ where: { id: line.id } });
+  console.log("PASS: order history is paged with a stable cursor, bounded and owner-scoped");
+}
+
 async function main() {
   assert.equal(process.env.ISOLATED_REGRESSION_DB, "1");
   assert(!env.TELEGRAM_BOT_TOKEN);
@@ -355,9 +439,23 @@ async function main() {
     (await call("POST", path + "/review", { code: "WRONG" })).json().error.code,
     "INVALID_DISCOUNT_CODE",
   );
+  // Grouped lines are read together: one foreign or expired id fails the whole review.
+  assert.equal(
+    (await call("POST", path + "/review", { extraIds: [second.id, otherItem.id] })).statusCode,
+    404,
+  );
+  assert.equal(
+    (await call("POST", path + "/review", { extraIds: [second.id, expires.id] })).statusCode,
+    404,
+  );
   const review = await call("POST", path + "/review", breakdown);
   assert.equal(review.statusCode, 200, review.body);
   assert.equal(review.json().invoice.total, "4500000");
+  assert.deepEqual(
+    review.json().invoice.items.map((item: { id: string }) => item.id),
+    [first.id, second.id],
+    "invoice lines keep the order the buyer sent",
+  );
   const payment = {
     ...breakdown,
     method: "card_to_card",
@@ -1387,6 +1485,49 @@ async function main() {
   console.log(
     "PASS: DigiPay sessions with a ticket or tracking code are flagged for admin review instead of silently expiring",
   );
+
+  // Two independent buyers have valid invoices before either checkout starts.
+  const lastPlan = await prisma.productPlan.create({
+    data: { productId: product.id, label: "Only unit", price: 2500000, currency: "IRR" },
+  });
+  const onlyUnit = await prisma.inventoryItem.create({
+    data: {
+      productId: product.id,
+      planId: lastPlan.id,
+      type: "LICENSE",
+      licenseKey: "SYNTHETIC-LAST-UNIT",
+    },
+  });
+  const contenders = await Promise.all(
+    [1, 2].map(async (index) => {
+      const owner = await prisma.user.create({
+        data: { name: "Synthetic contender " + index, passwordHash: "unused", role: "USER" },
+      });
+      const line = getId(await add(lastPlan.id, owner));
+      const path = "/cart/items/" + line.id;
+      const review = await call("POST", path + "/review", {}, owner);
+      assert.equal(review.statusCode, 200, review.body);
+      const { subtotal, total, revision } = review.json().invoice;
+      return () => call("POST", path + "/pay", {
+        method: "card_to_card",
+        subtotal,
+        total,
+        revision,
+      }, owner);
+    }),
+  );
+  const race = await Promise.all(contenders.map((start) => start()));
+  assert.deepEqual(race.map((response) => response.statusCode).sort(), [201, 409]);
+  assert.equal(race.find((response) => response.statusCode === 409)!.json().error.code, "OUT_OF_STOCK");
+  const winner = race.find((response) => response.statusCode === 201)!.json().order.id;
+  const units = await prisma.orderItem.findMany({ where: { planId: lastPlan.id } });
+  assert.equal(units.length, 1, "losing checkout must roll back the order item");
+  assert.equal(units[0].orderId, winner);
+  const reserved = await prisma.inventoryItem.findUniqueOrThrow({ where: { id: onlyUnit.id } });
+  assert.equal(reserved.status, "RESERVED");
+  assert.equal(reserved.orderItemId, units[0].id);
+  console.log("PASS: two buyers race for one unit, one reservation and no losing order item");
+  await verifyOrderHistoryPages();
 }
 
 main()

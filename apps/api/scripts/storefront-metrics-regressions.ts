@@ -125,6 +125,10 @@ async function main() {
   const stats = response.json();
   assert.deepEqual(stats.salesByDay, [{ day: tehranDay, count: 1, revenue: 1010 }]);
   assert.equal(stats.paidOrders, 1);
+  // One pass over paid orders feeds every revenue figure; refunded orders stay out.
+  assert.equal(stats.revenueTotal, 1010);
+  assert.equal(stats.revenue30, 1010);
+  assert.deepEqual(stats.paymentBreakdown30, [{ provider: "UNKNOWN", count: 1, revenueIrr: 1010 }]);
   console.log(
     "PASS: anonymous funnel counters aggregate concurrent events, reject unexpected fields and keep page views separate",
   );

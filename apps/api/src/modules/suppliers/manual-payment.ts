@@ -5,6 +5,7 @@ import type { GatewayConfig } from "../../lib/gatewayConfig";
 import { AppError } from "../../utils/httpError";
 import { queueOrderEmail } from "../../lib/mailer";
 import { readVariant, variantKey } from "./variant";
+import { matchesReservation, sellReservedUnits, validInvoiceLine } from "./payment-items";
 import { createHash } from "node:crypto";
 
 const manualInvoice = z
@@ -73,7 +74,7 @@ export async function confirmManualSupplierPayment(
   const expectedQuoteIds = invoice.quoteIds ? new Set(Object.values(invoice.quoteIds)) : null;
   const internalItemIds: string[] = [];
   for (const item of items) {
-    if (item.quantity !== 1 || !item.unitPrice.eq(item.lineTotal) || item.lineTotal.lte(0))
+    if (!validInvoiceLine(item, item.plan.source === "SUPPLIER"))
       throw new AppError(409, "SUPPLIER_MANUAL_PAYMENT_INVALID", "Supplier payment requires review");
     if (item.plan.source === "SUPPLIER") {
       const quote =
@@ -104,18 +105,14 @@ export async function confirmManualSupplierPayment(
       )
         throw new AppError(409, "SUPPLIER_MANUAL_PAYMENT_INVALID", "Supplier payment requires review");
     } else {
-      const held = item.fulfilledItems[0];
       if (
         !combined ||
         !item.product.isActive ||
         !item.plan.isActive ||
-        item.fulfilledItems.length !== 1 ||
-        held.status !== "RESERVED" ||
-        held.planId !== item.planId ||
-        held.productId !== item.productId
+        !matchesReservation(item)
       )
         throw new AppError(409, "SUPPLIER_MANUAL_PAYMENT_INVALID", "Supplier payment requires review");
-      internalItemIds.push(held.id);
+      internalItemIds.push(...item.fulfilledItems.map((unit) => unit.id));
     }
   }
 
@@ -129,10 +126,7 @@ export async function confirmManualSupplierPayment(
     throw new AppError(409, "SUPPLIER_DEPOSIT_USED", "Transfer reference already approved");
   await tx.siteSetting.create({ data: { key, value: order.id } });
   if (internalItemIds.length) {
-    await tx.inventoryItem.updateMany({
-      where: { id: { in: internalItemIds }, status: "RESERVED" },
-      data: { status: "SOLD", soldAt: new Date() },
-    });
+    await sellReservedUnits(tx, internalItemIds);
     await queueOrderEmail(tx, order.id, "ORDER_DELIVERED", `${order.id}:internal`);
   }
   await tx.order.update({

@@ -172,6 +172,8 @@ async function main() {
           orders: [
             { ...checkoutOrder, firstProductName: "Synthetic display product", itemCount: 1 },
           ],
+          nextCursor: null,
+          statusCounts: { [checkoutOrder.paymentStatus]: 1 },
         });
       } else if (route === "/auth/change-password") {
         passwordChanges++;

@@ -1019,7 +1019,14 @@ const server = http.createServer((req, res) => {
       })),
     };
   else if (previewUser && url.pathname === "/orders")
-    body = { orders: previewOrders.map(({ items: _items, ...order }) => order) };
+    body = {
+      orders: previewOrders.map(({ items: _items, ...order }) => order),
+      nextCursor: null,
+      statusCounts: previewOrders.reduce(
+        (counts, order) => ({ ...counts, [order.paymentStatus]: (counts[order.paymentStatus] ?? 0) + 1 }),
+        {},
+      ),
+    };
   else if (previewUser && url.pathname.startsWith("/orders/")) {
     const order = previewOrders.find((item) => item.id === url.pathname.split("/").pop());
     if (order) body = { order: previewOrderDetail(order) };

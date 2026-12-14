@@ -6,10 +6,11 @@ import { prisma } from "../../lib/prisma";
 import { validate } from "../../middleware/validate";
 import { AppError } from "../../utils/httpError";
 
-type DiscountDb = Pick<Prisma.TransactionClient, "discountCode" | "discountRedemption">;
+type DiscountDb = Pick<Prisma.TransactionClient, "discountCode" | "discountRedemption" | "$queryRaw">;
 
 type DiscountCodeRow = {
   id: string;
+  percent: number;
   isActive: boolean;
   maxUses: number | null;
   usedCount: number;
@@ -29,13 +30,25 @@ function assertDiscountAvailable(row: DiscountCodeRow, userUsedCount: number): v
   }
 }
 
+async function lockDiscountCode(tx: DiscountDb, code: string) {
+  const rows = await tx.$queryRaw<DiscountCodeRow[]>`
+    SELECT id, percent, "isActive", "maxUses", "usedCount", "perUserLimit", "expiresAt"
+    FROM discount_codes
+    WHERE code = ${code}
+    FOR UPDATE`;
+  return rows[0];
+}
+
 export async function lookupDbDiscountPercent(
   db: DiscountDb,
   userId: string,
   code: string,
   maxPercent: number,
+  lockForCheckout = false,
 ): Promise<number | null> {
-  const row = await db.discountCode.findUnique({ where: { code } });
+  const row = lockForCheckout
+    ? await lockDiscountCode(db, code)
+    : await db.discountCode.findUnique({ where: { code } });
   if (!row) return null;
   const userUsedCount = await db.discountRedemption.count({
     where: { discountCodeId: row.id, userId },
@@ -48,12 +61,7 @@ export async function claimDbDiscountCode(
   tx: Prisma.TransactionClient,
   params: { code: string; userId: string; orderId: string },
 ): Promise<void> {
-  const rows = await tx.$queryRaw<DiscountCodeRow[]>`
-    SELECT id, "isActive", "maxUses", "usedCount", "perUserLimit", "expiresAt"
-    FROM discount_codes
-    WHERE code = ${params.code}
-    FOR UPDATE`;
-  const row = rows[0];
+  const row = await lockDiscountCode(tx, params.code);
   if (!row) return;
 
   const userUsedCount = await tx.discountRedemption.count({

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { QueryError } from "@/components/query-error";
 import { useApi } from "@/lib/use-api";
@@ -11,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { formatDate, formatPrice } from "@/lib/format";
 import type { Locale } from "@/lib/i18n";
-import type { OrderSummary, WelcomeGift } from "@/lib/types";
+import type { OrderHistoryPage, OrderSummary, WelcomeGift } from "@/lib/types";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
 
 const followUpStates = ["PENDING", "PENDING_REVIEW", "PAID_PENDING_FULFILLMENT", "REJECTED"];
@@ -25,24 +26,50 @@ export function orderStatusTone(status: string): "success" | "muted" | "danger" 
 
 export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const { token, user } = useAuth();
-  const { data, loading, error, refetch } = useApi<{ orders: OrderSummary[] }>(
-    token ? "/orders" : null,
+  const { data, loading, error, refetch } = useApi<OrderHistoryPage>(
+    token ? "/orders?limit=50" : null,
     token ?? undefined,
   );
+  // Older pages, keyed to the first page they continue so a refetch starts over.
+  const [older, setOlder] = useState<{
+    base: OrderHistoryPage;
+    orders: OrderSummary[];
+    nextCursor: string | null;
+  } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const d = dict.dashboard;
   const statusMap = d.status as Record<string, string>;
   const fa = locale === "fa";
   const [filter, setFilter] = useState<"all" | "paid" | "active" | "failed">("all");
   const [orderQuery, setOrderQuery] = useState("");
-  const orders = data?.orders ?? [];
+  const extra = older && older.base === data ? older : null;
+  const orders = [...(data?.orders ?? []), ...(extra?.orders ?? [])];
+  const nextCursor = extra ? extra.nextCursor : (data?.nextCursor ?? null);
+  const counts = data?.statusCounts ?? {};
+  const countOf = (states: readonly string[]) =>
+    states.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
+  const totalOrders = Object.values(counts).reduce((sum, value) => sum + value, 0);
+  async function loadMore() {
+    if (!token || !data || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const page = await api.get<OrderHistoryPage>(
+        `/orders?limit=50&cursor=${encodeURIComponent(nextCursor)}`,
+        token,
+      );
+      setOlder({ base: data, orders: [...(extra?.orders ?? []), ...page.orders], nextCursor: page.nextCursor });
+    } catch {
+      setMoreFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
   const followUp = orders.filter((order) => followUpStates.includes(order.paymentStatus));
   const paidOrders = orders.filter((order) => order.paymentStatus === "PAID");
   const failedOrders = orders.filter((order) => failedStates.includes(order.paymentStatus));
-  const hasReviewPending = orders.some(
-    (order) =>
-      order.paymentStatus === "PENDING_REVIEW" ||
-      order.paymentStatus === "PAID_PENDING_FULFILLMENT",
-  );
+  const hasReviewPending = countOf(["PENDING_REVIEW", "PAID_PENDING_FULFILLMENT"]) > 0;
   const filteredByStatus =
     filter === "active"
       ? followUp
@@ -67,7 +94,7 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
     token && user?.role === "USER" ? "/auth/inbox" : null,
     token ?? undefined,
   );
-  const delivered = orders.filter((order) => order.paymentStatus === "PAID").length;
+  const delivered = counts.PAID ?? 0;
   const formatNumber = new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en");
   const canVerify = user?.role === "USER" && Boolean(user.email) && !user.recoveryEmailVerified;
   const verifyHref = `/${locale}/dashboard/security#recovery-code`;
@@ -102,10 +129,10 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
     </span>
   );
   const filters = [
-    ["all", dict.common.all, orders.length],
-    ["paid", d.status.PAID, paidOrders.length],
-    ["active", fa ? "در حال پیگیری" : "In progress", followUp.length],
-    ["failed", d.status.FAILED, failedOrders.length],
+    ["all", dict.common.all, totalOrders],
+    ["paid", d.status.PAID, counts.PAID ?? 0],
+    ["active", fa ? "در حال پیگیری" : "In progress", countOf(followUpStates)],
+    ["failed", d.status.FAILED, countOf(failedStates)],
   ] as const;
 
   return (
@@ -162,7 +189,7 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
           <div>
             {statIcon("M12 7v5l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0")}
             <dt>{fa ? "در حال پیگیری" : "In progress"}</dt>
-            <dd>{data && !error ? formatNumber.format(followUp.length) : "—"}</dd>
+            <dd>{data && !error ? formatNumber.format(countOf(followUpStates)) : "—"}</dd>
             <small>
               {hasReviewPending
                 ? fa
@@ -384,6 +411,20 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
               })}
             </tbody>
           </table>
+        )}
+        {!loading && !error && nextCursor && (
+          <div className={styles.ordersMore}>
+            <button type="button" onClick={loadMore} disabled={loadingMore}>
+              {loadingMore
+                ? dict.common.loading
+                : fa
+                  ? "نمایش سفارش‌های قدیمی‌تر"
+                  : "Show older orders"}
+            </button>
+            {moreFailed && (
+              <p role="alert">{dict.common.somethingWrong}</p>
+            )}
+          </div>
         )}
       </section>
     </AccountFrame>

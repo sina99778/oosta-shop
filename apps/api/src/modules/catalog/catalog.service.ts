@@ -110,6 +110,20 @@ type ProductWithRelations = Prisma.ProductGetPayload<{
   include: { category: true; plans: true };
   omit: { imageData: true };
 }>;
+// Listings rank every matching product for price and availability sorts, so the
+// candidate read leaves out the long text a card never shows.
+const omitListingText = {
+  imageData: true,
+  description: true,
+  shortDescription: true,
+  specs: true,
+  metaTitle: true,
+  metaDescription: true,
+} as const;
+type ListingProduct = Prisma.ProductGetPayload<{
+  include: { category: true; plans: true };
+  omit: typeof omitListingText;
+}>;
 
 type PlanRow = ProductWithRelations["plans"][number];
 type Rating = { average: number; count: number };
@@ -175,7 +189,7 @@ function comparablePrice(amount: number, currency: string) {
 }
 
 function toSummary(
-  product: ProductWithRelations,
+  product: ListingProduct,
   stock: Map<string, number> | undefined,
   rating: Rating | undefined,
   supplierStates: Awaited<ReturnType<typeof sourceStates>>,
@@ -465,18 +479,17 @@ async function computeListProducts(query: ListProductsQuery) {
     // AND keeps filter id sets (in stock only) intact when search narrows the page.
     where: matchingIds ? { AND: [where, { id: { in: matchingIds } }] } : where,
     include: { category: true, plans: { where: matchingPlans } },
-    omit: omitImageData,
+    omit: omitListingText,
     orderBy,
   });
 
   const ids = products.map((p) => p.id);
-  const [sourceStatus, availMap, ratingMap] = await Promise.all([
+  const [sourceStatus, availMap] = await Promise.all([
     sourceStates(
       products.flatMap((p) => p.plans),
       true,
     ),
     availableCountByProduct(ids),
-    ratingByProduct(ids),
   ]);
   const displayedPrice = (product: ProductSummary) => {
     if (product.priceFrom !== null) return comparablePrice(product.priceFrom, product.currency);
@@ -484,7 +497,7 @@ async function computeListProducts(query: ListProductsQuery) {
     return estimate ? comparablePrice(estimate.amount, estimate.currency) : null;
   };
   let summaries = products.map((product) =>
-    toSummary(product, availMap.get(product.id), ratingMap.get(product.id), sourceStatus),
+    toSummary(product, availMap.get(product.id), undefined, sourceStatus),
   );
   if (query.maxPrice !== undefined) {
     const cap = comparablePrice(query.maxPrice, "IRR");
@@ -517,10 +530,20 @@ async function computeListProducts(query: ListProductsQuery) {
   const total = pageIds && ranked ? ranked.length : summaries.length;
   const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
   const byId = pageIds ? new Map(summaries.map((item) => [item.id, item])) : null;
-  const items =
+  const pageItems =
     pageIds && byId
       ? pageIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
       : summaries.slice(start, start + query.pageSize);
+  // Ratings are display data on these sorts; read them for the visible page only.
+  const ratingMap = await ratingByProduct(pageItems.map((item) => item.id));
+  const items = pageItems.map((item) => {
+    const rating = ratingMap.get(item.id);
+    return {
+      ...item,
+      ratingAverage: rating ? Math.round(rating.average * 10) / 10 : 0,
+      ratingCount: rating?.count ?? 0,
+    };
+  });
 
   return {
     items,

@@ -1166,7 +1166,7 @@ async function main() {
   const mq = await call("/supplier-checkout/quotes", { planId: m.product.plans[0].id });
   assert.equal(mq.statusCode, 201, mq.body);
   assert.deepEqual(mq.json().quote.methods, { online: false, digipay: false, paystar: false, cardToCard: true });
-  process.env.OOSTA_DISCOUNT_CODES = "SUPPLIERCART:5";
+  await prisma.discountCode.create({ data: { code: "SUPPLIERCART", percent: 5, maxUses: 1 } });
   const line = await call("/cart/items", { planId: m.product.plans[0].id });
   assert.equal(line.statusCode, 201, line.body);
   const cartPath = "/cart/items/" + line.json().id;
@@ -1190,6 +1190,11 @@ async function main() {
   const orderId = mo.json().order.id;
   assert.equal(mo.json().cardToCard.amount, Number(cartInvoice.total));
   assert.equal((await call(cartPath + "/pay", cartPayment)).json().order.id, orderId);
+  assert.equal(await prisma.discountRedemption.count({ where: { orderId } }), 1);
+  const singleCode = await prisma.discountCode.findUniqueOrThrow({
+    where: { code: "SUPPLIERCART" },
+  });
+  assert.equal(singleCode.usedCount, 1);
   supplierCost = "8";
   const manualJob = await prisma.supplierFulfillment.findFirstOrThrow({ where: { orderId } });
   assert.equal(manualJob.walletExposure, null);

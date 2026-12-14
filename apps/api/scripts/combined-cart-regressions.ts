@@ -113,7 +113,7 @@ async function seedPricingAndCatalogs(canvaCost = "8", framerCost = "5") {
 }
 
 async function main() {
-  process.env.OOSTA_DISCOUNT_CODES = "COMBO10:10";
+  await prisma.discountCode.create({ data: { code: "COMBO10", percent: 10, maxUses: 1 } });
   env.BLU_STOCK_CHECKOUT_ENABLED = false;
   env.BLU_AUTO_APPROVE_ENABLED = false;
   env.SUPPLIER_MANUAL_APPROVAL = true;
@@ -498,6 +498,8 @@ async function main() {
   assert.equal(concurrentPays[1].statusCode, 201, concurrentPays[1].body);
   const comboOrderId = concurrentPays[0].json().order.id as string;
   assert.equal(concurrentPays[1].json().order.id, comboOrderId);
+  assert.equal(await prisma.discountRedemption.count({ where: { orderId: comboOrderId } }), 1);
+  assert.equal((await prisma.discountCode.findUniqueOrThrow({ where: { code: "COMBO10" } })).usedCount, 1);
 
   const comboOrder = await prisma.order.findUniqueOrThrow({
     where: { id: comboOrderId },
@@ -615,6 +617,12 @@ async function main() {
     id: string;
   }>();
 
+  const exhausted = await call("POST", `/cart/items/${intLine.id}/review`, {
+    code: "COMBO10",
+    extraIds: [canvaLine2.id],
+  });
+  assert.equal(exhausted.statusCode, 400, exhausted.body);
+  assert.equal(exhausted.json().error.code, "DISCOUNT_CODE_EXHAUSTED");
   const mixedReview = await call("POST", `/cart/items/${intLine.id}/review`, {
     extraIds: [canvaLine2.id],
   });
@@ -716,6 +724,20 @@ async function main() {
   );
 
   // Full mixed-cart approval immediately delivers internal item while supplier waits
+  await prisma.inventoryItem.create({
+    data: {
+      productId: internalProduct.id,
+      planId: internalProduct.plans[0].id,
+      type: "LICENSE",
+      licenseKey: "INT-KEY-COMBINED-2",
+    },
+  });
+  const increased = await call("POST", "/cart/items", {
+    planId: internalProduct.plans[0].id,
+    setQuantity: true,
+    quantity: 2,
+  });
+  assert.equal(increased.json().quantity, 2, increased.body);
   const finalMixedInv = (
     await call("POST", `/cart/items/${intLine.id}/review`, { extraIds: [canvaLine2.id] })
   ).json().invoice;
@@ -737,7 +759,11 @@ async function main() {
     .json()
     .order.items.find((i: { product: { name: string } }) => i.product.name === "ChatGPT Internal");
   assert.equal(intDetailItem.deliveryStatus, "DELIVERED");
-  assert.equal(intDetailItem.credentials[0].licenseKey, "INT-KEY-COMBINED-1");
+  assert.equal(intDetailItem.quantity, 2);
+  assert.deepEqual(
+    intDetailItem.credentials.map((item: { licenseKey: string }) => item.licenseKey).sort(),
+    ["INT-KEY-COMBINED-1", "INT-KEY-COMBINED-2"],
+  );
   assert.equal(
     await prisma.emailOutbox.count({ where: { orderId: mixedOrderId, kind: `ORDER_DELIVERED:${mixedOrderId}:internal` } }),
     1,
@@ -881,11 +907,17 @@ async function main() {
   const beforeAllRefundStats = await getStats();
   const c1 = (await call("POST", "/cart/items", { planId: canvaProduct.plans[0].id })).json<{ id: string }>();
   const f1 = (await call("POST", "/cart/items", { planId: framerProduct.plans[0].id })).json<{ id: string }>();
-  const r1 = (await call("POST", `/cart/items/${c1.id}/review`, { extraIds: [f1.id] })).json().invoice;
+  const refundCode = "REFUND10";
+  await prisma.discountCode.create({ data: { code: refundCode, percent: 10, maxUses: 1 } });
+  const r1 = (await call("POST", `/cart/items/${c1.id}/review`, {
+    extraIds: [f1.id],
+    code: refundCode,
+  })).json().invoice;
   const p1 = (
     await call("POST", `/cart/items/${c1.id}/pay`, {
       method: "card_to_card",
       extraIds: [f1.id],
+      code: refundCode,
       subtotal: r1.subtotal,
       total: r1.total,
       revision: r1.revision,
@@ -893,12 +925,17 @@ async function main() {
     })
   ).json();
   const allRefundRec = await uploadReceipt(buyer.id, p1.order.id, proof, "66554433");
+  const refundUses = async () =>
+    (await prisma.discountCode.findUniqueOrThrow({ where: { code: refundCode } })).usedCount;
+  assert.equal(await refundUses(), 1);
   await approveReceipt(allRefundRec.receiptId, {}, false, admin.id);
   const allRefundJobs = await prisma.supplierFulfillment.findMany({ where: { orderId: p1.order.id } });
   for (const job of allRefundJobs) {
     await refundManualSupplier(job.id, admin.id, "REF-ALL-" + job.id.slice(-4));
   }
   assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: p1.order.id } })).paymentStatus, "REFUNDED");
+  assert.equal(await refundUses(), 0);
+  assert.equal(await prisma.discountRedemption.count({ where: { orderId: p1.order.id } }), 0);
   assert.equal((await getStats()).revenueTotal, beforeAllRefundStats.revenueTotal);
 
   // 5) Unsupported manual/no-adapter plan blocked at add-to-cart; email-only slot invite requires email and dispatches automatically

@@ -779,6 +779,37 @@ async function main() {
       "EXPIRED",
     );
 
+    // 10f. A product sale price reaches SnappPay as list price plus discount, not as a lower item price.
+    await prisma.productPlan.update({ where: { id: plan2 }, data: { salePrice: "300000.00" } });
+    await prisma.inventoryItem.create({
+      data: { type: "LICENSE", productId: prod2.id, planId: plan2, licenseKey: "SNAPP-K2-10F" },
+    });
+    const add10f = await inject(app, { method: "POST", url: "/cart/items", headers: buyerHeaders, payload: { planId: plan2 } });
+    assert.equal(add10f.statusCode, 201, add10f.body);
+    const l10f = add10f.json().id as string;
+    const rev10f = (
+      await inject(app, { method: "POST", url: `/cart/items/${l10f}/review`, headers: buyerHeaders, payload: {} })
+    ).json().invoice;
+    const pay10f = await inject(app, {
+      method: "POST",
+      url: `/cart/items/${l10f}/pay`,
+      headers: buyerHeaders,
+      payload: {
+        method: "snapppay",
+        subtotal: rev10f.subtotal,
+        total: rev10f.total,
+        revision: rev10f.revision,
+        cellNumber: "09000000000",
+      },
+    });
+    assert.equal(pay10f.statusCode, 201, pay10f.body);
+    const cart10f = (tokenRequestPayload?.["cartList"] as { cartItems: { amount: number }[]; totalAmount: number }[])[0];
+    assert.deepEqual(cart10f.cartItems.map((i) => i.amount), [400_000]);
+    assert.equal(cart10f.totalAmount, 400_000);
+    assert.equal(tokenRequestPayload?.["discountAmount"], 100_000);
+    assert.equal(tokenRequestPayload?.["amount"], 300_000);
+    await prisma.productPlan.update({ where: { id: plan2 }, data: { salePrice: null } });
+
     console.log("PASS: SnappPay eligibility, multi-item checkout, verify/settle recovery, update, cancel & N2 session guard, gateway refunds, reconcile, late payment, unknown token");
   } finally {
     globalThis.fetch = originalFetch;

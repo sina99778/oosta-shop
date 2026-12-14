@@ -13,6 +13,7 @@ import { lookupDbDiscountPercent, releaseOrderDiscountRedemptions } from "./disc
 import { getResellerConfig, resolveResellerStatus } from "../reseller/reseller.config";
 
 export const CART_LIFETIME = 24 * 60 * 60 * 1000;
+export const CART_LIMIT = 10;
 export const CART_PAYMENT_WINDOW = 30 * 60_000;
 const privateStockSchema = z
   .object({ userId: z.string().min(1), planId: z.string().min(1) })
@@ -55,11 +56,12 @@ export async function discountPercentFor(
   client: Prisma.TransactionClient,
   userId: string,
   code?: string,
+  lockForCheckout = false,
 ) {
   if (!code) return 0;
   if (isWelcomeCode(code)) return welcomePercentFor(client, userId, code);
   const maxPercent = positiveSetting("OOSTA_DISCOUNT_MAX_PERCENT", 20, 90);
-  const dbPercent = await lookupDbDiscountPercent(client, userId, code, maxPercent);
+  const dbPercent = await lookupDbDiscountPercent(client, userId, code, maxPercent, lockForCheckout);
   if (dbPercent !== null) return dbPercent;
   const percent = process.env.OOSTA_DISCOUNT_CODES?.split(",")
     .map((entry) => entry.trim().split(":"))
@@ -400,7 +402,8 @@ export async function checkedCartTotal(
   baseSubtotal = subtotal,
 ) {
   const [codePercent, reseller] = await Promise.all([
-    discountPercentFor(tx, userId, payment.code),
+    // Keep the rate stable until the order and its redemption commit together.
+    discountPercentFor(tx, userId, payment.code, true),
     resellerDiscountForUser(tx, userId),
   ]);
   const discount = effectiveCartDiscount({

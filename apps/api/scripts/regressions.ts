@@ -27,6 +27,8 @@ import { createBackup, createEncryptedBackup, restoreFromFile } from "../src/lib
 import { env } from "../src/config/env";
 import { errorHandler } from "../src/middleware/error";
 import { Prisma } from "@prisma/client";
+import { checkedCartTotal } from "../src/modules/orders/cart-state";
+import { claimDbDiscountCode } from "../src/modules/orders/discount-codes";
 
 async function main() {
   assert.equal(process.env.ISOLATED_REGRESSION_DB, "1", "Use the isolated test runner");
@@ -152,7 +154,30 @@ async function main() {
   const approved = await prisma.receipt.findFirstOrThrow({
     where: { orderId: card.id, status: "APPROVED" },
   });
+  const promo = await prisma.discountCode.create({ data: { code: "UNDO10", percent: 10 } });
+  const priceLocked = await prisma.$transaction(async (tx) => {
+    await checkedCartTotal(tx, user.id, new Prisma.Decimal(100000), {
+      code: promo.code,
+      lineId: "fixture",
+      subtotal: "100000",
+      total: "90000",
+    });
+    // A concurrent admin edit must wait for checkout to finish.
+    const locked = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM discount_codes WHERE id = ${promo.id} FOR UPDATE SKIP LOCKED`;
+    await claimDbDiscountCode(tx, { userId: user.id, orderId: card.id, code: promo.code });
+    return locked.length === 0;
+  });
   await rejectReceipt(approved.id, {});
+  const afterUndo = await prisma.discountCode.findUniqueOrThrow({ where: { id: promo.id } });
+  assert.deepEqual(
+    {
+      priceLocked,
+      uses: afterUndo.usedCount,
+      claims: await prisma.discountRedemption.count({ where: { orderId: card.id } }),
+    },
+    { priceLocked: true, uses: 0, claims: 0 },
+  );
   assert.equal(
     (await prisma.order.findUniqueOrThrow({ where: { id: card.id } })).paymentStatus,
     "REFUNDED",
@@ -170,6 +195,42 @@ async function main() {
     assert(line.refundedAt, "undo must record when the refund was made");
   }
   await assert.rejects(rejectReceipt(approved.id, {}), { code: "ALREADY_REVIEWED" });
+  // Each receipt decision leaves one audit row in the same transaction; the losing
+  // concurrent approval rolled back and left none. Receipt content stays out of it.
+  const receiptAudit = await prisma.auditLog.findMany({
+    where: { entityType: "Receipt", entityId: { in: receipts.map((r) => r.receiptId) } },
+    orderBy: { createdAt: "asc" },
+  });
+  assert.deepEqual(
+    receiptAudit.map((row) => [row.entityId, row.action, row.actorType]),
+    [
+      [approved.id, "receipt.approve", "SYSTEM"],
+      [approved.id, "receipt.undo_approval", "SYSTEM"],
+    ],
+  );
+  assert.deepEqual(receiptAudit[1].after, {
+    status: "REJECTED",
+    orderId: card.id,
+    orderStatus: "REFUNDED",
+  });
+  assert.equal(JSON.stringify(receiptAudit).includes("synthetic receipt"), false);
+  // Database backstops: a refund above the line, a zero quantity or a negative wallet
+  // is refused even when a code path skips the service checks.
+  await assert.rejects(
+    prisma.orderItem.update({
+      where: { id: refundedLines[0].id },
+      data: { refundedAmount: refundedLines[0].lineTotal.add(1) },
+    }),
+    /order_items_refund_bounds/,
+  );
+  await assert.rejects(
+    prisma.orderItem.update({ where: { id: refundedLines[0].id }, data: { quantity: 0 } }),
+    /order_items_quantity_positive/,
+  );
+  await assert.rejects(
+    prisma.user.update({ where: { id: user.id }, data: { walletBalanceIrr: -1 } }),
+    /users_wallet_non_negative/,
+  );
   const paidPending = await order("CARD_TO_CARD");
   const paidPendingReceipt = await uploadReceipt(user.id, paidPending.id, mixedCaseFile);
   await prisma.order.update({
@@ -283,6 +344,48 @@ async function main() {
   assert.match(String(listing.headers["cache-control"]), /private.*no-store/);
   const stock = listing.json().products.find((p: { id: string }) => p.id === tracked.id);
   assert.deepEqual(stock.inventory, { available: 1, reserved: 1, sold: 1, paused: 1 });
+  // Plan price edits are audited atomically with the acting admin; a refused edit
+  // and an unchanged save leave no row.
+  const planCall = (method: "POST" | "PATCH" | "DELETE", url: string, payload?: unknown) =>
+    inject(app, {
+      method,
+      url,
+      headers: { authorization: `Bearer ${staffToken}` },
+      ...(payload ? { payload } : {}),
+    });
+  const priced = await planCall("PATCH", "/admin/plans/" + activePlan.id, {
+    price: 25,
+    salePrice: 20,
+  });
+  assert.equal(priced.statusCode, 200, priced.body);
+  const refused = await planCall("PATCH", "/admin/plans/" + activePlan.id, { durationDays: 30 });
+  assert.equal(refused.statusCode, 409, refused.body);
+  assert.equal((await planCall("PATCH", "/admin/plans/" + activePlan.id, { price: 25 })).statusCode, 200);
+  const createdPlan = await planCall("POST", `/admin/products/${tracked.id}/plans`, {
+    label: "Audited",
+    price: 40,
+  });
+  assert.equal(createdPlan.statusCode, 201, createdPlan.body);
+  const createdPlanId = createdPlan.json().plan.id as string;
+  assert.equal((await planCall("DELETE", "/admin/plans/" + createdPlanId)).statusCode, 200);
+  const planAudit = await prisma.auditLog.findMany({
+    where: { entityType: "ProductPlan", entityId: { in: [activePlan.id, createdPlanId] } },
+    orderBy: { createdAt: "asc" },
+  });
+  assert.deepEqual(
+    planAudit.map((row) => [row.action, row.entityId, row.actorId, row.actorType]),
+    [
+      ["product.plan.update", activePlan.id, inventoryAdmin.id, "ADMIN"],
+      ["product.plan.create", createdPlanId, inventoryAdmin.id, "ADMIN"],
+      ["product.plan.delete", createdPlanId, inventoryAdmin.id, "ADMIN"],
+    ],
+  );
+  const priceChange = planAudit[0] as { before: Record<string, unknown>; after: Record<string, unknown> };
+  assert.deepEqual(
+    [priceChange.before.price, priceChange.before.salePrice, priceChange.after.price, priceChange.after.salePrice],
+    ["10", null, "25", "20"],
+  );
+  await prisma.productPlan.update({ where: { id: activePlan.id }, data: { price: 10, salePrice: null } });
   assert.deepEqual(stock.sources, { internal: 1, supplier: 1 });
   const detail = await stockRead(`/admin/products/${tracked.id}`);
   const plans = detail.json().product.plans;

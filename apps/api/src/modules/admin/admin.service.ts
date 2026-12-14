@@ -7,12 +7,14 @@ import { Prisma } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
+import { SYSTEM_ACTOR, writeAuditLog, type AuditActor } from "../../lib/audit";
 import { isSafeRasterMime } from "../../middleware/upload";
 import { deliverOrderInTransaction, lowStockWarning } from "../orders/orders.service";
 import { confirmSupplierCardPayment } from "../suppliers/card-checkout";
 import { confirmManualSupplierPayment, readManualSupplier } from "../suppliers/manual-payment";
 import { queueOrderEmail } from "../../lib/mailer";
 import { addOrderNotification } from "../orders/order-notifications";
+import { releaseOrderDiscountRedemptions } from "../orders/discount-codes";
 import { requireManualAdmin } from "../suppliers/manual-admin";
 import { notifyAdmin, notifyPaidSupplierOrder } from "../../bot";
 import { recordStorefrontStep } from "../analytics/analytics.service";
@@ -333,7 +335,38 @@ export async function removeProductImage(id: string) {
 }
 
 // ---------------- Plans ----------------
-export async function createPlan(productId: string, input: CreatePlanInput) {
+// Price, sale price, currency, activity and terms: what a buyer pays and sees.
+function planAuditView(plan: {
+  productId: string;
+  label: string;
+  durationDays: number | null;
+  price: Prisma.Decimal;
+  salePrice: Prisma.Decimal | null;
+  currency: string;
+  isActive: boolean;
+  sortOrder: number;
+  source: string;
+  supplierInquiryOnly: boolean;
+}): Prisma.InputJsonObject {
+  return {
+    productId: plan.productId,
+    label: plan.label,
+    durationDays: plan.durationDays,
+    price: plan.price.toString(),
+    salePrice: plan.salePrice?.toString() ?? null,
+    currency: plan.currency,
+    isActive: plan.isActive,
+    sortOrder: plan.sortOrder,
+    source: plan.source,
+    supplierInquiryOnly: plan.supplierInquiryOnly,
+  };
+}
+
+export async function createPlan(
+  productId: string,
+  input: CreatePlanInput,
+  actor: AuditActor = SYSTEM_ACTOR,
+) {
   await ensureProduct(productId);
   const source = input.source ?? "INTERNAL";
   const variant = input.variant ?? null;
@@ -347,7 +380,8 @@ export async function createPlan(productId: string, input: CreatePlanInput) {
     variant && source === "SUPPLIER"
       ? await verifyMappings(input.supplierMappings ?? [], variant, input.durationDays ?? null)
       : [];
-  const created = await prisma.productPlan.create({
+  const created = await prisma.$transaction(async (tx) => {
+    const plan = await tx.productPlan.create({
     data: {
       productId,
       label: input.label,
@@ -362,11 +396,24 @@ export async function createPlan(productId: string, input: CreatePlanInput) {
       variant: variant ?? Prisma.DbNull,
       supplierMappings: mappings,
     },
+    });
+    await writeAuditLog(tx, {
+      actor,
+      action: "product.plan.create",
+      entityType: "ProductPlan",
+      entityId: plan.id,
+      after: planAuditView(plan),
+    });
+    return plan;
   });
   invalidateCatalogCache();
   return created;
 }
-export async function updatePlan(id: string, input: UpdatePlanInput) {
+export async function updatePlan(
+  id: string,
+  input: UpdatePlanInput,
+  actor: AuditActor = SYSTEM_ACTOR,
+) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM product_plans WHERE id=${id} FOR UPDATE`;
     const current = await tx.productPlan.findUnique({ where: { id } });
@@ -422,16 +469,29 @@ export async function updatePlan(id: string, input: UpdatePlanInput) {
     // A semantic edit invalidates prior mappings rather than silently reapproving them.
     else if (semanticChange) data.supplierMappings = [];
     const updated = await tx.productPlan.update({ where: { id }, data });
+    const before = planAuditView(current);
+    const after = planAuditView(updated);
+    // Mapping-only syncs leave buyer-facing terms unchanged and are not audited.
+    if (JSON.stringify(before) !== JSON.stringify(after))
+      await writeAuditLog(tx, {
+        actor,
+        action: "product.plan.update",
+        entityType: "ProductPlan",
+        entityId: id,
+        before,
+        after,
+      });
     invalidateCatalogCache();
     return updated;
   });
 }
-export async function deletePlan(id: string) {
+export async function deletePlan(id: string, actor: AuditActor = SYSTEM_ACTOR) {
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<
       { id: string }[]
     >`SELECT id FROM product_plans WHERE id=${id} FOR UPDATE`;
     if (!rows.length) throw new AppError(404, "NOT_FOUND", "Plan not found");
+    const current = await tx.productPlan.findUniqueOrThrow({ where: { id } });
     const [orderItems, inventory] = await Promise.all([
       tx.orderItem.count({ where: { planId: id } }),
       tx.inventoryItem.count({ where: { planId: id } }),
@@ -444,6 +504,13 @@ export async function deletePlan(id: string) {
       );
     }
     await tx.productPlan.delete({ where: { id } });
+    await writeAuditLog(tx, {
+      actor,
+      action: "product.plan.delete",
+      entityType: "ProductPlan",
+      entityId: id,
+      before: planAuditView(current),
+    });
     invalidateCatalogCache();
     return { id };
   });
@@ -816,7 +883,10 @@ export async function approveReceipt(
   input: ReviewReceiptInput,
   automatic = false,
   adminId?: string,
+  actor?: AuditActor,
 ) {
+  const auditActor: AuditActor =
+    actor ?? (!automatic && adminId ? { actorId: adminId, actorType: "ADMIN" } : SYSTEM_ACTOR);
   const initial = await loadReceiptForReview(id);
   await prisma.$transaction(async (tx) => {
     await lockOrder(tx, initial.orderId);
@@ -923,6 +993,15 @@ export async function approveReceipt(
             : (input.note ?? null),
       },
     });
+    // The note, image and bank reference stay on the receipt, not in the audit log.
+    await writeAuditLog(tx, {
+      actor: auditActor,
+      action: "receipt.approve",
+      entityType: "Receipt",
+      entityId: id,
+      before: { status: receipt.status, orderStatus: receipt.order.paymentStatus },
+      after: { status: "APPROVED", orderId: receipt.orderId, automatic, manualBankReview },
+    });
   });
   invalidateCatalogCache();
   const manualMeta = readManualSupplier(initial.order.paymentMetadata);
@@ -939,7 +1018,14 @@ export async function approveReceipt(
 }
 
 // A disclosed credential must never re-enter available stock, even after refund.
-export async function rejectReceipt(id: string, input: ReviewReceiptInput, adminId?: string) {
+export async function rejectReceipt(
+  id: string,
+  input: ReviewReceiptInput,
+  adminId?: string,
+  actor?: AuditActor,
+) {
+  const auditActor: AuditActor =
+    actor ?? (adminId ? { actorId: adminId, actorType: "ADMIN" } : SYSTEM_ACTOR);
   const initial = await loadReceiptForReview(id);
   const releasedStock = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, initial.orderId);
@@ -974,6 +1060,14 @@ export async function rejectReceipt(id: string, input: ReviewReceiptInput, admin
         where: { id: receipt.orderId },
         data: { paymentStatus: "REJECTED" },
       });
+      await writeAuditLog(tx, {
+        actor: auditActor,
+        action: "receipt.reject",
+        entityType: "Receipt",
+        entityId: id,
+        before: { status: receipt.status, orderStatus: receipt.order.paymentStatus },
+        after: { status: "REJECTED", orderId: receipt.orderId, orderStatus: "REJECTED" },
+      });
       await queueOrderEmail(tx, receipt.orderId, "ORDER_REJECTED", id);
       return released.count > 0;
     }
@@ -993,11 +1087,24 @@ export async function rejectReceipt(id: string, input: ReviewReceiptInput, admin
         reviewerNote: input.note ?? null,
       },
     });
+    await writeAuditLog(tx, {
+      actor: auditActor,
+      action: undo ? "receipt.undo_approval" : "receipt.reject",
+      entityType: "Receipt",
+      entityId: id,
+      before: { status: receipt.status, orderStatus: receipt.order.paymentStatus },
+      after: {
+        status: "REJECTED",
+        orderId: receipt.orderId,
+        orderStatus: undo ? "REFUNDED" : receipt.order.paymentStatus,
+      },
+    });
     if (undo) {
       await tx.order.update({
         where: { id: receipt.orderId },
         data: { paymentStatus: "REFUNDED" },
       });
+      await releaseOrderDiscountRedemptions(tx, [receipt.orderId]);
       const refundedAt = new Date();
       const lines = await tx.orderItem.findMany({
         where: { orderId: receipt.orderId },
@@ -1336,70 +1443,46 @@ export async function getStats() {
     getAdminQueues(),
   ]);
 
-  const [revenue30Rows, salesByDay, revenueTotalRows, paymentBreakdownRows] = await Promise.all([
-    prisma.$queryRaw<{ revenue: number }[]>`
-      SELECT COALESCE(SUM(
-        CASE WHEN o.currency = 'IRT'
-          THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
-          ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
-        END
-      ), 0)::float AS revenue
+  // One pass over paid orders: refunds are summed per paid order (order_items has an
+  // orderId index) instead of grouping every order item once per figure.
+  const [revenueRow] = await prisma.$queryRaw<
+    {
+      revenueTotal: number;
+      revenue30: number;
+      paymentBreakdown: { provider: string; count: number; revenueIrr: number }[];
+      salesByDay: { day: string; count: number; revenue: number }[];
+    }[]
+  >`
+    WITH paid AS (
+      SELECT o."paidAt",
+             COALESCE(o."paymentProvider"::text, 'UNKNOWN') AS provider,
+             ((o."totalAmount" - COALESCE(r.refunded, 0))
+               * CASE WHEN o.currency = 'IRT' THEN 10 ELSE 1 END) AS net
       FROM orders o
-      LEFT JOIN (
-        SELECT "orderId", SUM("refundedAmount") AS refunded
-        FROM order_items
-        GROUP BY "orderId"
-      ) r ON r."orderId" = o.id
-      WHERE o."paymentStatus" = 'PAID' AND o."paidAt" >= NOW() - INTERVAL '30 days'`,
-    prisma.$queryRaw<{ day: string; count: number; revenue: number }[]>`
-      SELECT to_char((o."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD') AS day,
-             COUNT(*)::int AS count,
-             COALESCE(SUM(
-               CASE WHEN o.currency = 'IRT'
-                 THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
-                 ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
-               END
-             ), 0)::float AS revenue
-      FROM orders o
-      LEFT JOIN (
-        SELECT "orderId", SUM("refundedAmount") AS refunded
-        FROM order_items
-        GROUP BY "orderId"
-      ) r ON r."orderId" = o.id
-      WHERE o."paymentStatus" = 'PAID' AND o."paidAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '13 days'
-      GROUP BY 1 ORDER BY 1`,
-    prisma.$queryRaw<{ revenue: number }[]>`
-      SELECT COALESCE(SUM(
-        CASE WHEN o.currency = 'IRT'
-          THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
-          ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
-        END
-      ), 0)::float AS revenue
-      FROM orders o
-      LEFT JOIN (
-        SELECT "orderId", SUM("refundedAmount") AS refunded
-        FROM order_items
-        GROUP BY "orderId"
-      ) r ON r."orderId" = o.id
-      WHERE o."paymentStatus" = 'PAID'`,
-    prisma.$queryRaw<{ provider: string; count: number; revenueIrr: number }[]>`
-      SELECT COALESCE(o."paymentProvider"::text, 'UNKNOWN') AS provider,
-             COUNT(*)::int AS count,
-             COALESCE(SUM(
-               CASE WHEN o.currency = 'IRT'
-                 THEN (o."totalAmount" - COALESCE(r.refunded, 0)) * 10
-                 ELSE (o."totalAmount" - COALESCE(r.refunded, 0))
-               END
-             ), 0)::float AS "revenueIrr"
-      FROM orders o
-      LEFT JOIN (
-        SELECT "orderId", SUM("refundedAmount") AS refunded
-        FROM order_items
-        GROUP BY "orderId"
-      ) r ON r."orderId" = o.id
-      WHERE o."paymentStatus" = 'PAID' AND o."paidAt" >= NOW() - INTERVAL '30 days'
-      GROUP BY 1 ORDER BY 3 DESC`,
-  ]);
+      LEFT JOIN LATERAL (
+        SELECT SUM(i."refundedAmount") AS refunded
+        FROM order_items i
+        WHERE i."orderId" = o.id
+      ) r ON TRUE
+      WHERE o."paymentStatus" = 'PAID'
+    )
+    SELECT
+      (SELECT COALESCE(SUM(net), 0)::float FROM paid) AS "revenueTotal",
+      (SELECT COALESCE(SUM(net), 0)::float FROM paid
+        WHERE "paidAt" >= NOW() - INTERVAL '30 days') AS "revenue30",
+      (SELECT COALESCE(json_agg(b ORDER BY b."revenueIrr" DESC), '[]'::json) FROM (
+        SELECT provider, COUNT(*)::int AS count, COALESCE(SUM(net), 0)::float AS "revenueIrr"
+        FROM paid WHERE "paidAt" >= NOW() - INTERVAL '30 days'
+        GROUP BY provider
+      ) b) AS "paymentBreakdown",
+      (SELECT COALESCE(json_agg(d ORDER BY d.day), '[]'::json) FROM (
+        SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD') AS day,
+               COUNT(*)::int AS count,
+               COALESCE(SUM(net), 0)::float AS revenue
+        FROM paid WHERE "paidAt" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '13 days'
+        GROUP BY 1
+      ) d) AS "salesByDay"`;
+  const salesByDay = revenueRow?.salesByDay ?? [];
 
   // Top products by units sold
   const soldRows = await prisma.inventoryItem.groupBy({
@@ -1451,14 +1534,14 @@ export async function getStats() {
 
   return {
     currency: "IRR",
-    revenueTotal: revenueTotalRows[0]?.revenue ?? 0,
-    revenue30: revenue30Rows[0]?.revenue ?? 0,
+    revenueTotal: revenueRow?.revenueTotal ?? 0,
+    revenue30: revenueRow?.revenue30 ?? 0,
     paidOrders,
     totalOrders,
     pendingReview,
     customers,
     actionQueues,
-    paymentBreakdown30: paymentBreakdownRows,
+    paymentBreakdown30: revenueRow?.paymentBreakdown ?? [],
     salesByDay: salesByDay.map((d) => ({ day: d.day, count: d.count, revenue: d.revenue })),
     topProducts,
     lowStock,

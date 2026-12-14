@@ -26,9 +26,16 @@ export const verifyPaymentSchema = z.object({
   status: z.string().min(1), // "OK" on success, otherwise treated as failure/cancel
 });
 
+// Order history page. Without a cursor it starts from the newest order.
+export const listOrdersQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().max(80).optional(),
+});
+
 export const orderParamsSchema = z.object({
   id: z.string().min(1),
 });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;

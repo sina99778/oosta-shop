@@ -7,6 +7,7 @@ import { lockOrder } from "../../lib/orderLock";
 import { env } from "../../config/env";
 import { readBluInvoice } from "../orders/blu-invoice";
 import { bluManualNotePrefix, isBluManualCandidate, matchesBluReceipt } from "../orders/blu-events";
+import { releaseOrderDiscountRedemptions } from "../orders/discount-codes";
 import { AppError } from "../../utils/httpError";
 import {
   catalogs,
@@ -129,6 +130,7 @@ export async function syncOrderStatusAfterItemResolution(
     where: { id: orderId },
     data: { paymentStatus: hasDelivered ? "PAID" : "REFUNDED" },
   });
+  if (!hasDelivered) await releaseOrderDiscountRedemptions(tx, [orderId]);
 }
 
 async function eligible(

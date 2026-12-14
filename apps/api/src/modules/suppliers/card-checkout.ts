@@ -7,6 +7,7 @@ import { readBluInvoice } from "../orders/blu-invoice";
 import { isBluManualCandidate, matchesBluReceipt } from "../orders/blu-events";
 import { queueOrderEmail } from "../../lib/mailer";
 import { readVariant, variantKey } from "./variant";
+import { matchesReservation, sellReservedUnits, validInvoiceLine } from "./payment-items";
 
 export function supplierCardReady(gateway: GatewayConfig) {
   try {
@@ -93,7 +94,7 @@ export async function confirmSupplierCardPayment(
 
   const internalItemIds: string[] = [];
   for (const item of items) {
-    if (item.quantity !== 1 || !item.unitPrice.eq(item.lineTotal) || item.lineTotal.lte(0))
+    if (!validInvoiceLine(item, item.plan.source === "SUPPLIER"))
       throw new AppError(
         409,
         "SUPPLIER_BANK_PROOF_REQUIRED",
@@ -132,30 +133,23 @@ export async function confirmSupplierCardPayment(
           "Supplier payment requires matching immutable bank evidence",
         );
     } else {
-      const held = item.fulfilledItems[0];
       if (
         !combined ||
         !invoice.stockHeld ||
         !item.plan.isActive ||
         !item.plan.product.isActive ||
-        item.fulfilledItems.length !== 1 ||
-        held.status !== "RESERVED" ||
-        held.planId !== item.planId ||
-        held.productId !== item.productId
+        !matchesReservation(item)
       )
         throw new AppError(
           409,
           "SUPPLIER_BANK_PROOF_REQUIRED",
           "Supplier payment requires matching immutable bank evidence",
         );
-      internalItemIds.push(held.id);
+      internalItemIds.push(...item.fulfilledItems.map((unit) => unit.id));
     }
   }
   if (internalItemIds.length) {
-    await tx.inventoryItem.updateMany({
-      where: { id: { in: internalItemIds }, status: "RESERVED" },
-      data: { status: "SOLD", soldAt: new Date() },
-    });
+    await sellReservedUnits(tx, internalItemIds);
     await queueOrderEmail(tx, order.id, "ORDER_DELIVERED", `${order.id}:internal`);
   }
   await tx.order.update({

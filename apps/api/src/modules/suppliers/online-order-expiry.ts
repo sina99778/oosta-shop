@@ -1,4 +1,5 @@
 import { lockOrder } from "../../lib/orderLock";
+import { releaseOrderDiscountRedemptions } from "../orders/discount-codes";
 import { prisma } from "../../lib/prisma";
 import { settleWallet } from "./wallet-budget";
 
@@ -53,6 +54,7 @@ export async function expireOnlineSupplierOrder(id: string, authority: string | 
       await tx.supplierFulfillment.update({ where: { id: job.id }, data: { state: "NO_CHARGE" } });
     }
     await tx.order.update({ where: { id }, data: { paymentStatus: "EXPIRED" } });
+    await releaseOrderDiscountRedemptions(tx, [id]);
     await tx.cartLine.updateMany({
       where: { orderId: id, userId: order.userId, planId: quote.planId },
       data: { orderId: null },

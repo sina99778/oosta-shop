@@ -253,6 +253,13 @@ export type OrderSummary = {
   paidAt: string | null;
 };
 
+// GET /orders: one newest-first page plus counts across every order of the account.
+export type OrderHistoryPage = {
+  orders: OrderSummary[];
+  nextCursor: string | null;
+  statusCounts: Record<string, number>;
+};
+
 export type WelcomeGift = {
   code: string;
   percent: number;

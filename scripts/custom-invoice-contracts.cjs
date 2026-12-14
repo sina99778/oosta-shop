@@ -93,10 +93,31 @@ assert.equal(
   redactLogUrl("/auth/reset?token=abc999"),
   "/auth/reset?token=[REDACTED]",
 );
+// Gateway returns carry payment identifiers: every value under /payments is masked.
 assert.equal(
   redactLogUrl("/payments/verify?Authority=A001&Status=OK"),
-  "/payments/verify?Authority=A001&Status=OK",
+  "/payments/verify?Authority=[REDACTED]&Status=[REDACTED]",
 );
+assert.equal(
+  redactLogUrl("/payments/snapppay/callback?state=OK&transactionId=TX9&amount=50000"),
+  "/payments/snapppay/callback?state=[REDACTED]&transactionId=[REDACTED]&amount=[REDACTED]",
+);
+// Known identifier names are masked on any path, whatever their case.
+assert.equal(
+  redactLogUrl("/fa/checkout/result?paymentToken=PT1&refNum=77&trackingCode=55&page=2"),
+  "/fa/checkout/result?paymentToken=[REDACTED]&refNum=[REDACTED]&trackingCode=[REDACTED]&page=2",
+);
+assert.equal(redactLogUrl("/x?TICKET=abc&email=a%40b.c"), "/x?TICKET=[REDACTED]&email=[REDACTED]");
+// Full URLs (the Referer header) are masked the same way.
+assert.equal(
+  redactLogUrl("https://oostaai.store/fa/invoice/INV-1?t=s3cret"),
+  "https://oostaai.store/fa/invoice/INV-1?t=[REDACTED]",
+);
+assert.equal(
+  redactLogUrl("https://pay.example/payments/digipay/callback?ticket=T&x=1"),
+  "https://pay.example/payments/digipay/callback?ticket=[REDACTED]&x=[REDACTED]",
+);
+assert.equal(redactLogUrl("/products?q=vpn&page=2"), "/products?q=vpn&page=2");
 
 const nextConfigText = fs.readFileSync(
   path.resolve(__dirname, "../apps/web/next.config.ts"),

@@ -16,6 +16,7 @@ import { cartPlanPrice, createInternalCartOrder } from "./cart-checkout";
 import { assertRenewalCartPlan } from "./renewals";
 import {
   CART_LIFETIME,
+  CART_LIMIT,
   allocateOrderAmounts,
   cartChanged,
   cartNotice,
@@ -32,7 +33,6 @@ import {
 } from "./cart-state";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
-const CART_LIMIT = 10;
 const guestPreviewQuery = z
   .object({
     planIds: z
@@ -82,6 +82,43 @@ async function readLine(userId: string, lineId: string) {
   });
   if (!line || line.expiresAt <= new Date()) throw notFound();
   return line;
+}
+// The extra lines of a grouped review in one owner-scoped read, in the order sent.
+async function readLines(userId: string, lineIds: string[]) {
+  if (!lineIds.length) return [];
+  const rows = await prisma.cartLine.findMany({
+    where: { id: { in: lineIds }, userId, orderId: null },
+    include: cartInclude,
+  });
+  const now = new Date();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return lineIds.map((lineId) => {
+    const line = byId.get(lineId);
+    if (!line || line.expiresAt <= now) throw notFound();
+    return line;
+  });
+}
+// Supplier quotes call outside services. Each adapter has its own request timeout;
+// this caps how many run at once for one review and reports the first failure in
+// line order, as the sequential loop did.
+const SUPPLIER_QUOTE_CONCURRENCY = 3;
+async function settleInOrder<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>) {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next++;
+      try {
+        results[index] = { status: "fulfilled", value: await run(items[index]) };
+      } catch (reason) {
+        results[index] = { status: "rejected", reason };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw (failed as PromiseRejectedResult).reason;
+  return results.map((result) => (result as PromiseFulfilledResult<R>).value);
 }
 async function availablePlans(lines: Line[]) {
   const planIds = lines
@@ -384,7 +421,7 @@ cartRouter.post(
     const line = await readLine(req.user!.id, String(req.params.id));
     const extras: string[] = req.body.extraIds ?? [];
     if (extras.includes(line.id)) throw cartChanged();
-    const lines = [line, ...(await Promise.all(extras.map((id) => readLine(line.userId, id))))];
+    const lines = [line, ...(await readLines(line.userId, extras))];
     if (lines.reduce((sum, item) => sum + item.quantity, 0) > CART_LIMIT) throw cartChanged();
     const checkout = req.app.locals.supplierCheckout as SupplierCheckout;
     const privateStock = lines.some((item) => !item.plan.isActive);
@@ -410,18 +447,21 @@ cartRouter.post(
       discountPercentFor(prisma, line.userId, req.body.code),
       resellerDiscountForUser(prisma, line.userId),
     ]);
-    const firms = new Map<string, Awaited<ReturnType<SupplierCheckout["quote"]>>>();
-    for (const item of lines) {
-      if (item.plan.source === "SUPPLIER") {
-        if (readVariant(item.plan.variant)?.fulfillment === "INVITE" && !item.customerEmail?.trim())
-          throw new AppError(
-            400,
-            "INVITE_EMAIL_REQUIRED",
-            "Customer email is required for this plan",
-          );
-        firms.set(item.id, await checkout.quote(line.userId, item.planId));
-      }
-    }
+    const supplierLines = lines.filter((item) => item.plan.source === "SUPPLIER");
+    // Input errors are reported before any outside quote is requested.
+    if (
+      supplierLines.some(
+        (item) =>
+          readVariant(item.plan.variant)?.fulfillment === "INVITE" && !item.customerEmail?.trim(),
+      )
+    )
+      throw new AppError(400, "INVITE_EMAIL_REQUIRED", "Customer email is required for this plan");
+    const quoted = await settleInOrder(supplierLines, SUPPLIER_QUOTE_CONCURRENCY, (item) =>
+      checkout.quote(line.userId, item.planId),
+    );
+    const firms = new Map<string, Awaited<ReturnType<SupplierCheckout["quote"]>>>(
+      supplierLines.map((item, index) => [item.id, quoted[index]]),
+    );
     const items = lines.map((item) => {
       const firm = firms.get(item.id);
       const rawUnit = firm ? new Prisma.Decimal(firm.amount) : cartPlanPrice(item.plan);

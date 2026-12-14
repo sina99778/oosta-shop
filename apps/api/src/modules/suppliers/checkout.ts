@@ -28,6 +28,7 @@ import { readBluInvoice, reserveBluInvoice } from "../orders/blu-invoice";
 import { supplierCardReady } from "./card-checkout";
 import { manualSupplierCardReady, readManualSupplier } from "./manual-payment";
 import { assertNoWelcomeCheckout, isWelcomeCode } from "../orders/welcome-gift";
+import { claimDbDiscountCode } from "../orders/discount-codes";
 import { notifyAdmin, notifyOrderCreated } from "../../bot";
 import {
   processSupplierFulfillment,
@@ -42,6 +43,7 @@ import { expireOnlineSupplierOrder } from "./online-order-expiry";
 import { readVariant, supplierIds, variantKey } from "./variant";
 import {
   allocateOrderAmounts,
+  CART_LIMIT,
   cartChanged,
   cartRevision,
   cartSignature,
@@ -349,6 +351,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         const line = await lockCartLine(tx, userId, cart.lineId);
         if (
           line.orderId ||
+          line.quantity !== 1 ||
           line.planId !== q.planId ||
           line.expiresAt <= new Date() ||
           line.signature !== cartSignature(q.plan)
@@ -492,6 +495,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         },
         include: { items: { select: { id: true } } },
       });
+      if (cart?.code && !isWelcomeCode(cart.code))
+        await claimDbDiscountCode(tx, { code: cart.code, userId, orderId: order.id });
       const orderItemId = order.items[0].id;
       const job = await tx.supplierFulfillment.create({
         data: {
@@ -700,6 +705,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         return { id: existing.id, created: false as const };
       }
       if (carts.some((line) => line.orderId !== null)) throw cartChanged();
+      if (
+        carts.some((line) => line.quantity < 1) ||
+        carts.reduce((sum, line) => sum + line.quantity, 0) > CART_LIMIT
+      )
+        throw cartChanged();
 
       const plans = await tx.productPlan.findMany({
         where: { id: { in: carts.map((line) => line.planId) } },
@@ -744,6 +754,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           )
             throw cartChanged();
           if (plan.source === "SUPPLIER") {
+            if (line.quantity !== 1) throw cartChanged();
             const q = quoteRows.find((candidate) => candidate.id === quoteIds[line.id]);
             const variant = readVariant(plan.variant);
             const autoSupported =
@@ -785,7 +796,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
             quote: null,
             selected: null,
             manual: null,
-            price: toIrr(cartPlanPrice(plan), plan.currency),
+            price: toIrr(cartPlanPrice(plan), plan.currency).mul(line.quantity),
           };
         }),
       );
@@ -809,7 +820,12 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
 
       await assertNoWelcomeCheckout(tx, userId);
       const subtotal = items.reduce((sum, item) => sum.add(item.price), new Prisma.Decimal(0));
-      const invoice = await checkedCartTotal(tx, userId, subtotal, payment);
+      const baseSubtotal = items.reduce(
+        (sum, { quote, price, line, plan }) =>
+          sum.add(quote ? price : toIrr(plan.price, plan.currency).mul(line.quantity)),
+        new Prisma.Decimal(0),
+      );
+      const invoice = await checkedCartTotal(tx, userId, subtotal, payment, currency, baseSubtotal);
 
       if (
         await tx.order.count({
@@ -895,8 +911,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
               return {
                 productId: plan.productId,
                 planId: plan.id,
-                quantity: 1,
-                unitPrice: lineTotal,
+                quantity: line.quantity,
+                unitPrice: lineTotal.div(line.quantity).toDecimalPlaces(0),
                 lineTotal,
                 customerEmail,
                 planSnapshot: {
@@ -915,7 +931,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       const createdJobs = [];
       for (let index = 0; index < items.length; index++) {
         const source = items[index];
-        const orderItem = order.items[index];
+        const orderItem = order.items.find((item) => item.planId === source.plan.id);
+        if (!orderItem) throw cartChanged();
         const lineTotal = allocations[index];
         if (source.quote && source.selected) {
           const inviteEmail =
@@ -955,16 +972,19 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
             },
             data: { cartLineId: null, orderItemId: orderItem.id },
           });
-          if (held.count > 1) throw cartChanged();
-          if (!held.count)
+          const needed = source.line.quantity - held.count;
+          if (needed < 0) throw cartChanged();
+          if (needed)
             await claimAvailableStock(
               tx,
-              { ...orderItem, quantity: 1, productId: source.plan.productId },
+              { ...orderItem, quantity: needed, productId: source.plan.productId },
               "RESERVED",
             );
         }
       }
 
+      if (payment.code && !isWelcomeCode(payment.code))
+        await claimDbDiscountCode(tx, { code: payment.code, userId, orderId: order.id });
       await tx.cartLine.updateMany({ where: { id: { in: ids } }, data: { orderId: order.id } });
       if (!manual && createdJobs.length === 1) {
         const adapter = registry.get(createdJobs[0].supplier as (typeof supplierIds)[number]);

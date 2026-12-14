@@ -941,10 +941,40 @@ async function notifySale(orderId: string): Promise<void> {
   await notifyAdmin(lines.join("\n"));
 }
 
-export async function listOrders(userId: string) {
-  const orders = await prisma.order.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
+export const ORDER_HISTORY_MAX_PAGE = 100;
+
+function decodeOrderCursor(cursor: string | undefined) {
+  if (!cursor) return null;
+  const at = cursor.lastIndexOf("~");
+  const createdAt = new Date(cursor.slice(0, at));
+  const id = cursor.slice(at + 1);
+  if (at <= 0 || !id || Number.isNaN(createdAt.getTime()))
+    throw new AppError(400, "INVALID_CURSOR", "Invalid order cursor");
+  return { createdAt, id };
+}
+
+// Newest first, one page at a time. The cursor is the last row's (createdAt, id),
+// so a page stays stable while new orders arrive. Status counts cover every order.
+export async function listOrders(
+  userId: string,
+  page: { limit?: number; cursor?: string } = {},
+) {
+  const limit = Math.min(Math.max(1, page.limit ?? 50), ORDER_HISTORY_MAX_PAGE);
+  const after = decodeOrderCursor(page.cursor);
+  const where: Prisma.OrderWhereInput = after
+    ? {
+        userId,
+        OR: [
+          { createdAt: { lt: after.createdAt } },
+          { createdAt: after.createdAt, id: { lt: after.id } },
+        ],
+      }
+    : { userId };
+  const [rows, statusRows] = await Promise.all([
+    prisma.order.findMany({
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
     select: {
       id: true,
       totalAmount: true,
@@ -959,17 +989,28 @@ export async function listOrders(userId: string) {
         select: { product: { select: { name: true } } },
       },
     },
-  });
-  return orders.map((order) => ({
-    id: order.id,
-    totalAmount: Number(order.totalAmount),
-    currency: order.currency,
-    paymentStatus: order.paymentStatus,
-    itemCount: order._count.items,
-    firstProductName: order.items[0]?.product.name ?? null,
-    createdAt: order.createdAt,
-    paidAt: order.paidAt,
-  }));
+    }),
+    prisma.order.groupBy({ by: ["paymentStatus"], where: { userId }, _count: { _all: true } }),
+  ]);
+  const orders = rows.slice(0, limit);
+  const last = orders[orders.length - 1];
+  return {
+    orders: orders.map((order) => ({
+      id: order.id,
+      totalAmount: Number(order.totalAmount),
+      currency: order.currency,
+      paymentStatus: order.paymentStatus,
+      itemCount: order._count.items,
+      firstProductName: order.items[0]?.product.name ?? null,
+      createdAt: order.createdAt,
+      paidAt: order.paidAt,
+    })),
+    nextCursor:
+      rows.length > limit && last ? `${last.createdAt.toISOString()}~${last.id}` : null,
+    statusCounts: Object.fromEntries(
+      statusRows.map((row) => [row.paymentStatus, row._count._all]),
+    ) as Record<string, number>,
+  };
 }
 
 export async function getOrderDetail(userId: string, orderId: string) {

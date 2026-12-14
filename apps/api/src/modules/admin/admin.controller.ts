@@ -3,6 +3,7 @@
 import type { Request, Response } from "express";
 import * as admin from "./admin.service";
 import { AppError } from "../../utils/httpError";
+import { auditActorFromReq } from "../../lib/audit";
 import { getAttachment, sendAttachment } from "../tickets/tickets.service";
 import type {
   AuditLogsQuery,
@@ -156,14 +157,24 @@ export async function listAuditLogs(_req: Request, res: Response): Promise<void>
 // Plans
 export async function createPlan(req: Request, res: Response): Promise<void> {
   res.status(201).json({
-    plan: await admin.createPlan(String(req.params.productId), req.body as CreatePlanInput),
+    plan: await admin.createPlan(
+      String(req.params.productId),
+      req.body as CreatePlanInput,
+      auditActorFromReq(req),
+    ),
   });
 }
 export async function updatePlan(req: Request, res: Response): Promise<void> {
-  res.json({ plan: await admin.updatePlan(String(req.params.id), req.body as UpdatePlanInput) });
+  res.json({
+    plan: await admin.updatePlan(
+      String(req.params.id),
+      req.body as UpdatePlanInput,
+      auditActorFromReq(req),
+    ),
+  });
 }
 export async function deletePlan(req: Request, res: Response): Promise<void> {
-  res.json(await admin.deletePlan(String(req.params.id)));
+  res.json(await admin.deletePlan(String(req.params.id), auditActorFromReq(req)));
 }
 
 // Inventory
@@ -209,6 +220,7 @@ export async function approveReceipt(req: Request, res: Response): Promise<void>
       req.body as ReviewReceiptInput,
       false,
       req.authMethod === "api-key" ? undefined : req.user?.id,
+      auditActorFromReq(req),
     ),
   });
 }
@@ -218,6 +230,7 @@ export async function rejectReceipt(req: Request, res: Response): Promise<void> 
       String(req.params.id),
       req.body as ReviewReceiptInput,
       req.authMethod === "api-key" ? undefined : req.user?.id,
+      auditActorFromReq(req),
     ),
   });
 }

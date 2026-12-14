@@ -53,8 +53,9 @@ export function TicketList({
   );
   const [body, setBody] = useState("");
   const [image, setImage] = useState<File | null>(null);
+  // The newest 50 orders are enough to pick from; an older order stays named in the subject.
   const { data: orderData } = useApi<{ orders: OrderSummary[] }>(
-    token ? "/orders" : null,
+    token ? "/orders?limit=50" : null,
     token ?? undefined,
   );
   const orders = orderData?.orders ?? [];

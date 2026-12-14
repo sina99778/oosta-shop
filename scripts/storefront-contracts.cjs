@@ -76,11 +76,13 @@ Module._load = function (request, ...args) {
             ? { tickets: [ticket] }
             : url?.startsWith("/tickets/")
               ? { ticket }
-              : url === "/orders"
+              : url?.split("?")[0] === "/orders"
                 ? {
                     orders: [
                       { ...fixture, itemCount: 1, firstProductName: "Synthetic list product" },
                     ],
+                    nextCursor: null,
+                    statusCounts: { [fixture.paymentStatus]: 1 },
                   }
                 : url === "/cart/count"
                   ? { count: 2 }
