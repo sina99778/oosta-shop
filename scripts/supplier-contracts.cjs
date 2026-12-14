@@ -187,7 +187,10 @@ const oldListingRetained = relistCatalog(
 const { supplierDeliveryType } = require("../apps/api/src/modules/suppliers/variant.ts");
 assert.equal(supplierDeliveryType("ventebot", "ACCOUNT", { ...normalized, fulfillment: "CODE" }), "LICENSE");
 assert.equal(supplierDeliveryType("ventebot", "ACCOUNT", { ...normalized, fulfillment: "ACCOUNT" }), "ACCOUNT");
-assert.equal(supplierDeliveryType("canboso2", "ACCOUNT", { ...normalized, fulfillment: "CODE" }), "ACCOUNT");
+assert.equal(supplierDeliveryType("canboso", "ACCOUNT", { ...normalized, fulfillment: "CODE" }), "LICENSE");
+assert.equal(supplierDeliveryType("canboso2", "ACCOUNT", { ...normalized, fulfillment: "CODE" }), "LICENSE");
+assert.equal(supplierDeliveryType("canboso2", "ACCOUNT", { ...normalized, fulfillment: "ACCOUNT" }), "ACCOUNT");
+assert.equal(supplierDeliveryType("toolsmarket", "ACCOUNT", { ...normalized, fulfillment: "CODE" }), "ACCOUNT");
 assert.deepEqual(relistedMappings([priorMapping], priorRelist, oldListingRetained), [
   { ...priorMapping, externalId: "222", fingerprint: currentRelist.offers[0].fingerprint },
 ]);
@@ -600,6 +603,233 @@ assert(
 );
 console.log("PASS: Canboso delivery instructions distinguish 2FA secret from recovery email");
 
+const deepseekOfferDesc = [
+  "⚡ Vibi · All-in-One API Distributor",
+  "🔍 DeepSeek API is suitable for technical Q&A, code explanation, and document summarization.",
+  "✳️ Featured Model · DeepSeek V4.1 Flash. Can switch to Qwen when the lock group and app support it.",
+  "🎟️ Receive Items · One-time redeem code for your Vibi account.",
+  "🌐 Website · https://vibi.top",
+  "📣 Notification Channel · https://t.me/vibiapi",
+  "📖 Setup · https://api.vibi.top/docs",
+  "VIDEO Tutorial: https://t.me/vibiapi/23",
+  "📊 Limits · https://api.vibi.top/wallet → Service package to check remaining limits if the package is time-limited.",
+  "💬 Support · Click Support in the bot and send the order code.",
+].join("\n");
+const canbosoDeepseek = canbosoResult(
+  {
+    success: true,
+    order: {
+      orderCode: "ORD-VIBI-1",
+      productId: "6b0000000000000000000001",
+      productType: "account",
+      status: "completed",
+      quantity: 1,
+      finalQuantity: 1,
+      bonusQuantity: 0,
+    },
+    payment: { currency: "USD", amount: "1.11" },
+    delivery: {
+      accounts: [
+        {
+          user: "vibi-redeem-code-123",
+          password: "vibi-redeem-secret",
+          verifyEmail: "$",
+        },
+      ],
+    },
+  },
+  { reference: "ref-vibi-1", externalId: "6b0000000000000000000001" },
+  deepseekOfferDesc,
+);
+assert(!canbosoDeepseek.credential.deliveryInstructions.includes("2FA"));
+assert(!canbosoDeepseek.credential.deliveryInstructions.includes("2fa.page"));
+assert(!canbosoDeepseek.credential.deliveryInstructions.includes("کلید تأیید دومرحله‌ای"));
+assert(canbosoDeepseek.credential.deliveryInstructions.includes("https://vibi.top"));
+assert(canbosoDeepseek.credential.deliveryInstructions.includes("https://api.vibi.top/docs"));
+assert(canbosoDeepseek.credential.deliveryInstructions.includes("https://t.me/vibiapi/23"));
+assert(
+  canbosoDeepseek.credential.deliveryInstructions.includes(
+    "https://oostaai.store/fa/p/api-guide",
+  ),
+);
+assert(!canbosoDeepseek.credential.deliveryInstructions.includes("Click Support in the bot"));
+
+for (const placeholder of ["N/A", "-"]) {
+  const placeholderRes = canbosoResult(
+    {
+      success: true,
+      order: {
+        orderCode: "ORD-PH-1",
+        productId: "6b0000000000000000000001",
+        productType: "account",
+        status: "completed",
+        quantity: 1,
+        finalQuantity: 1,
+        bonusQuantity: 0,
+      },
+      payment: { currency: "USD", amount: "1.11" },
+      delivery: {
+        accounts: [
+          {
+            user: "buyer@example.com",
+            password: "Synthetic-pass",
+            verifyEmail: placeholder,
+          },
+        ],
+      },
+    },
+    { reference: "ref-ph-1", externalId: "6b0000000000000000000001" },
+  );
+  assert.equal(placeholderRes.credential.deliveryInstructions, undefined);
+}
+
+const canbosoLinkNote = canbosoResult(
+  {
+    success: true,
+    order: {
+      orderCode: "ORD-LINK-1",
+      productId: "6b0000000000000000000001",
+      productType: "account",
+      status: "completed",
+      quantity: 1,
+      finalQuantity: 1,
+      bonusQuantity: 0,
+    },
+    payment: { currency: "USD", amount: "1.11" },
+    delivery: {
+      accounts: [
+        {
+          user: "buyer@example.com",
+          password: "Synthetic-pass",
+          verifyEmail: "https://vibi.top/redeem",
+        },
+      ],
+    },
+  },
+  { reference: "ref-link-1", externalId: "6b0000000000000000000001" },
+);
+assert(
+  canbosoLinkNote.credential.deliveryInstructions.includes(
+    "اطلاعات تکمیلی: https://vibi.top/redeem",
+  ),
+);
+assert(!canbosoLinkNote.credential.deliveryInstructions.includes("2fa.page"));
+console.log("PASS: Canboso delivery drops placeholder verifyEmail and includes sanitized offer setup guide");
+
+const { venteResult } = require("../apps/api/src/modules/suppliers/live-adapters.ts");
+const { deriveVariant } = require("../apps/api/src/modules/suppliers/auto-listing-rules.ts");
+
+const botFilteredDesc = [
+  deepseekOfferDesc,
+  "Support: @SomeBot",
+  "Bot link: https://t.me/myshopbot",
+  "Enter quantity to buy (1-971):",
+].join("\n");
+
+for (const pass of ["", "$"]) {
+  const licRes = canbosoResult(
+    {
+      success: true,
+      order: {
+        orderCode: "ORD-LIC-1",
+        productId: "6b0000000000000000000001",
+        productType: "account",
+        status: "completed",
+        quantity: 1,
+        finalQuantity: 1,
+        bonusQuantity: 0,
+      },
+      payment: { currency: "USD", amount: "1.11" },
+      delivery: {
+        accounts: [
+          {
+            user: "VIBI-REDEEM-KEY-999",
+            password: pass,
+            verifyEmail: "$",
+          },
+        ],
+      },
+    },
+    { reference: "ref-lic-1", externalId: "6b0000000000000000000001" },
+    botFilteredDesc,
+    "LICENSE",
+  );
+  assert.equal(licRes.credential.type, "LICENSE");
+  assert.equal(licRes.credential.licenseKey, "VIBI-REDEEM-KEY-999");
+  assert(!licRes.credential.deliveryInstructions.includes("2FA"));
+  assert(licRes.credential.deliveryInstructions.includes("https://vibi.top"));
+  assert(licRes.credential.deliveryInstructions.includes("https://t.me/vibiapi/23"));
+  assert(!licRes.credential.deliveryInstructions.includes("@SomeBot"));
+  assert(!licRes.credential.deliveryInstructions.includes("https://t.me/myshopbot"));
+  assert(!licRes.credential.deliveryInstructions.includes("Enter quantity to buy"));
+}
+
+const acctPlaceholderPass = canbosoResult(
+  {
+    success: true,
+    order: {
+      orderCode: "ORD-PH-PASS",
+      productId: "6b0000000000000000000001",
+      productType: "account",
+      status: "completed",
+      quantity: 1,
+      finalQuantity: 1,
+      bonusQuantity: 0,
+    },
+    payment: { currency: "USD", amount: "1.11" },
+    delivery: {
+      accounts: [
+        {
+          user: "VIBI-REDEEM-KEY-999",
+          password: "$",
+          verifyEmail: "$",
+        },
+      ],
+    },
+  },
+  { reference: "ref-ph-pass", externalId: "6b0000000000000000000001" },
+);
+assert.equal(acctPlaceholderPass.credential.type, "ACCOUNT");
+assert.equal(acctPlaceholderPass.credential.accountPassword, "");
+
+const venteLic = venteResult(
+  {
+    id: 42,
+    product_id: 77,
+    quantity: 1,
+    delivery_type: "stock",
+    idempotency_key: "ref-vente-lic",
+    customer_reference: "ref-vente-lic",
+    amount_usd: "1.11",
+    status: "COMPLETED",
+    items: [{ account_data: "VIBI-CODE-42" }],
+  },
+  { reference: "ref-vente-lic", externalId: "77" },
+  "LICENSE",
+  botFilteredDesc,
+);
+assert.equal(venteLic.credential.type, "LICENSE");
+assert.equal(venteLic.credential.licenseKey, "VIBI-CODE-42");
+assert(venteLic.credential.deliveryInstructions.includes("https://api.vibi.top/docs"));
+assert(!venteLic.credential.deliveryInstructions.includes("@SomeBot"));
+
+const derivedDeepseek = deriveVariant({
+  supplier: "canboso2",
+  externalId: "6b0000000000000000000001",
+  name: "Deepseek API $10 1 month full warranty",
+  description: deepseekOfferDesc,
+  cost: "1.11",
+  currency: "USD",
+  stock: 971,
+  onRequest: false,
+  delivery: "AUTOMATIC",
+  warranty: { kind: "WARRANTED", days: 30 },
+  flags: [],
+  fingerprint: "0".repeat(64),
+});
+assert.equal(derivedDeepseek.fulfillment, "CODE");
+console.log("PASS: Canboso/VenteBot LICENSE delivery, placeholder password cleanup, and description CODE detection");
+
 const { parseCanbosoBalance } = require("../apps/api/src/modules/suppliers/live-adapters.ts");
 assert.equal(
   parseCanbosoBalance({ success: true, currency: "USD", balance: 7.429999 }).toString(),
@@ -632,7 +862,53 @@ assert.equal(canbosoV2Catalog.offers.length, 1);
 assert.equal(canbosoV2Catalog.offers[0].delivery, "AUTOMATIC");
 assert.equal(canbosoV2Catalog.offers[0].requiresCustomerEmail, undefined);
 assert.equal(canbosoV2Catalog.offers[0].cost, "1.25");
-assert.equal(c1.offers[0].delivery, "UNVERIFIED");
+assert.equal(c1.offers[0].delivery, "AUTOMATIC");
+const canbosoUpgradeOffer = normalizeCatalog("canboso", {
+  success: true,
+  products: [
+    {
+      productId: "c1-upgrade",
+      name: "ChatGPT Plus Upgrade",
+      description: "Upgrade existing account",
+      productType: "upgrade_account",
+      price: { amount: 5, currency: "USD" },
+      availability: { available: 2 },
+    },
+  ],
+}).offers[0];
+assert.equal(canbosoUpgradeOffer.delivery, "UNVERIFIED");
+
+const warConflictOffer = {
+  ...canbosoV2Catalog.offers[0],
+  supplier: "canboso",
+  externalId: "gpt-war-conflict",
+  name: "ChatGPT Plus 1 month full warranty",
+  description: "No warranty after login",
+  flags: ["WARRANTY_CONFLICT"],
+};
+assert.equal(blocksAutomaticPurchase(warConflictOffer, "NONE"), false);
+assert.equal(blocksAutomaticPurchase(warConflictOffer, "WARRANTED"), true);
+assert.equal(
+  blocksAutomaticPurchase({ ...warConflictOffer, flags: ["WARRANTY_CONFLICT", "SENSITIVE_MANUAL_FLOW"] }, "NONE"),
+  true,
+);
+
+const { offerMatchesCheckoutVariant } = require("../apps/api/src/modules/suppliers/suppliers.service.ts");
+const mockCanbosoAdapter = {
+  capabilities: { priceCeiling: false, walletExposure: true, idempotency: true, lookup: true, emailInvite: true },
+};
+assert.equal(
+  offerMatchesCheckoutVariant(normalized, warConflictOffer, mockCanbosoAdapter),
+  true,
+);
+assert.equal(
+  offerMatchesCheckoutVariant(
+    { ...normalized, warranty: { kind: "WARRANTED", days: 30, coverage: "FULL" } },
+    warConflictOffer,
+    mockCanbosoAdapter,
+  ),
+  false,
+);
 const sensitiveCanboso2 = normalizeCatalog("canboso2", {
   success: true,
   products: [

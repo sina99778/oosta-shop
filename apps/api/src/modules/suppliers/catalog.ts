@@ -95,8 +95,15 @@ export function isReviewedPremiKeyPlus(offer: Offer) {
   );
 }
 
-export function blocksAutomaticPurchase(offer: Offer) {
-  return offer.flags.some((flag) => flag !== "WARRANTY_CONFLICT" || !isReviewedPremiKeyPlus(offer));
+export function blocksAutomaticPurchase(
+  offer: Offer,
+  variantWarrantyKind?: "NONE" | "WARRANTED",
+) {
+  return offer.flags.some(
+    (flag) =>
+      flag !== "WARRANTY_CONFLICT" ||
+      (variantWarrantyKind !== "NONE" && !isReviewedPremiKeyPlus(offer)),
+  );
 }
 export const catalogSchema = z.object({
   supplier: z.enum(supplierIds),
@@ -208,7 +215,7 @@ export function normalizeCatalog(supplier: SupplierId, body: unknown, now = new 
           ? "AUTOMATIC"
           : supplier === "aitoolify" && p.requires_email === true
             ? "MANUAL"
-            : supplier === "canboso2" &&
+            : (supplier === "canboso" || supplier === "canboso2") &&
                 rawType === "account" &&
                 !flags.includes("SENSITIVE_MANUAL_FLOW")
               ? "AUTOMATIC"

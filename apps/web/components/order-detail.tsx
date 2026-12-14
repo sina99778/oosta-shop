@@ -20,6 +20,7 @@ import { orderStatusTone } from "@/components/dashboard-orders";
 import styles from "./account.module.css";
 import { planDisplayLabel, variantDescription } from "@/lib/product-variant";
 import { formatDate, formatPrice } from "@/lib/format";
+import { isApiProduct } from "@/lib/site-policies";
 import type { Locale } from "@/lib/i18n";
 import type { Credential, OrderDetail as OrderDetailDto, OrderItemDetail } from "@/lib/types";
 import type { Dictionary } from "@/app/[locale]/dictionaries";
@@ -299,6 +300,20 @@ export function OrderDetail({
                       ))}
                     </div>
                   )}
+                  {item.credentials.length > 0 &&
+                    item.deliveryStatus !== "REFUNDED" &&
+                    isApiProduct(item.product.slug, item.product.name) && (
+                      <div className="mt-3 rounded-xl border border-border bg-surface/60 p-3 text-sm">
+                        <Link
+                          href={`/${locale}/p/api-guide`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          {fa
+                            ? "راهنمای گام‌به‌گام فعال‌سازی و استفاده از این API (از جمله Vibi / DeepSeek) ←"
+                            : "Step-by-step activation & usage guide for this API →"}
+                        </Link>
+                      </div>
+                    )}
                   {item.product.slug &&
                     order.paymentStatus === "PAID" &&
                     item.deliveryStatus !== "REFUNDED" &&
@@ -533,7 +548,17 @@ function CredentialBlock({
   return (
     <div className="space-y-2 rounded-lg border border-border p-3">
       {cred.accountEmail && (
-        <CredentialField label={d.fields.accountEmail} value={cred.accountEmail} {...labels} />
+        <CredentialField
+          label={
+            !cred.accountEmail.includes("@") && !cred.accountPassword
+              ? locale === "fa"
+                ? "کد / شناسهٔ تحویل"
+                : "Delivery code / ID"
+              : d.fields.accountEmail
+          }
+          value={cred.accountEmail}
+          {...labels}
+        />
       )}
       {cred.accountPassword && (
         <CredentialField

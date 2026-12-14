@@ -33,6 +33,7 @@ import styles from "./shop.module.css";
 import { cn } from "@/lib/cn";
 import { formatPrice, formatDate } from "@/lib/format";
 import { planDisplayLabel, planTrustSummary } from "@/lib/product-variant";
+import { isApiProduct } from "@/lib/site-policies";
 import {
   availabilityLabel,
   availabilityOf,
@@ -675,6 +676,18 @@ export function ProductDetailView({
                     </dd>
                   </div>
                 </dl>
+              )}
+              {isApiProduct(product.slug, product.name) && (
+                <div className="mt-3 rounded-xl border border-border bg-surface/60 p-3 text-sm">
+                  <Link
+                    href={`/${locale}/p/api-guide`}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {localeFa
+                      ? "راهنمای عملی فعال‌سازی و اتصال API (کد ردیم، Base URL و نمونه کد) ←"
+                      : "Practical API activation & setup guide (redeem code, Base URL, examples) →"}
+                  </Link>
+                </div>
               )}
 
               {plan &&

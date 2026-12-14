@@ -831,7 +831,8 @@ export function offerMatchesCheckoutVariant(
   offer: Offer,
   adapter: SupplierCapabilityLike | undefined,
 ) {
-  if (!supplierCapabilitySupported(adapter) || blocksAutomaticPurchase(offer)) return false;
+  if (!supplierCapabilitySupported(adapter) || blocksAutomaticPurchase(offer, variant.warranty.kind))
+    return false;
   if ((offer.stock ?? 0) < 1 || offer.onRequest) return false;
   if (variant.delivery === "AUTOMATIC" && ["ACCOUNT", "CODE"].includes(variant.fulfillment))
     return true;

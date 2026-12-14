@@ -94,3 +94,19 @@ assert.match(read("apps/web/components/home.module.css"), /\.tabs button \{\s*mi
 assert.match(read("apps/web/components/product-detail.module.css"), /min-width: 2\.75rem;\s*min-height: 2\.75rem/);
 assert(!read("apps/web/components/home-compare.tsx").includes("inline-flex h-9"));
 console.log("PASS: touch targets meet 44px");
+
+const sitePolicies = read("apps/web/lib/site-policies.ts");
+assert.match(sitePolicies, /indexedPolicySlugs\s*=.*?"api-guide"/);
+assert.match(sitePolicies, /slug:\s*"api-guide"/);
+assert.match(sitePolicies, /https:\/\/vibi\.top/);
+assert.match(sitePolicies, /https:\/\/api\.vibi\.top\/docs/);
+assert.match(sitePolicies, /https:\/\/api\.vibi\.top\/wallet/);
+const markdown = read("apps/web/components/markdown.tsx");
+assert.match(markdown, /<pre[\s\S]*<code>/);
+const productDetailView = read("apps/web/components/product-detail-view.tsx");
+assert.match(productDetailView, /isApiProduct/);
+assert.match(productDetailView, /\/p\/api-guide/);
+const orderDetail = read("apps/web/components/order-detail.tsx");
+assert.match(orderDetail, /isApiProduct/);
+assert.match(orderDetail, /\/p\/api-guide/);
+console.log("PASS: API guide page and fenced code block Markdown contracts");

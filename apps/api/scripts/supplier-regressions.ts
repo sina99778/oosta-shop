@@ -70,6 +70,14 @@ async function main() {
             availability: { available: 10 },
             productType: "account",
           },
+          {
+            productId: "unverified-id",
+            name: "Fixture upgrade",
+            description: "Fixture source",
+            price: { amount: second ? 3 : 2, currency: "USD" },
+            availability: { available: 10 },
+            productType: "upgrade_account",
+          },
         ],
       }),
       { status: 200, headers: { "content-type": "application/json" } },
@@ -92,6 +100,7 @@ async function main() {
     assert.equal(two.statusCode, 200, two.body);
     assert.equal(requests, 2);
     const offer1 = one.json().catalog.offers[0],
+      unverifiedOffer = one.json().catalog.offers[1],
       offer2 = two.json().catalog.offers[0];
     assert.equal(offer1.cost, "2");
     assert.equal(offer2.cost, "3");
@@ -158,7 +167,7 @@ async function main() {
     assert.equal(
       (
         await call("PATCH", `/admin/plans/${plan.id}`, {
-          supplierMappings: [map("canboso", offer1)],
+          supplierMappings: [map("canboso", unverifiedOffer)],
         })
       ).statusCode,
       409,

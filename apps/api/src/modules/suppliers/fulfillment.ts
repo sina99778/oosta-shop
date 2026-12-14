@@ -38,6 +38,7 @@ type PurchaseInput = {
   maximumCost: string;
   currency: "USD" | "USDT";
   productType?: "ACCOUNT" | "LICENSE" | "GIFTCARD";
+  variantWarrantyKind?: "NONE" | "WARRANTED";
   fingerprint?: string;
   estimateWithoutWallet?: boolean;
   customerEmail?: string;
@@ -90,8 +91,20 @@ const credentialSchema = z.discriminatedUnion("type", [
       deliveryInstructions: z.string().max(10000).optional(),
     })
     .strict(),
-  z.object({ type: z.literal("LICENSE"), licenseKey: z.string().min(1).max(10000) }).strict(),
-  z.object({ type: z.literal("GIFTCARD"), giftCardCode: z.string().min(1).max(10000) }).strict(),
+  z
+    .object({
+      type: z.literal("LICENSE"),
+      licenseKey: z.string().min(1).max(10000),
+      deliveryInstructions: z.string().max(10000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("GIFTCARD"),
+      giftCardCode: z.string().min(1).max(10000),
+      deliveryInstructions: z.string().max(10000).optional(),
+    })
+    .strict(),
 ]);
 const identity = { reference: identifier, externalId: identifier };
 const paid = {
@@ -300,6 +313,7 @@ export async function selectSupplierPurchase(
           maximumCost: offer.cost,
           currency: offer.currency,
           productType: plan.productType,
+          variantWarrantyKind: variant.warranty.kind,
           fingerprint: offer.fingerprint,
           estimateWithoutWallet,
         }),

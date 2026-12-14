@@ -134,11 +134,19 @@ export const sectionId = (n: number) => `section-${n}`;
 
 /** Table of contents for an article: its "## " sections, in order, as plain text. */
 export function markdownOutline(text: string): { id: string; title: string }[] {
-  return text
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith("## ") && !line.startsWith("### "))
+  const headings: string[] = [];
+  let inCode = false;
+  for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("```")) {
+      inCode = !inCode;
+      continue;
+    }
+    if (!inCode && line.startsWith("## ") && !line.startsWith("### ")) {
+      headings.push(line);
+    }
+  }
+  return headings
     .map((line, index) => ({
       id: sectionId(index + 1),
       title: line
@@ -182,7 +190,25 @@ export function Markdown({
   let list: string[] = [];
   let listType: "ul" | "ol" = "ul";
   let tableRows: string[] = [];
+  let inCodeBlock = false;
+  let codeLines: string[] = [];
   let sections = 0;
+
+  const flushCodeBlock = () => {
+    if (!inCodeBlock && codeLines.length === 0) return;
+    const content = codeLines.join("\n");
+    codeLines = [];
+    inCodeBlock = false;
+    blocks.push(
+      <pre
+        key={`code-${blocks.length}`}
+        dir="ltr"
+        className="my-4 overflow-x-auto rounded-xl border border-border bg-surface p-4 text-start font-mono text-xs leading-6 text-foreground"
+      >
+        <code>{content}</code>
+      </pre>,
+    );
+  };
 
   const flushList = () => {
     if (list.length === 0) return;
@@ -260,6 +286,21 @@ export function Markdown({
   lines.forEach((raw, idx) => {
     const line = raw.trim();
 
+    if (line.startsWith("```")) {
+      flushList();
+      flushTable();
+      if (inCodeBlock) {
+        flushCodeBlock();
+      } else {
+        inCodeBlock = true;
+      }
+      return;
+    }
+    if (inCodeBlock) {
+      codeLines.push(raw);
+      return;
+    }
+
     if (isTableRow(line)) {
       flushList();
       tableRows.push(line);
@@ -336,6 +377,7 @@ export function Markdown({
       </p>,
     );
   });
+  flushCodeBlock();
   flushList();
   flushTable();
 

@@ -351,6 +351,24 @@ async function verifyCapcutCheckout() {
   assert(!env.TELEGRAM_BOT_TOKEN);
   const stagedFixture = await fixture("canboso", "NO_CHARGE");
   const stagedPlan = stagedFixture.product.plans[0];
+  const manualOfferCatalog = normalizeCatalog("canboso", {
+    success: true,
+    products: [
+      {
+        productId: "sku-manual-1",
+        name: "Synthetic upgrade",
+        description: "Synthetic fixture",
+        price: { amount: price, currency: "USD" },
+        availability: { available: 5 },
+        productType: "upgrade_account",
+      },
+    ],
+  });
+  await prisma.siteSetting.upsert({
+    where: { key: "suppliers.catalog.canboso" },
+    create: { key: "suppliers.catalog.canboso", value: JSON.stringify(manualOfferCatalog) },
+    update: { value: JSON.stringify(manualOfferCatalog) },
+  });
   const f = await fixture("canboso2", "NO_CHARGE");
   env.SUPPLIER_MANUAL_APPROVAL = true;
   await patchGatewayConfig({
@@ -372,6 +390,8 @@ async function verifyCapcutCheckout() {
   const stagedMappings = [
     {
       ...((stagedPlan.supplierMappings as Prisma.JsonArray)[0] as Prisma.JsonObject),
+      externalId: manualOfferCatalog.offers[0].externalId,
+      fingerprint: manualOfferCatalog.offers[0].fingerprint,
       automaticVerified: false,
       variantKey: variantKey(stagedVariant, null),
     },

@@ -9,7 +9,7 @@ import {
   type SupplierId,
 } from "./catalog";
 import type { SupplierAdapter, SupplierRegistry } from "./fulfillment";
-import { supplierDeliveryType } from "./variant";
+import { readVariant, supplierDeliveryType } from "./variant";
 import { reservedWallet, walletAllowance } from "./wallet-budget";
 
 type LiveSupplier = "canboso" | "canboso2" | "ventebot";
@@ -75,14 +75,18 @@ async function balance(supplier: LiveSupplier) {
     ? z.object({ success: z.literal(true), wallet_balance: money }).parse(raw).wallet_balance
     : parseCanbosoBalance(raw);
 }
-async function currentOffer(supplier: LiveSupplier, externalId: string) {
+async function currentOffer(
+  supplier: LiveSupplier,
+  externalId: string,
+  variantWarrantyKind?: "NONE" | "WARRANTED",
+) {
   const offer = (await fetchCatalog(supplier)).offers.find((o) => o.externalId === externalId);
   if (
     !offer ||
     offer.currency !== "USD" ||
     (offer.stock ?? 0) < 1 ||
     offer.onRequest ||
-    blocksAutomaticPurchase(offer)
+    blocksAutomaticPurchase(offer, variantWarrantyKind)
   )
     throw new Error("Offer unavailable");
   return offer;
@@ -147,16 +151,27 @@ async function jobFor(reference: string, supplier: string, externalId: string) {
   if (!item || item.quantity !== 1) throw new Error("Purchase unavailable");
   return { ...job, item };
 }
-async function retain(reference: string, raw: unknown) {
+async function retain(reference: string, raw: unknown, offerDescription?: string) {
+  const desc = offerDescription?.trim();
   await prisma.supplierFulfillment.update({
     where: { reference },
-    data: { result: { upstreamResponse: raw } as Prisma.InputJsonValue },
+    data: {
+      result: {
+        upstreamResponse: raw,
+        ...(desc ? { offerDescription: desc } : {}),
+      } as Prisma.InputJsonValue,
+    },
   });
 }
-function venteResult(
+function isPlaceholderValue(value: string): boolean {
+  return !/[\p{L}\p{N}]/u.test(value) || /^(?:none|n\/a|na|null|nil|no)$/i.test(value);
+}
+
+export function venteResult(
   raw: unknown,
   input: { reference: string; externalId: string },
   type: "ACCOUNT" | "LICENSE" | "GIFTCARD",
+  offerDescription?: string | null,
 ) {
   const order = z
     .object({
@@ -181,9 +196,80 @@ function venteResult(
   };
   if (order.status === "PAID_PENDING_DELIVERY") return { state: "PENDING", ...paid };
   if (order.items.length !== 1) throw new Error("Delivery unavailable");
-  return { state: "COMPLETE", ...paid, credential: credential(order.items[0].account_data, type) };
+  const cred = credential(order.items[0].account_data, type);
+  const notes = mergeDeliveryNotes(
+    "deliveryInstructions" in cred ? cred.deliveryInstructions : undefined,
+    offerDescription,
+  );
+  return {
+    state: "COMPLETE",
+    ...paid,
+    credential: notes ? { ...cred, deliveryInstructions: notes } : cred,
+  };
 }
-export function canbosoResult(raw: unknown, input: { reference: string; externalId: string }) {
+function formatCanbosoVerifyNote(verifyRaw: string | null | undefined): string | null {
+  const trimmed = verifyRaw?.trim();
+  if (!trimmed) return null;
+  if (z.email().safeParse(trimmed).success) return "ایمیل بازیابی: " + trimmed;
+  const compact = trimmed.replace(/[\s-]+/g, "");
+  if (/^[A-Z2-7]{16,64}=*$/i.test(compact)) {
+    return [
+      "کلید تأیید دومرحله‌ای (2FA): " + trimmed,
+      "راهنمای ورود و دریافت کد یک‌بارمصرف (OTP):",
+      "۱. با ایمیل و رمز عبور تحویل‌شده وارد حساب شوید.",
+      "۲. هنگام درخواست کد تأیید (OTP)، وارد سایت 2fa.page شوید یا کلید بالا را در برنامهٔ Authenticator ثبت کنید.",
+      "۳. کلید 2FA بالا را وارد کرده و کد ۶ رقمی نمایش‌داده‌شده را برای تکمیل ورود وارد کنید.",
+    ].join("\n");
+  }
+  if (isPlaceholderValue(trimmed)) return null;
+  return "اطلاعات تکمیلی: " + trimmed;
+}
+
+function sanitizeOfferDeliveryDescription(description: string | null | undefined): string | null {
+  const trimmed = description?.trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !/click\s+support|support\s*·.*(?:in\s+the\s+bot|send\s+the\s+order\s+code)|in\s+the\s+bot|@(?:premikeybot|shop_cron\w+|\w*bot)\b|https?:\/\/t\.me\/\w*bot\b|enter\s+quantity\s+to\s+buy|^\s*(?:💰\s*price|📦\s*stock|📊\s*sold)\s*:/i.test(
+          line,
+        ),
+    )
+    .join("\n")
+    .trim();
+  return cleaned || null;
+}
+
+function mergeDeliveryNotes(
+  baseNotes: string | null | undefined,
+  offerDescription: string | null | undefined,
+): string | undefined {
+  const base = baseNotes?.trim() || null;
+  const cleanDesc = sanitizeOfferDeliveryDescription(offerDescription);
+  const combinedText = [base, cleanDesc].filter(Boolean).join("\n");
+  const isApi = /(?:^|[-_\s])api(?:$|[-_\s])|vibi\.top|deepseek|openrouter/i.test(combinedText);
+  const apiGuideNote =
+    isApi && !combinedText.includes("/p/api-guide")
+      ? "راهنمای کامل استفاده از API در اوستا: https://oostaai.store/fa/p/api-guide"
+      : null;
+  const merged = [
+    base,
+    cleanDesc && (!base || !base.includes(cleanDesc)) ? "راهنمای محصول:\n" + cleanDesc : null,
+    apiGuideNote,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, 10000);
+  return merged || undefined;
+}
+
+export function canbosoResult(
+  raw: unknown,
+  input: { reference: string; externalId: string },
+  offerDescription?: string | null,
+  type: "ACCOUNT" | "LICENSE" = "ACCOUNT",
+) {
   const data = z
     .object({
       success: z.literal(true),
@@ -213,6 +299,36 @@ export function canbosoResult(raw: unknown, input: { reference: string; external
     })
     .parse(raw);
   const account = data.delivery.accounts[0];
+  const verifyNote = formatCanbosoVerifyNote(account.verifyEmail);
+  const expiryText = account.expiryText?.trim() || null;
+  const otherInfo = account.otherInfo?.trim() || null;
+  const baseNotes = [
+    verifyNote,
+    expiryText ? "انقضا: " + expiryText : null,
+    otherInfo,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const notes = mergeDeliveryNotes(baseNotes, offerDescription);
+  if (type === "LICENSE") {
+    const userTrimmed = account.user.trim();
+    const passTrimmed = account.password.trim();
+    const licenseKey =
+      passTrimmed && !isPlaceholderValue(passTrimmed) ? `${userTrimmed} | ${passTrimmed}` : userTrimmed;
+    return {
+      state: "COMPLETE",
+      ...input,
+      quantity: 1,
+      currency: "USD",
+      amount: data.payment.amount.toString(),
+      supplierOrderId: data.order.orderCode,
+      credential: {
+        type: "LICENSE",
+        licenseKey,
+        ...(notes ? { deliveryInstructions: notes } : {}),
+      },
+    };
+  }
   let accountEmail = account.user;
   let accountPassword = account.password;
   // Some CapCut deliveries put the entire email|password record in user.
@@ -226,26 +342,12 @@ export function canbosoResult(raw: unknown, input: { reference: string; external
     )
       throw new Error("Invalid packed supplier account");
     [accountEmail, accountPassword] = parts;
+  } else if (
+    isPlaceholderValue(accountPassword.trim()) &&
+    !z.email().safeParse(accountEmail.trim()).success
+  ) {
+    accountPassword = "";
   }
-  const verifyRaw = account.verifyEmail?.trim();
-  const verifyNote = verifyRaw
-    ? verifyRaw.includes("@")
-      ? "ایمیل بازیابی: " + verifyRaw
-      : [
-          "کلید تأیید دومرحله‌ای (2FA): " + verifyRaw,
-          "راهنمای ورود و دریافت کد یک‌بارمصرف (OTP):",
-          "۱. با ایمیل و رمز عبور تحویل‌شده وارد حساب شوید.",
-          "۲. هنگام درخواست کد تأیید (OTP)، وارد سایت 2fa.page شوید یا کلید بالا را در برنامهٔ Authenticator ثبت کنید.",
-          "۳. کلید 2FA بالا را وارد کرده و کد ۶ رقمی نمایش‌داده‌شده را برای تکمیل ورود وارد کنید.",
-        ].join("\n")
-    : null;
-  const notes = [
-    verifyNote,
-    account.expiryText ? "انقضا: " + account.expiryText : null,
-    account.otherInfo,
-  ]
-    .filter(Boolean)
-    .join("\n");
   return {
     state: "COMPLETE",
     ...input,
@@ -316,9 +418,11 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
       return { amount: (await balance(supplier)).toString(), currency: "USD" };
     },
     async quote(input) {
-      const offer = await currentOffer(supplier, input.externalId);
+      const offer = await currentOffer(supplier, input.externalId, input.variantWarrantyKind);
       const validCanbosoType =
-        input.productType === "ACCOUNT" || (emailInvite && offer.requiresCustomerEmail === true);
+        input.productType === "ACCOUNT" ||
+        input.productType === "LICENSE" ||
+        (emailInvite && offer.requiresCustomerEmail === true);
       if (input.currency !== "USD" || (supplier !== "ventebot" && !validCanbosoType))
         throw new Error("Unsupported product");
       if (offer.fingerprint !== input.fingerprint) throw new Error("Offer changed");
@@ -345,6 +449,7 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
       const identity = { reference: input.reference, externalId: input.externalId };
       let type: "ACCOUNT" | "LICENSE" | "GIFTCARD";
       let inviteEmail: string | null = null;
+      let offerDescription: string | undefined;
       try {
         const job = await jobFor(input.reference, supplier, input.externalId);
         if (
@@ -356,10 +461,15 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
           throw new Error("Purchase unavailable");
         type = supplierDeliveryType(supplier, job.item.product.type, job.item.plan.variant);
         inviteEmail = job.customerEmail?.trim() || null;
-        const offer = await currentOffer(supplier, input.externalId);
+        const offer = await currentOffer(
+          supplier,
+          input.externalId,
+          readVariant(job.item.plan.variant)?.warranty.kind,
+        );
+        offerDescription = offer.description;
         if (inviteEmail && (!emailInvite || !offer.requiresCustomerEmail))
           throw new Error("Unsupported product");
-        if (!inviteEmail && supplier !== "ventebot" && type !== "ACCOUNT")
+        if (!inviteEmail && supplier !== "ventebot" && type !== "ACCOUNT" && type !== "LICENSE")
           throw new Error("Unsupported product");
         const limit = await reservedWallet(job);
         const { wallet, cost } = await currentPrice(supplier, input.externalId, offer.cost);
@@ -383,9 +493,9 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
             idempotency_key: input.reference,
             customer_reference: input.reference,
           });
-          await retain(input.reference, response);
+          await retain(input.reference, response, offerDescription);
           const raw = z.object({ success: z.literal(true), order: z.unknown() }).parse(response);
-          return venteResult(raw.order, identity, type);
+          return venteResult(raw.order, identity, type, offerDescription);
         }
         const raw = await request(
           supplier,
@@ -398,8 +508,15 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
           },
           input.reference,
         );
-        await retain(input.reference, raw);
-        return inviteEmail ? canbosoSlotResult(raw, identity, inviteEmail) : canbosoResult(raw, identity);
+        await retain(input.reference, raw, offerDescription);
+        return inviteEmail
+          ? canbosoSlotResult(raw, identity, inviteEmail)
+          : canbosoResult(
+              raw,
+              identity,
+              offerDescription,
+              type === "LICENSE" ? "LICENSE" : "ACCOUNT",
+            );
       } catch {
         return missing();
       } // No new reference or vendor fallback after an ambiguous debit.
@@ -410,7 +527,12 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
         if (supplier !== "ventebot") {
           const inviteEmail = job.customerEmail?.trim() || null;
           // Recover a retained response without replaying the purchase; lost responses require manual review.
-          const saved = z.object({ upstreamResponse: z.unknown() }).safeParse(job.result);
+          const saved = z
+            .object({
+              upstreamResponse: z.unknown(),
+              offerDescription: z.string().max(4000).optional(),
+            })
+            .safeParse(job.result);
           if (inviteEmail) {
             const parsed = saved.success
               ? canbosoSlotResult(
@@ -463,11 +585,20 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
               credential: canbosoSlotCredential(row.orderCode, inviteEmail),
             };
           }
+          const deliveryType =
+            supplierDeliveryType(supplier, job.item.product.type, job.item.plan.variant) === "LICENSE"
+              ? ("LICENSE" as const)
+              : ("ACCOUNT" as const);
           return saved.success
-            ? canbosoResult(saved.data.upstreamResponse, {
-                reference: input.reference,
-                externalId: input.externalId,
-              })
+            ? canbosoResult(
+                saved.data.upstreamResponse,
+                {
+                  reference: input.reference,
+                  externalId: input.externalId,
+                },
+                saved.data.offerDescription,
+                deliveryType,
+              )
             : missing();
         }
         const data = z
@@ -495,10 +626,14 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
         if (row.request_status === "failed_no_charge" && row.order === null)
           return { state: "NO_CHARGE", reference: input.reference, externalId: input.externalId };
         if (row.request_status !== "completed") return missing();
+        const savedDesc = z
+          .object({ offerDescription: z.string().max(4000).optional() })
+          .safeParse(job.result);
         return venteResult(
           row.order,
           { reference: input.reference, externalId: input.externalId },
           supplierDeliveryType(supplier, job.item.product.type, job.item.plan.variant),
+          savedDesc.success ? savedDesc.data.offerDescription : undefined,
         );
       } catch {
         return missing();

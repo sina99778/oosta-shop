@@ -212,13 +212,18 @@ export function deriveVariant(offer: Offer): Variant {
     : /slot|seat|fam|invite|workspace|shared/.test(l)
       ? "SHARED"
       : "PERSONAL";
+  const desc = offer.description ?? "";
   const fulfillment = /cdk|code|key|redeem|link|\$\d+ in credits/.test(l)
     ? "CODE"
     : /upgrade|lift|owner|on mail|activation|apple pay|gpay|upi/.test(l)
       ? "UPGRADE"
       : /invite|slot|seat/.test(l)
         ? "INVITE"
-        : "ACCOUNT";
+        : /\b(?:one[- ]time\s+)?redeem\s+code\b|\breceive\s+items?\b[^\n]{0,60}\b(?:code|key)\b/i.test(
+              desc,
+            )
+          ? "CODE"
+          : "ACCOUNT";
   const warranty =
     offer.warranty.kind === "WARRANTED" && offer.warranty.days > 0
       ? {

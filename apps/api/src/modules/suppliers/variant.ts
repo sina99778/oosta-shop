@@ -60,7 +60,9 @@ export function supplierDeliveryType(
   productType: "ACCOUNT" | "LICENSE" | "GIFTCARD",
   variant: unknown,
 ) {
-  return supplier === "ventebot" && productType === "ACCOUNT" && readVariant(variant)?.fulfillment === "CODE"
+  return ["ventebot", "canboso", "canboso2"].includes(supplier) &&
+    productType === "ACCOUNT" &&
+    readVariant(variant)?.fulfillment === "CODE"
     ? "LICENSE"
     : productType;
 }
