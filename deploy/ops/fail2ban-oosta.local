@@ -1,0 +1,14 @@
+# /etc/fail2ban/jail.d/oosta.local
+[DEFAULT]
+# Loopback and the Iran (Blu) server, whose reverse tunnel connects over SSH.
+ignoreip = 127.0.0.1/8 ::1 94.139.180.232
+backend = systemd
+banaction = ufw
+findtime = 10m
+maxretry = 5
+bantime = 1h
+bantime.increment = true
+bantime.maxtime = 1w
+
+[sshd]
+enabled = true
