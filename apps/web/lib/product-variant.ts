@@ -92,12 +92,16 @@ const planTerms: [RegExp, string][] = [
   [/\b(?:login)\b/gi, "ورود"],
 ];
 
-export function planDisplayLabel(label: string, fa: boolean): string {
+export function purchasePlanLabel(label: string, fa: boolean): string {
   if (fa) label = label.replace(/\bChatGpt\b/g,"ChatGPT")
-    .replace(/\b\d+\s+th\s*ng\b/gi,"");
+    .replace(/\b(\d+)\s+th\s*ng\b/gi, "$1 month");
   if (fa) label = label.replace(/(?<!\bno\s)(?<!\bnot\s)\b(?:needs?\s+card|card\s+(?:needed|required))\b/gi,"نیاز به کارت")
     .replace(/\b(\d+)\s*h\s*hold\b/gi,"انتظار $1 ساعته")
     .replace(/\brenewable\b/gi,"قابل تمدید").replace(/\s*\(\s*/g," (");
+  return planDisplayLabel(label, fa);
+}
+
+export function planDisplayLabel(label: string, fa: boolean): string {
   label = label.replace(/([)\]])(?=[\p{L}\p{N}])/gu, "$1 ");
   const clean = (title: string) =>
     title

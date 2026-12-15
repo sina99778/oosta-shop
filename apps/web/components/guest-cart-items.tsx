@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { guestCartLifetime, removeGuestCartItem, useGuestCart } from "@/lib/guest-cart";
 import { formatDate, formatPrice } from "@/lib/format";
-import { planDisplayLabel } from "@/lib/product-variant";
+import { purchasePlanLabel as planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
 import type { IndicativePrice } from "@/lib/types";
 import { useApi } from "@/lib/use-api";

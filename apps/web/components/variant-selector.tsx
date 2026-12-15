@@ -10,7 +10,7 @@ import {
 } from "@/lib/product-availability";
 import {
   oostaLoginWarrantyLabel,
-  planDisplayLabel,
+  purchasePlanLabel as planDisplayLabel,
   planOptionValue,
   planTrustSummary,
   statedWarrantyLabel,

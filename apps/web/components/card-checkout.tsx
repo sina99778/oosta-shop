@@ -9,7 +9,7 @@ import { useApi } from "@/lib/use-api";
 import { api } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/api-error-message";
 import { receiptFileError } from "@/lib/receipt-file";
-import { planDisplayLabel } from "@/lib/product-variant";
+import { purchasePlanLabel as planDisplayLabel } from "@/lib/product-variant";
 import { Container } from "@/components/ui/container";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

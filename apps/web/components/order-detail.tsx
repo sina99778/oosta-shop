@@ -18,7 +18,7 @@ import { QueryError } from "@/components/query-error";
 import { AccountFrame } from "@/components/account-frame";
 import { orderStatusTone } from "@/components/dashboard-orders";
 import styles from "./account.module.css";
-import { planDisplayLabel, variantDescription } from "@/lib/product-variant";
+import { purchasePlanLabel as planDisplayLabel, variantDescription } from "@/lib/product-variant";
 import { formatDate, formatPrice } from "@/lib/format";
 import { isApiProduct } from "@/lib/site-policies";
 import type { Locale } from "@/lib/i18n";

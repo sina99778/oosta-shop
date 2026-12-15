@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const web = (p) => fs.readFileSync("apps/web/components/" + p + ".tsx", "utf8");
 const { parseMoney } = require("../apps/web/lib/money-input.ts");
-const { planDisplayLabel } = require("../apps/web/lib/product-variant.ts");
+const { planDisplayLabel, purchasePlanLabel } = require("../apps/web/lib/product-variant.ts");
 const { searchDestination } = require("../apps/web/lib/catalog-editorial.ts");
 const test = require("node:test");
 test("Localized inputs never concatenate fractional digits", () => {
@@ -29,8 +29,9 @@ test("Search routes categories and services only for exact intent", () => {
   assert.equal(searchDestination("خرید جیپیتی"), null);
 });
 test("Customer plan names", () => {
-  assert.doesNotMatch(planDisplayLabel("ChatGPT Plus 1 th ng", true), /th ng/);
-  assert.match(planDisplayLabel("Gemini Plus (Need card) 12 h hold", true), /کارت/);
+  assert.equal(planDisplayLabel("ChatGPT Plus 1 th ng", true), "ChatGPT Plus ۱ th ng");
+  assert.equal(purchasePlanLabel("ChatGPT Plus 1 th ng", true), "ChatGPT Plus ۱ ماهه");
+  assert.match(purchasePlanLabel("Gemini Plus (Need card) 12 h hold", true), /کارت/);
 });
 test("Viewport action escapes the blurred card", () =>
   assert.match(web("product-purchase-action"), /createPortal\([\s\S]*document.body/));

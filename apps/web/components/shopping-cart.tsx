@@ -14,7 +14,7 @@ import { trackStorefrontStep } from "@/lib/storefront-metrics";
 import { formatDate, formatPrice } from "@/lib/format";
 import { apiErrorMessage } from "@/lib/api-error-message";
 import { normalizeCellInput } from "@/lib/iran-phone";
-import { planDisplayLabel } from "@/lib/product-variant";
+import { purchasePlanLabel as planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
 import type { CreateOrderResponse, PaymentMethod, WelcomeGift } from "@/lib/types";
 import { Button } from "@/components/ui/button";
