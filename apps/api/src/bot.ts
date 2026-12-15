@@ -42,6 +42,13 @@ import { supplierEndpoints, type SupplierId } from "./modules/suppliers/catalog"
 import { registerSupplierTelegram } from "./modules/suppliers/telegram-actions";
 
 let bot: Telegraf | undefined;
+
+// The rolling replacement serves HTTP requests but must never poll for updates.
+export function initAdminSender(): void {
+  if (!bot && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ADMIN_ID) {
+    bot = new Telegraf(env.TELEGRAM_BOT_TOKEN);
+  }
+}
 let sendPaidSupplierCard: ReturnType<typeof registerSupplierTelegram> | undefined;
 let backupTimer: ReturnType<typeof setInterval> | undefined;
 let backupInProgress = false;

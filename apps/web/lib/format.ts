@@ -18,5 +18,6 @@ export function formatDate(iso: string, locale: Locale): string {
   return new Intl.DateTimeFormat(tag(locale), {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Tehran",
   }).format(new Date(iso));
 }
