@@ -26,36 +26,37 @@ export function CheckoutCallback({ locale, dict }: { locale: Locale; dict: Dicti
     }
     let active = true;
     queueMicrotask(() => {
-      if (active) setState("verifying");
+      if (!active) return;
+      setState("verifying");
+      void api
+        .post<{
+          status: "paid" | "failed" | "pending";
+          orderId?: string;
+          invoiceCode?: string;
+          invoiceToken?: string;
+          topupId?: string;
+        }>("/payments/verify", {
+          authority,
+          status,
+        })
+        .then((result) => {
+          if (!active) return;
+          if (result.status === "paid" && result.topupId) {
+            router.replace(`/${locale}/dashboard/reseller?topup=paid`);
+          } else if (result.status === "paid" && result.invoiceCode) {
+            const query = result.invoiceToken
+              ? `?t=${encodeURIComponent(result.invoiceToken)}`
+              : "";
+            router.replace(`/${locale}/invoice/${encodeURIComponent(result.invoiceCode)}${query}`);
+          } else if ((result.status === "paid" || result.status === "pending") && result.orderId)
+            router.replace(`/${locale}/dashboard/orders/${encodeURIComponent(result.orderId)}`);
+          else if (result.status === "failed") router.replace(`/${locale}/checkout/cancel`);
+          else setState("unknown");
+        })
+        .catch(() => {
+          if (active) setState("unknown");
+        });
     });
-    api
-      .post<{
-        status: "paid" | "failed" | "pending";
-        orderId?: string;
-        invoiceCode?: string;
-        invoiceToken?: string;
-        topupId?: string;
-      }>("/payments/verify", {
-        authority,
-        status,
-      })
-      .then((result) => {
-        if (!active) return;
-        if (result.status === "paid" && result.topupId) {
-          router.replace(`/${locale}/dashboard/reseller?topup=paid`);
-        } else if (result.status === "paid" && result.invoiceCode) {
-          const query = result.invoiceToken
-            ? `?t=${encodeURIComponent(result.invoiceToken)}`
-            : "";
-          router.replace(`/${locale}/invoice/${encodeURIComponent(result.invoiceCode)}${query}`);
-        } else if ((result.status === "paid" || result.status === "pending") && result.orderId)
-          router.replace(`/${locale}/dashboard/orders/${encodeURIComponent(result.orderId)}`);
-        else if (result.status === "failed") router.replace(`/${locale}/checkout/cancel`);
-        else setState("unknown");
-      })
-      .catch(() => {
-        if (active) setState("unknown");
-      });
     return () => {
       active = false;
     };

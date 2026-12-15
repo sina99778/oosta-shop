@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useApi } from "@/lib/use-api";
-import { latinDigits } from "@/lib/navigation";
+import { parseMoney } from "@/lib/money-input";
 import { formatDate, formatPrice } from "@/lib/format";
 import {
   calculateCurrencyPayment,
@@ -38,11 +38,7 @@ export function CurrencyPaymentPage({
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   const selectedRate = rates?.currencies[currency];
-  const parsedAmount = useMemo(() => {
-    const normalized = latinDigits(rawAmount).replace(/[^\d.]/g, "");
-    const value = Number(normalized);
-    return Number.isFinite(value) && value > 0 ? value : NaN;
-  }, [rawAmount]);
+  const parsedAmount = parseMoney(rawAmount);
 
   const quote = useMemo(() => {
     if (!selectedRate || !Number.isFinite(parsedAmount)) return null;
@@ -219,7 +215,7 @@ export function CurrencyPaymentPage({
                   inputMode="decimal"
                   dir="ltr"
                   className={styles.amountInput}
-                  value={rawAmount}
+                  aria-invalid={!Number.isFinite(parsedAmount)} value={rawAmount}
                   onChange={(e) => setRawAmount(e.target.value)}
                   placeholder="25"
                 />
@@ -270,8 +266,8 @@ export function CurrencyPaymentPage({
                 ) : (
                   <p className="text-sm text-muted">
                     {fa
-                      ? "برای مشاهده مبلغ دقیق، عددی بزرگ‌تر از صفر وارد کن."
-                      : "Enter an amount greater than zero."}
+                      ? "مبلغ بین صفر و ۱۰۰٬۰۰۰ با حداکثر دو رقم اعشار وارد کن، مثل ۱۲٫۵۰."
+                      : "Enter a positive amount up to 100,000 with up to two decimals, e.g. 12.50."}
                   </p>
                 )
               ) : (
@@ -320,7 +316,7 @@ export function CurrencyPaymentPage({
                   {fa ? "هماهنگی با ادمین در تلگرام ↗" : "Coordinate with admin on Telegram ↗"}
                 </a>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => void copySummary()}>
+                  <Button type="button" variant="outline" size="sm" disabled={!quote} onClick={() => void copySummary()}>
                     {copiedSummary
                       ? fa
                         ? "خلاصه کپی شد ✓"

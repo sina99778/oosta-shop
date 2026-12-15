@@ -28,6 +28,8 @@ export type ProductSummary = {
   priceFrom: number | null;
   indicativePriceFrom?: IndicativePrice | null;
   supplierStockUnconfirmed?: boolean;
+  priceDelivery?: "AUTOMATIC" | "MANUAL" | "INQUIRY" | null;
+  priceNeedsCard?: boolean;
   pricePlanId?: string | null;
   priceDurationDays?: number | null;
   originalPriceFrom: number | null;
@@ -261,6 +263,7 @@ export type OrderHistoryPage = {
 };
 
 export type WelcomeGift = {
+  redeemed?: boolean;
   code: string;
   percent: number;
   state: "AVAILABLE" | "RESERVED" | "USED";

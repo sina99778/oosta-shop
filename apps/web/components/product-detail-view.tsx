@@ -509,7 +509,7 @@ export function ProductDetailView({
                 </div>
                 {plan?.variant && (
                   <span className={layout.haloBadge} data-pos="top">
-                    {plan.variant.delivery === "AUTOMATIC"
+                    {supplierInquiry ? (localeFa ? "استعلام از پشتیبانی" : "Contact support") : plan.variant.delivery === "AUTOMATIC"
                       ? localeFa
                         ? "تحویل خودکار"
                         : "Automatic delivery"
@@ -578,6 +578,7 @@ export function ProductDetailView({
             <Card className={cn(layout.purchaseCard, styles.planCard)}>
               <div className={layout.purchaseHead}>
                 <span>{localeFa ? "پلن انتخاب‌شده" : "Selected plan"}</span>
+                {product.plans.length > 1 && <a className="underline underline-offset-4" href="#plan-choose-title">{localeFa ? "تغییر پلن" : "Change plan"}</a>}
                 {plan && canBuy && (
                   <span className={layout.ready}>
                     {localeFa ? "آمادهٔ خرید" : "Ready to purchase"}
@@ -830,13 +831,13 @@ export function ProductDetailView({
                   <p className={layout.purchaseNote}>
                     {plan.variant?.delivery === "MANUAL"
                       ? localeFa
-                        ? "تحویل دستی حداکثر ۲ ساعت (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل تا ۷۲ ساعت کاری"
-                        : "Manual delivery: up to 2h (09:00–21:00) · Refund if undelivered: within 72 business hours"
+                        ? "تحویل دستی حداکثر ۲ ساعت (۹ تا ۲۱) · بازگشت وجه در صورت عدم تحویل تا ۷۲ ساعت کاری پس از تأیید تیکت"
+                        : "Manual delivery: up to 2h (09:00–21:00) · Refund if undelivered: within 72 business hours after ticket approval"
                       : payment && !payment.online
                         ? offlineDeliveryNote(payment, localeFa)
                         : localeFa
-                          ? "بازگشت وجه در صورت عدم تحویل تا ۷۲ ساعت کاری"
-                          : "Refund if undelivered: within 72 business hours"}
+                          ? "بازگشت وجه در صورت عدم تحویل تا ۷۲ ساعت کاری پس از تأیید تیکت"
+                          : "Refund if undelivered: within 72 business hours after ticket approval"}
                   </p>
                 </div>
               )}
@@ -884,7 +885,7 @@ export function ProductDetailView({
 
           {/* Plan picker */}
           <section className={layout.choose} aria-labelledby="plan-choose-title">
-            <h2 id="plan-choose-title">{t.perPlan}</h2>
+            <h2 id="plan-choose-title" className="scroll-mt-24">{t.perPlan}</h2>
             {staleSelection && (
               <p role="alert" className="mt-3 text-sm text-danger">
                 {localeFa
@@ -1365,6 +1366,6 @@ function offlineDeliveryNote(payment: CheckoutMethods, fa: boolean): string {
   ].filter(Boolean);
   const via = methods.length ? ` (${methods.join(" · ")})` : "";
   return fa
-    ? `تحویل خودکار پس از تأیید پرداخت${via} · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری`
-    : `Automatic delivery after payment approval${via} · Refund if undelivered: within 72 business hours`;
+    ? `تحویل خودکار پس از تأیید پرداخت${via} · بازگشت وجه در صورت عدم تحویل: حداکثر ۷۲ ساعت کاری پس از تأیید تیکت`
+    : `Automatic delivery after payment approval${via} · Refund if undelivered: within 72 business hours after ticket approval`;
 }

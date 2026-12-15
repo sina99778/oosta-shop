@@ -295,6 +295,9 @@ export function apiErrorMessage(
   form?: "login" | "signup",
 ) {
   if (!(error instanceof ApiError) || !error.code) return fallback;
+  if (error.code === "FX_QUOTE_CHANGED") return locale === "fa"
+    ? "نرخ یا مبلغ تغییر کرده است. صفحه را تازه کنید و مبلغ نهایی را دوباره بررسی کنید."
+    : "Refresh the page and review the new exchange rate and total.";
   let code = error.code;
   if (form === "login" && code === "UNAUTHORIZED") code = "INVALID_CREDENTIALS";
   if (form === "signup" && code === "CONFLICT") code = "ACCOUNT_CONFLICT";

@@ -93,6 +93,11 @@ const planTerms: [RegExp, string][] = [
 ];
 
 export function planDisplayLabel(label: string, fa: boolean): string {
+  if (fa) label = label.replace(/\bChatGpt\b/g,"ChatGPT")
+    .replace(/\b\d+\s+th\s*ng\b/gi,"");
+  if (fa) label = label.replace(/(?<!\bno\s)(?<!\bnot\s)\b(?:needs?\s+card|card\s+(?:needed|required))\b/gi,"نیاز به کارت")
+    .replace(/\b(\d+)\s*h\s*hold\b/gi,"انتظار $1 ساعته")
+    .replace(/\brenewable\b/gi,"قابل تمدید").replace(/\s*\(\s*/g," (");
   label = label.replace(/([)\]])(?=[\p{L}\p{N}])/gu, "$1 ");
   const clean = (title: string) =>
     title

@@ -8,7 +8,7 @@ import { formatPrice } from "@/lib/format";
 import type { Locale } from "@/lib/i18n";
 import { availabilityLabel, availabilityOf } from "@/lib/product-availability";
 import { fetchJson } from "@/lib/seo";
-import { CATALOG_PAGE_SIZE } from "@/lib/catalog-editorial";
+import { CATALOG_PAGE_SIZE, searchDestination, AI_CATEGORY_PATH } from "@/lib/catalog-editorial";
 import type { Category, Paginated, ProductSummary } from "@/lib/types";
 import { TiltCard } from "./landing-3d-tilt";
 import { monogram } from "./product-card";
@@ -170,9 +170,15 @@ export async function ProductsBento({
   const fa = locale === "fa";
   const arrow = fa ? "←" : "→";
 
+  const destination = searchDestination(term || "");
+  function offerHref(product: ProductSummary) {
+    return { pathname: "/" + locale + "/products/" + product.slug,
+      query: product.pricePlanId ? { plan: product.pricePlanId } : undefined };
+  }
   const apiQuery = new URLSearchParams({ page: String(page), pageSize: String(CATALOG_PAGE_SIZE), sort });
   if (category) apiQuery.set("category", category);
-  if (term) apiQuery.set("q", term);
+  if (destination === AI_CATEGORY_PATH) apiQuery.set("category","ai-tools");
+  else if (term) apiQuery.set("q", term);
   if (access) apiQuery.set("access", access);
   if (delivery) apiQuery.set("delivery", delivery);
   if (inStock) apiQuery.set("inStock", "true");
@@ -223,7 +229,7 @@ export async function ProductsBento({
     const nextStyle = overrides.style !== undefined ? overrides.style : styleVariant;
 
     if (nextCat) next.set("category", nextCat);
-    if (term) next.set("q", term);
+    if (term && !(destination === AI_CATEGORY_PATH && overrides.category !== undefined)) next.set("q", term);
     if (nextSort && nextSort !== "recommended") next.set("sort", nextSort);
     if (nextAccess) next.set("access", nextAccess);
     if (nextDelivery) next.set("delivery", nextDelivery);
@@ -319,7 +325,11 @@ export async function ProductsBento({
             product.category.name,
             locale,
           );
-          const isAuto = product.type === "ACCOUNT" && product.inStock;
+          const inquiry = product.priceDelivery === "INQUIRY";
+          const deliveryLabel = inquiry ? (fa ? "هماهنگی با پشتیبانی" : "Contact support")
+            : product.priceDelivery === "MANUAL" ? (fa ? "تحویل دستی" : "Manual delivery")
+            : product.priceDelivery === "AUTOMATIC" ? (fa ? "تحویل خودکار" : "Automatic delivery")
+            : (fa ? "بررسی شرایط" : "View terms");
           const durLabel = durationTag(product.priceDurationDays, fa);
           const hasStrike =
             product.discountPercent > 0 &&
@@ -341,7 +351,7 @@ export async function ProductsBento({
                   <>
                     <div className={styles.cardBanner} style={brandStyle}>
                       <span className={styles.bannerStock} data-stock={availability}>
-                        {availabilityLabel(product, locale)}
+                        {inquiry ? (fa ? "استعلام" : "Inquiry") : availabilityLabel(product, locale)}
                       </span>
                       {product.discountPercent > 0 && (
                         <span className={styles.bannerDiscount}>
@@ -384,14 +394,9 @@ export async function ProductsBento({
                       <span className={styles.cardCategory}>{catLabel}</span>
                       <div className={styles.cardBadges}>
                         <span className={styles.cardTag}>
-                          {isAuto
-                            ? fa
-                              ? "تحویل آنی"
-                              : "Instant"
-                            : fa
-                              ? "پیگیری شفاف"
-                              : "Verified"}
+                          {deliveryLabel}
                         </span>
+                        {product.priceNeedsCard && <span className={styles.cardTag}>{fa ? "نیاز به کارت" : "Card required"}</span>}
                         {durLabel && <span className={styles.cardTag}>{durLabel}</span>}
                       </div>
                       <div className={styles.cardFooter}>
@@ -404,7 +409,7 @@ export async function ProductsBento({
                           <span className={styles.cardPrice}>{priceText(product, locale)}</span>
                         </div>
                         <span className={styles.cardCta}>
-                          {fa ? "خرید اشتراک" : "View plan"} <span aria-hidden="true">{arrow}</span>
+                          {inquiry ? (fa ? "استعلام از پشتیبانی" : "Check with support") : (fa ? "خرید اشتراک" : "View plan")} <span aria-hidden="true">{arrow}</span>
                         </span>
                       </div>
                     </div>
@@ -428,7 +433,7 @@ export async function ProductsBento({
                         )}
                       </span>
                       <span className={styles.bannerStock} data-stock={availability}>
-                        {availabilityLabel(product, locale)}
+                        {inquiry ? (fa ? "استعلام" : "Inquiry") : availabilityLabel(product, locale)}
                       </span>
                     </div>
                     <div className={styles.studioCardBody}>
@@ -438,13 +443,7 @@ export async function ProductsBento({
                       <span className={styles.cardCategory}>{catLabel}</span>
                       <div className={styles.cardBadges}>
                         <span className={styles.cardTag}>
-                          {isAuto
-                            ? fa
-                              ? "تحویل آنی خودکار"
-                              : "Instant auto-delivery"
-                            : fa
-                              ? "تحویل با بررسی"
-                              : "Guided setup"}
+                          {deliveryLabel}
                         </span>
                         {product.soldCount && product.soldCount > 0 ? (
                           <span className={styles.cardTag}>
@@ -468,8 +467,12 @@ export async function ProductsBento({
       </div>
     ) : (
       <div className={styles.empty}>
+        {productsData === null && <a className={styles.pageLink} href={hrefWith({page})}>{fa ? "تلاش دوباره" : "Retry"}</a>}
+        {productsData && !destination && <Link href={"/"+locale+AI_CATEGORY_PATH} className={styles.pageLink}>{fa ? "مرور ابزارهای هوش مصنوعی" : "Browse AI tools"}</Link>}
         <p>
-          {productsData === null
+          {destination === "/currency-payment" && productsData !== null
+            ? (fa ? "برای محاسبهٔ مبلغ دلار و یورو، پرداخت ارزی را انتخاب کن." : "Use the payment calculator for USD or EUR.")
+            : productsData === null
             ? fa
               ? "الان نتونستیم محصولات رو بیاریم."
               : "Could not load products right now."
@@ -549,7 +552,12 @@ export async function ProductsBento({
       )}
 
       {/* ---------------- Spotlight Banner ---------------- */}
-      <section className={`${styles.wrap} ${styles.spotlightWrap}`} aria-labelledby="spotlight-title">
+      {term ? <header className={styles.wrap}>
+        <h1 className="my-4 text-xl font-bold">{fa ? "نتایج جست‌وجو برای " : "Search results for "}<bdi>{term}</bdi></h1>
+        {destination && <Link className="oosta-button inline-flex min-h-12 items-center px-5" href={"/"+locale+destination}>
+          {destination === AI_CATEGORY_PATH ? (fa ? "همهٔ اشتراک‌های هوش مصنوعی" : "All AI subscriptions") : (fa ? "پرداخت ارزی و محاسبه هزینه" : "International payment calculator")}
+        </Link>}
+      </header> : <section className={`${styles.wrap} ${styles.spotlightWrap}`} aria-labelledby="spotlight-title">
         <div className={styles.spotlight}>
           <div className={styles.spotlightCopy}>
             <div className={styles.spotlightBadges}>
@@ -565,7 +573,7 @@ export async function ProductsBento({
               {spotlight && (
                 <span className={styles.spotlightChip}>
                   <span className={styles.orbChipDot} aria-hidden="true" />
-                  {availabilityLabel(spotlight, locale)}
+                  {spotlight.priceDelivery === "INQUIRY" ? (fa ? "استعلام" : "Inquiry") : availabilityLabel(spotlight, locale)}
                 </span>
               )}
             </div>
@@ -586,7 +594,7 @@ export async function ProductsBento({
             <div className={styles.spotlightActions}>
               <Link
                 prefetch={false}
-                href={spotlight ? `/${locale}/products/${spotlight.slug}` : `/${locale}${basePath}`}
+                href={spotlight ? offerHref(spotlight) : `/${locale}${basePath}`}
                 className={`oosta-button ${styles.spotlightBtn}`}
               >
                 <span>{fa ? "دیدن پلن‌ها" : "Explore flagship plans"}</span>
@@ -602,7 +610,7 @@ export async function ProductsBento({
               <div className={styles.spotlightShortcuts}>
                 <span>{fa ? "دسترسی سریع:" : "Quick picks:"}</span>
                 {spotlightShortcuts.map((p) => (
-                  <Link key={p.id} prefetch={false} href={`/${locale}/products/${p.slug}`}>
+                  <Link key={p.id} prefetch={false} href={offerHref(p)}>
                     <span
                       className={styles.shortcutDot}
                       style={{ background: brandThemeFor(p).glow, color: brandThemeFor(p).glow }}
@@ -620,7 +628,7 @@ export async function ProductsBento({
             <Products3DOrb locale={locale} />
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* ---------------- Main Catalog Section ---------------- */}
       <main className={styles.wrap}>
@@ -636,7 +644,7 @@ export async function ProductsBento({
                     prefetch={false}
                     href={hrefWith({ category: "", page: 1 })}
                     className={styles.catTab}
-                    data-active={!category ? "true" : undefined}
+                    data-active={!category && destination !== AI_CATEGORY_PATH ? "true" : undefined}
                   >
                     {fa ? "همه محصولات" : "All"}
                   </Link>
@@ -646,7 +654,7 @@ export async function ProductsBento({
                       prefetch={false}
                       href={hrefWith({ category: cat.slug, page: 1 })}
                       className={styles.catTab}
-                      data-active={category === cat.slug ? "true" : undefined}
+                      data-active={(destination === AI_CATEGORY_PATH ? "ai-tools" : category) === cat.slug ? "true" : undefined}
                     >
                       <CategoryGlyph slug={cat.slug} />
                       <span>{localizeCategoryName(cat.slug, cat.name, locale)}</span>
@@ -659,6 +667,8 @@ export async function ProductsBento({
                 {searchForm}
               </div>
 
+              <details className="w-full" open={!term}>
+                <summary className="cursor-pointer py-3 font-semibold">{fa ? "فیلتر و مرتب‌سازی" : "Filter and sort"}</summary>
               <div className={styles.filterBar}>
                 <div className={styles.filterGroup}>
                   <span className={styles.filterLabel}>{fa ? "فیلتر سریع:" : "Quick filters:"}</span>
@@ -732,6 +742,7 @@ export async function ProductsBento({
                 </div>
               </div>
 
+              </details>
               <div className={styles.filterMetaRow}>
                 {pagination && (
                   <span className={styles.resultCount}>
@@ -801,7 +812,7 @@ export async function ProductsBento({
                     prefetch={false}
                     href={hrefWith({ category: "", page: 1 })}
                     className={styles.sideLink}
-                    data-active={!category ? "true" : undefined}
+                    data-active={!category && destination !== AI_CATEGORY_PATH ? "true" : undefined}
                   >
                     <span>{fa ? "همه دسته‌ها" : "All categories"}</span>
                   </Link>
@@ -811,7 +822,7 @@ export async function ProductsBento({
                       prefetch={false}
                       href={hrefWith({ category: cat.slug, page: 1 })}
                       className={styles.sideLink}
-                      data-active={category === cat.slug ? "true" : undefined}
+                      data-active={(destination === AI_CATEGORY_PATH ? "ai-tools" : category) === cat.slug ? "true" : undefined}
                     >
                       <span>{localizeCategoryName(cat.slug, cat.name, locale)}</span>
                       <span>{cat.productCount.toLocaleString(fa ? "fa-IR" : "en-US")}</span>

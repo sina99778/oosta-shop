@@ -38,7 +38,12 @@ async function giftState(client: Reader, userId: string) {
 export async function getWelcomeGift(userId: string) {
   const gift = await prisma.welcomeGift.findUnique({ where: { userId }, select: { code: true } });
   if (!gift) return null;
-  return { code: gift.code, percent: WELCOME_PERCENT, state: await giftState(prisma, userId) };
+  const state = await giftState(prisma,userId);
+  const redeemed = state === "USED" && Boolean(await prisma.order.findFirst({
+    where:{userId,welcomeGift:true,OR:[{paidAt:{not:null}},{paymentStatus:{in:["PAID","REFUNDED","PAID_PENDING_FULFILLMENT"]}}]},
+    select:{id:true}
+  }));
+  return {code:gift.code,percent:WELCOME_PERCENT,state,redeemed};
 }
 
 export async function welcomePercentFor(client: Reader, userId: string, code: string) {

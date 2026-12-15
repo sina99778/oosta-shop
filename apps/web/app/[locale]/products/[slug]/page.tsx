@@ -95,25 +95,18 @@ export default async function ProductDetailPage({
   if (!isLocale(locale)) notFound();
   const rawPlan = (await searchParams)?.plan;
   const requestedPlanId = Array.isArray(rawPlan) ? "" : rawPlan;
-  const [dict, p, settings] = await Promise.all([
+  const articles = Object.entries(ARTICLE_PRODUCTS)
+    .filter(([, products]) => products.includes(slug))
+    .map(([article]) => article);
+  const apiSlug = Object.hasOwn(PRODUCT_API_PAIRS, slug) ? PRODUCT_API_PAIRS[slug] : undefined;
+  const appSlug = Object.entries(PRODUCT_API_PAIRS).find(([, api]) => api === slug)?.[0];
+  const relatedSlug = apiSlug ?? appSlug;
+  // Editorial links only depend on the route. Read them alongside the product.
+  const [dict, p, settings, payment, blog, counterpart] = await Promise.all([
     getDictionary(locale),
     loadProduct(slug),
     getSiteSettings(),
-  ]);
-  // A missing/inactive product must be a real 404 (matches blog/[slug] and p/[slug]),
-  // not a 200 soft-404 that search engines penalize.
-  if (!p) notFound();
-  const localPlans = p.plans.filter((plan) => availabilityOf(plan) === "LOCAL_STOCK");
-  const articles = Object.entries(ARTICLE_PRODUCTS)
-    .filter(([, products]) => products.includes(p.slug))
-    .map(([article]) => article);
-  const apiSlug = Object.hasOwn(PRODUCT_API_PAIRS, p.slug) ? PRODUCT_API_PAIRS[p.slug] : undefined;
-  const appSlug = Object.entries(PRODUCT_API_PAIRS).find(([, api]) => api === p.slug)?.[0];
-  const relatedSlug = apiSlug ?? appSlug;
-  const [payment, blog, counterpart] = await Promise.all([
-    // Always loaded: the page's payment promises (instalments only while DigiPay is on) apply to
-    // supplier-only products too. Buyable local stock reads the switches uncached.
-    fetchJson<PaymentConfig>("/payments/config", localPlans.length ? 0 : 30),
+    fetchJson<PaymentConfig>("/payments/config", 0),
     articles.length
       ? fetchJson<{ posts: Pick<BlogPostSummary, "slug" | "title">[] }>("/blog")
       : null,
@@ -123,6 +116,10 @@ export default async function ProductDetailPage({
         )
       : null,
   ]);
+  // A missing/inactive product must be a real 404 (matches blog/[slug] and p/[slug]),
+  // not a 200 soft-404 that search engines penalize.
+  if (!p) notFound();
+  const localPlans = p.plans.filter((plan) => availabilityOf(plan) === "LOCAL_STOCK");
   const fa = locale === "fa";
   const relatedLinks = [
     ...(counterpart

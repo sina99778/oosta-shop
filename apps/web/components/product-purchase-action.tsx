@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/lib/i18n";
 import styles from "./product-detail.module.css";
@@ -76,6 +77,22 @@ export function ProductPurchaseAction({
 
   const sticky = summary && pastAction;
 
+  const bar = sticky && (
+    <div
+      className={styles.mobileBuyBar}
+      role="region"
+      aria-label={locale === "fa" ? "اقدام برای پلن انتخاب‌شده" : "Selected plan action"}
+    >
+      <div className={styles.mobileBuyRow}>
+        <div className={styles.mobileBuySummary}>
+          <bdi className={styles.mobileBuyTitle}>{summary.label}</bdi>
+          <div>{summary.price}</div>
+        </div>
+        {children}
+      </div>
+      {feedback && <div className={styles.mobileBuyFeedback}>{feedback}</div>}
+    </div>
+  );
   return (
     <>
       <div className="mt-4 grid gap-2">
@@ -84,22 +101,7 @@ export function ProductPurchaseAction({
         </div>
         {!sticky && feedback}
       </div>
-      {sticky && (
-        <div
-          className={styles.mobileBuyBar}
-          role="region"
-          aria-label={locale === "fa" ? "اقدام برای پلن انتخاب‌شده" : "Selected plan action"}
-        >
-          <div className={styles.mobileBuyRow}>
-            <div className={styles.mobileBuySummary}>
-              <bdi className={styles.mobileBuyTitle}>{summary.label}</bdi>
-              <div>{summary.price}</div>
-            </div>
-            {children}
-          </div>
-          {feedback && <div className={styles.mobileBuyFeedback}>{feedback}</div>}
-        </div>
-      )}
+      {bar && typeof document !== "undefined" ? createPortal(bar, document.body) : bar}
     </>
   );
 }

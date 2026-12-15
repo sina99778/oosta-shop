@@ -165,6 +165,8 @@ type ProductSummary = {
   priceFrom: number | null;
   indicativePriceFrom: IndicativePrice | null;
   supplierStockUnconfirmed: boolean;
+  priceDelivery: "AUTOMATIC" | "MANUAL" | "INQUIRY" | null;
+  priceNeedsCard: boolean;
   pricePlanId: string | null;
   priceDurationDays: number | null;
   originalPriceFrom: number | null;
@@ -232,6 +234,8 @@ function toSummary(
     for (const plan of product.plans) {
       const estimate = supplierStates.get(plan.id)?.indicativePrice;
       if (
+        supplierStates.get(plan.id)?.inStock &&
+        (supplierStates.get(plan.id)?.availableStock ?? 0) > 0 &&
         estimate &&
         (!indicativePriceFrom ||
           estimate.amount < indicativePriceFrom.amount ||
@@ -244,6 +248,13 @@ function toSummary(
     }
   }
   const pricePlan = cheapest?.plan ?? indicativePlan;
+  const priceNeedsCard = /(?<!\bno\s)(?<!\bnot\s)\b(?:needs?\s+card|card\s+(?:needed|required))\b/i.test(pricePlan?.label ?? "");
+  const inquiry = pricePlan?.source === "SUPPLIER" &&
+    (pricePlan.supplierInquiryOnly || !supplierStates.get(pricePlan.id)?.checkoutEligible);
+  // Legacy plans can specify delivery without the rest of the variant schema.
+  const variant = pricePlan?.variant;
+  const mode = variant && typeof variant === "object" && "delivery" in variant ? variant.delivery : null;
+  const delivery = mode === "MANUAL" || mode === "AUTOMATIC" ? mode : null;
   return {
     id: product.id,
     name: product.name,
@@ -262,6 +273,9 @@ function toSummary(
     supplierStockUnconfirmed:
       availability === "OUT_OF_STOCK" &&
       product.plans.some((plan) => supplierStates.get(plan.id)?.stockUnconfirmed),
+    priceDelivery: inquiry || availability === "ON_REQUEST" ? "INQUIRY"
+      : !pricePlan ? null : delivery ?? (pricePlan.source === "INTERNAL" ? "AUTOMATIC" : null),
+    priceNeedsCard,
     pricePlanId: pricePlan?.id ?? null,
     priceDurationDays: pricePlan?.durationDays ?? null,
     originalPriceFrom: cheapest?.onSale ? cheapest.price : null,
@@ -473,7 +487,7 @@ async function computeListProducts(query: ListProductsQuery) {
     }
   }
   const pageIds =
-    ranked && !query.maxPrice ? ranked.slice(start, start + query.pageSize).map((item) => item.id) : null;
+    ranked && !query.maxPrice && !query.delivery ? ranked.slice(start, start + query.pageSize).map((item) => item.id) : null;
   const matchingIds = pageIds ?? (ranked ?? searchMatches)?.map((item) => item.id);
   const products = await prisma.product.findMany({
     // AND keeps filter id sets (in stock only) intact when search narrows the page.
@@ -499,6 +513,7 @@ async function computeListProducts(query: ListProductsQuery) {
   let summaries = products.map((product) =>
     toSummary(product, availMap.get(product.id), undefined, sourceStatus),
   );
+  if (query.delivery) summaries = summaries.filter(item => item.priceDelivery === query.delivery || item.availability === "OUT_OF_STOCK");
   if (query.maxPrice !== undefined) {
     const cap = comparablePrice(query.maxPrice, "IRR");
     summaries = summaries.filter((product) => {
@@ -522,7 +537,7 @@ async function computeListProducts(query: ListProductsQuery) {
         availabilityOrder.indexOf(b.availability) - availabilityOrder.indexOf(a.availability) ||
         familiarFirst(a, b),
     );
-  } else if (ranked && query.maxPrice !== undefined) {
+  } else if (ranked && !pageIds) {
     const rankIndex = new Map(ranked.map((item, i) => [item.id, i]));
     summaries.sort((a, b) => (rankIndex.get(a.id) ?? 0) - (rankIndex.get(b.id) ?? 0));
   }

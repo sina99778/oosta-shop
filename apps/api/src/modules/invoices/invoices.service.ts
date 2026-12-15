@@ -149,6 +149,7 @@ export async function createCustomInvoice(input: CreateInvoiceInput, actor?: Aud
     if (!user) throw new AppError(404, "USER_NOT_FOUND", "Linked customer user was not found");
   }
 
+  let expectedToman: number | null = null;
   let feeForeign: number | null = null;
   let exchangeRateIrr: number | null = null;
   if (input.foreignCurrency && input.foreignAmount) {
@@ -160,6 +161,7 @@ export async function createCustomInvoice(input: CreateInvoiceInput, actor?: Aud
         input.foreignAmount,
         entry.irr,
       );
+      expectedToman = calc.totalToman;
       feeForeign = calc.feeForeign;
       exchangeRateIrr = entry.irr;
     } else {
@@ -170,7 +172,10 @@ export async function createCustomInvoice(input: CreateInvoiceInput, actor?: Aud
 
   const code = await generateUniqueCode();
   const accessToken = randomBytes(16).toString("hex");
-  const amountIrr = Math.round(input.amountToman * 10);
+  if (input.foreignCurrency && !input.overrideReason && expectedToman !== input.amountToman) {
+    throw new AppError(409, "FX_QUOTE_CHANGED", "Refresh the exchange rate and review the total");
+  }
+  const amountIrr = (input.overrideReason ? input.amountToman : expectedToman ?? input.amountToman) * 10;
   const expiresAt = input.expiresInHours
     ? new Date(Date.now() + input.expiresInHours * 3600_000)
     : null;
@@ -208,6 +213,10 @@ export async function createCustomInvoice(input: CreateInvoiceInput, actor?: Aud
         code: row.code,
         title: row.title,
         amountIrr,
+        ...(input.foreignCurrency ? {
+          expectedToman, overrideReason: input.overrideReason ?? null,
+          adjustmentToman: expectedToman === null ? null : input.amountToman - expectedToman,
+        } : {}),
         userId: row.userId,
         foreignCurrency: row.foreignCurrency,
         foreignAmount: row.foreignAmount ? Number(row.foreignAmount) : null,

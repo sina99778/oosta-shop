@@ -109,6 +109,12 @@ async function main() {
   });
   assert.equal(forbiddenCreate.statusCode, 403);
 
+  for (const [amount, foreign, status] of [[2200001,20,409],[2200000,20.001,400]] as const) {
+    const bad = await inject(app, {method:"POST",url:"/admin/invoices",headers:auth(admin),
+      payload:{title:"Invalid FX quote",amountToman:amount,foreignCurrency:"USD",foreignAmount:foreign}});
+    assert.equal(bad.statusCode,status);
+  }
+
   // 3. Admin issues an FX invoice; verify token & ownership access control
   const createRes = await inject(app, {
     method: "POST",

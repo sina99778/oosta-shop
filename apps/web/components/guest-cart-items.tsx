@@ -165,7 +165,7 @@ export function GuestCartItems({ locale, signedIn }: { locale: Locale; signedIn:
               <div className={styles.lineActions}>
                 <span>
                   {fa ? "مهلت سبد" : "Cart expires"} ·{" "}
-                  <time dateTime={expiry}>{formatDate(expiry, locale)}</time>
+                  <time dateTime={expiry}>{formatDate(expiry, locale)} {locale === "fa" ? "(وقت دستگاه)" : "(local time)"}</time>
                 </span>
               </div>
             </li>

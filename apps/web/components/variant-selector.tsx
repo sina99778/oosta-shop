@@ -30,10 +30,10 @@ type Facet =
   | "region"
   | "quota";
 const facets: Facet[] = [
-  "plan",
+  "access",
   "duration",
   "fulfillment",
-  "access",
+  "plan",
   "warranty",
   "delivery",
   "region",
@@ -74,7 +74,8 @@ function values(p: PlanDetail): Record<Facet, string> {
     access: v?.access ?? "LEGACY",
     warranty:
       v?.warranty.kind === "WARRANTED" ? `${v.warranty.coverage}:${v.warranty.days}` : "NONE",
-    delivery: v?.delivery ?? "AUTOMATIC",
+    delivery: p.supplierInquiryOnly || p.supplierCheckoutEligible === false
+      ? "INQUIRY" : v?.delivery ?? "AUTOMATIC",
     region: v?.region ?? "LEGACY",
     quota: v?.quota ?? "LEGACY",
   };
@@ -177,6 +178,7 @@ export function VariantSelector({
       PERSONAL: fa ? "اختصاصی" : "Individual",
       SHARED: fa ? "اشتراکی" : "Shared",
       TEAM: fa ? "تیمی" : "Team",
+      INQUIRY: fa ? "هماهنگی با پشتیبانی" : "Contact support",
       AUTOMATIC: fa ? "خودکار" : "Automatic",
       MANUAL: fa ? "دستی" : "Manual",
     };
@@ -219,7 +221,7 @@ export function VariantSelector({
                   </span>
                   {plan.variant && (
                     <span className="block text-xs leading-5 text-muted wrap-anywhere">
-                      {summary.delivery}
+                      {values(plan).delivery === "INQUIRY" ? (fa ? "هماهنگی با پشتیبانی" : "Contact support") : summary.delivery}
                     </span>
                   )}
                   <span className="mt-2 block text-sm">{price(plan)}</span>

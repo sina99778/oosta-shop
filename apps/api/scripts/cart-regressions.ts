@@ -1091,6 +1091,7 @@ async function main() {
     200,
   );
   assert.equal((await inboxCall()).json().welcomeGift.state, "USED");
+  assert.equal((await inboxCall()).json().welcomeGift.redeemed, true);
   assert.equal(
     (await call("POST", giftPath(losing) + "/review", { code: gift.code }, user)).json().error.code,
     "WELCOME_GIFT_USED",

@@ -28,7 +28,8 @@ const optionalHttpUrl = z.preprocess(
 export const createInvoiceSchema = z
   .object({
     title: z.string().trim().min(3, "Title is too short").max(160),
-    amountToman: z.coerce.number().int().min(1000).max(500_000_000),
+    overrideReason: z.string().trim().min(5).max(200).optional(),
+    amountToman: z.number().int().min(1000).max(500_000_000),
     description: optionalTrimmed(2000),
     targetSiteUrl: optionalHttpUrl,
     foreignCurrency: z.preprocess(
@@ -37,7 +38,7 @@ export const createInvoiceSchema = z
     ),
     foreignAmount: z.preprocess(
       (v) => (v === "" || v === null || v === undefined ? null : v),
-      z.coerce.number().finite().positive().max(100_000).nullable().optional(),
+      z.number().finite().positive().max(100_000).refine(v => /^\d+(?:\.\d{1,2})?$/.test(String(v))).nullable().optional(),
     ),
     customerName: optionalTrimmed(120),
     customerContact: optionalTrimmed(160),

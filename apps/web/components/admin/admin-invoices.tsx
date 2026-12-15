@@ -1,4 +1,5 @@
 "use client";
+import { parseMoney } from "@/lib/money-input";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/lib/auth";
@@ -105,10 +106,9 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
   const [createdInvoice, setCreatedInvoice] = useState<CustomInvoiceDetail | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const parsedForeign = useMemo(() => {
-    const val = Number(latinDigits(foreignAmountRaw).replace(/[^\d.]/g, ""));
-    return Number.isFinite(val) && val > 0 ? val : NaN;
-  }, [foreignAmountRaw]);
+  const parsedForeign = parseMoney(foreignAmountRaw);
+  const [reason,setReason] = useState("");
+  const overriding = mode === "fx" && manualOverride;
 
   const fxQuote = useMemo(() => {
     if (mode !== "fx") return null;
@@ -118,8 +118,8 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
   }, [mode, rates, foreignCurrency, parsedForeign]);
 
   const effectiveToman =
-    mode === "fx" && !manualOverride && fxQuote
-      ? String(fxQuote.totalToman)
+    mode === "fx" && !manualOverride
+      ? (fxQuote ? String(fxQuote.totalToman) : "")
       : amountTomanRaw;
 
   async function handleCreate(event: FormEvent) {
@@ -127,7 +127,11 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
     if (!token || creating) return;
     setCreateError(null);
 
-    const parsedToman = Math.round(Number(latinDigits(effectiveToman).replace(/[^\d]/g, "")));
+    if (mode === "fx" && (!Number.isFinite(parsedForeign) || (!fxQuote && !manualOverride))) {
+      setCreateError(fa ? "مبلغ یا نرخ ارز معتبر نیست." : "Check the amount and rate.");
+      return;
+    }
+    const parsedToman = parseMoney(effectiveToman,true);
     if (!Number.isSafeInteger(parsedToman) || parsedToman < 1000) {
       setCreateError(fa ? "مبلغ فاکتور باید حداقل ۱٬۰۰۰ تومان باشد." : "Amount must be at least 1,000 Toman.");
       return;
@@ -147,6 +151,7 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
       if (mode === "fx" && Number.isFinite(parsedForeign)) {
         payload.foreignCurrency = foreignCurrency;
         payload.foreignAmount = parsedForeign;
+        if(overriding) payload.overrideReason = reason.trim();
       }
       const res = await api.post<{ invoice: CustomInvoiceDetail }>("/admin/invoices", payload, token);
       setCreatedInvoice(res.invoice);
@@ -154,6 +159,7 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
       setTargetSiteUrl("");
       setDescription("");
       setManualOverride(false);
+      setReason(""); setAmountTomanRaw("");
       refetch();
     } catch (err) {
       setCreateError(
@@ -250,6 +256,7 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
               onClick={() => {
                 setMode("fx");
                 setManualOverride(false);
+      setReason(""); setAmountTomanRaw("");
               }}
             >
               {fa ? "محاسبه ارزی (نرخ لحظه‌ای)" : "FX Calculator"}
@@ -279,6 +286,7 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
                   onChange={(e) => {
                     setForeignCurrency(e.target.value as SupportedForeignCurrency);
                     setManualOverride(false);
+      setReason(""); setAmountTomanRaw("");
                   }}
                 >
                   <option value="USD">USD — دلار آمریکا</option>
@@ -294,16 +302,18 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
                   id="adm-inv-fx-amount"
                   dir="ltr"
                   inputMode="decimal"
-                  value={foreignAmountRaw}
+                  aria-invalid={!Number.isFinite(parsedForeign)} value={foreignAmountRaw}
                   onChange={(e) => {
                     setForeignAmountRaw(e.target.value);
                     setManualOverride(false);
+      setReason(""); setAmountTomanRaw("");
                   }}
                   placeholder="25"
                 />
               </div>
 
               <div className="grid gap-1 text-xs justify-center">
+                {!Number.isFinite(parsedForeign) && <span role="alert">{fa ? "مبلغ معتبر با حداکثر دو رقم اعشار وارد کنید." : "Enter a valid amount with up to two decimals."}</span>}
                 {fxQuote ? (
                   <>
                     <span className="text-muted">
@@ -426,6 +436,9 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
             />
           </div>
 
+          {overriding && <label className="grid gap-1">{fa ? "دلیل تغییر دستی مبلغ (حداقل ۵ نویسه)" : "Reason for manual amount (5+ characters)"}
+            <Input required minLength={5} maxLength={200} value={reason} onChange={e=>setReason(e.target.value)}/>
+          </label>}
           {createError && (
             <p role="alert" className="text-sm font-medium text-danger">
               {createError}
@@ -433,7 +446,7 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
           )}
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={creating}>
+            <Button type="submit" disabled={creating || (mode === "fx" && !Number.isFinite(parsedForeign)) || (overriding && reason.trim().length<5)}>
               {creating
                 ? fa
                   ? "در حال صدور…"

@@ -486,6 +486,9 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
               >
                 {fa ? "ادامهٔ خرید" : "Continue to checkout"}
               </Link>
+              <Link className={styles.textLink} href={{pathname: "/" + locale + "/login",query:{next:"/"+locale+"/cart"}}}>
+                {fa ? "حساب داری؟ وارد شو و خرید را ادامه بده" : "Already registered? Sign in to continue"}
+              </Link>
             </div>
             {secureNote}
           </aside>
@@ -571,7 +574,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                         <span>
                           {fa ? "مهلت سبد" : "Cart expires"} ·{" "}
                           <time dateTime={line.expiresAt}>
-                            {formatDate(line.expiresAt, locale)}
+                            {formatDate(line.expiresAt, locale)} {locale === "fa" ? "(وقت دستگاه)" : "(local time)"}
                           </time>
                         </span>
                         {!line.supplier && line.planId && (
@@ -912,7 +915,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
             <ClockIcon size={16} />
             <span>
               {fa ? "اعتبار فاکتور تا" : "Invoice valid until"}{" "}
-              <time dateTime={invoice.expiresAt}>{formatDate(invoice.expiresAt, locale)}</time>
+              <time dateTime={invoice.expiresAt}>{formatDate(invoice.expiresAt, locale)} {locale === "fa" ? "(وقت دستگاه)" : "(local time)"}</time>
             </span>
           </p>
         )}

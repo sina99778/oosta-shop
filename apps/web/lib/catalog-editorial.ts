@@ -3,6 +3,13 @@ export const NOINDEX_PRODUCTS = new Set(["snapppay-test"]);
 export const CATALOG_PAGE_SIZE = 12;
 export const AI_CATEGORY_PATH = "/products?category=ai-tools";
 
+export function searchDestination(term: string) {
+  const key = term.trim().replace(/ي/g,"ی").replace(/ك/g,"ک").replace(/[\s‌]+/g,"");
+  if (/^(?:خرید)?(?:اکانت|اشتراک|ابزارهای?)?هوشمصنوعی$/.test(key)) return AI_CATEGORY_PATH;
+  if (/^پرداختارزی(?:سایتهایخارجی)?$/.test(key)) return "/currency-payment";
+  return null;
+}
+
 // These catalog entries share the same short summary. Explicit CMS metadata wins.
 export const API_PLAN_DESCRIPTIONS = new Map([
   ["cursor-api", "برای خرید اعتبار Cursor API، سهمیه و مدت اعتبار پلن‌ها را مقایسه کنید. اگر برای خود ویرایشگر اشتراک می‌خواهید، صفحهٔ Cursor را ببینید."],

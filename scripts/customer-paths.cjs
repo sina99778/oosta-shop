@@ -1,0 +1,42 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const web = (p) => fs.readFileSync("apps/web/components/" + p + ".tsx", "utf8");
+const { parseMoney } = require("../apps/web/lib/money-input.ts");
+const { planDisplayLabel } = require("../apps/web/lib/product-variant.ts");
+const { searchDestination } = require("../apps/web/lib/catalog-editorial.ts");
+const test = require("node:test");
+test("Localized inputs never concatenate fractional digits", () => {
+  for (const raw of ["۱۲٫۵", "١٢٫٥", "12.50"]) assert.equal(parseMoney(raw), 12.5);
+  for (const raw of [
+    "-25",
+    "۱۲,۵",
+    "1 2",
+    "2e4",
+    "20.001",
+    "1..2",
+    "0",
+    "100001",
+    "12USD",
+    "1,23,456",
+  ])
+    assert.ok(Number.isNaN(parseMoney(raw)));
+  assert.equal(parseMoney("۱٬۲۰۰٬۰۰۰", true), 1200000);
+  assert.ok(Number.isNaN(parseMoney("۱۲٫۵", true)));
+});
+test("Search routes categories and services only for exact intent", () => {
+  assert.equal(searchDestination("خرید اکانت هوش مصنوعی"), "/products?category=ai-tools");
+  assert.equal(searchDestination("پرداخت ارزی"), "/currency-payment");
+  assert.equal(searchDestination("خرید جیپیتی"), null);
+});
+test("Customer plan names", () => {
+  assert.doesNotMatch(planDisplayLabel("ChatGPT Plus 1 th ng", true), /th ng/);
+  assert.match(planDisplayLabel("Gemini Plus (Need card) 12 h hold", true), /کارت/);
+});
+test("Viewport action escapes the blurred card", () =>
+  assert.match(web("product-purchase-action"), /createPortal\([\s\S]*document.body/));
+test("Offer links and delivery are bound to displayed plan", () => {
+  const view = web("products-bento");
+  assert.match(view, /offerHref\(spotlight\)/);
+  assert.match(view, /product.priceDelivery/);
+  assert.doesNotMatch(view, /product.type === "ACCOUNT" && product.inStock/);
+});

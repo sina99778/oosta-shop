@@ -186,6 +186,7 @@ async function main() {
   });
   assert.equal(filtered.statusCode, 200, filtered.body);
   assert.equal(filtered.json().items[0]?.pricePlanId, alternate.id);
+  assert.equal(filtered.json().items[0]?.priceDelivery, "MANUAL");
   assert.equal(filtered.json().items[0]?.priceFrom, 192);
   assert.equal(filtered.json().items[0]?.availableStock, 1);
   for (const summary of [detail.json().product, (await items("price_asc", 2, 1))[0]]) {

@@ -102,8 +102,8 @@ export function DashboardOrders({ locale, dict }: { locale: Locale; dict: Dictio
   const inboxHref = `/${locale}/dashboard/inbox`;
   const gift = inboxError ? null : inbox?.welcomeGift;
   const giftLabels = fa
-    ? { RESERVED: "رزرو شده", USED: "مهلت پایان یافته" }
-    : { RESERVED: "Reserved", USED: "No longer available" };
+    ? { RESERVED: "رزرو شده", USED: gift?.redeemed ? "در خرید اول استفاده شد" : "فرصت استفاده پایان یافت" }
+    : { RESERVED: "Reserved", USED: gift?.redeemed ? "Applied to first order" : "No longer available" };
   const openInbox = fa ? "صندوق پیام" : "Open inbox";
   let giftLabel = openInbox;
   if (inboxLoading || inboxError) giftLabel = "—";

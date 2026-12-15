@@ -88,6 +88,7 @@ export function AccountInbox({ locale }: { locale: Locale }) {
                 ? fa
                   ? "یک سفارش در انتظار تعیین وضعیت است."
                   : "An order is awaiting a payment decision."
+                : gift.redeemed ? (fa ? "این تخفیف در خرید اولت اعمال شد." : "This discount was applied to your first order.")
                 : fa
                   ? "مهلت استفاده از هدیه با ثبت اولین پرداخت به پایان رسیده است."
                   : "The gift expired when the first payment was completed."}
