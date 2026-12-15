@@ -1,0 +1,118 @@
+name: Oosta external uptime
+on:
+  schedule:
+    - cron: "3-58/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_message:
+        description: Send one real Telegram confirmation
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+concurrency:
+  group: oosta-external-uptime
+  cancel-in-progress: false
+
+jobs:
+  health:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sina99778/oosta-shop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    environment:
+      name: oosta-uptime
+      deployment: false
+    steps:
+      # No checkout, dependencies, artifacts or third-party actions.
+      - name: Probe public HTTPS endpoints
+        id: probe
+        shell: python
+        run: |
+          import json, os, time, urllib.request
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+          def healthy(path):
+              req = urllib.request.Request("https://oostaai.store" + path,
+                                           headers={"User-Agent": "OostaExternalHealth/1"})
+              try:
+                  with urllib.request.build_opener(NoRedirect).open(req, timeout=9) as r:
+                      data = r.read(512000)
+                      if r.status != 200:
+                          return False
+                      if path == "/fa":
+                          return b"<h1" in data and b"NEXT_HTTP_ERROR_FALLBACK;404" not in data
+                      return json.loads(data).get("database") == "connected"
+              except Exception:
+                  return False
+          failed = ["/fa", "/api/health/db"]
+          for pause in (0, 10, 20):
+              time.sleep(pause)
+              failed = [p for p in failed if not healthy(p)]
+              if not failed:
+                  break
+          print("Failed probes:", failed)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("state=" + ("down" if failed else "up"), file=out)
+      - name: Read last confirmed state
+        id: last
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json, os, urllib.request
+          def get(path):
+              url = "https://api.github.com/repos/sina99778/oosta-shop/actions/" + path
+              req = urllib.request.Request(url, headers={"Authorization":"Bearer " + os.environ["GH_TOKEN"]})
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  return json.load(r)
+          previous = "unknown"
+          try:
+              runs = get("workflows/oosta-uptime.yml/runs?branch=main&status=success&per_page=1")["workflow_runs"]
+              if runs:
+                  jobs = get("runs/" + str(runs[0]["id"]) + "/jobs")["jobs"]
+                  previous = "down" if any(s["name"] == "Outage confirmed" and s["conclusion"] == "success"
+                                           for j in jobs for s in j["steps"]) else "up"
+          except Exception:
+              print("History unavailable, alert on failure")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("state=" + previous, file=out)
+      - name: Notify private administrator
+        if: inputs.test_message || (steps.probe.outputs.state != steps.last.outputs.state && (steps.probe.outputs.state == 'down' || steps.last.outputs.state == 'down'))
+        env:
+          TOKEN: ${{ secrets.UPTIME_TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.UPTIME_TELEGRAM_ADMIN_ID }}
+          STATE: ${{ steps.probe.outputs.state }}
+          TEST: ${{ inputs.test_message }}
+        shell: python
+        run: |
+          import json, os, sys, time, urllib.request
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+          down = os.environ["STATE"] == "down"
+          text = "🔴 اوستا | دسترسی بیرونی به فروشگاه یا دیتابیس در سه تلاش ناموفق بود. لطفاً وضعیت سایت را بررسی کن."
+          if not down:
+              text = ("✅ اوستا | پیام تست واقعی پایش بیرونی\nاز GitHub Actions، مستقل از سرور فروشگاه ارسال شد. صفحهٔ اصلی و اتصال دیتابیس در دسترس‌اند."
+                      if os.environ.get("TEST") == "true" else "🟢 اوستا | سایت و اتصال دیتابیس دوباره از بیرون در دسترس‌اند.")
+          chat = int(os.environ["CHAT"])
+          url = "https://api.telegram.org/bot" + os.environ["TOKEN"] + "/sendMessage"
+          body = json.dumps({"chat_id":chat, "text":text}).encode()
+          for attempt in range(3):
+              try:
+                  req = urllib.request.Request(url, data=body, headers={"Content-Type":"application/json"})
+                  with urllib.request.build_opener(NoRedirect).open(req, timeout=10) as response:
+                      data = json.load(response)
+                  target = data["result"]["chat"]
+                  if data["ok"] and target["type"] == "private" and target["id"] == chat:
+                      print("Telegram accepted the private admin message")
+                      break
+              except Exception:
+                  pass
+              time.sleep(3)
+          else:
+              sys.exit("Telegram delivery failed")
+      - name: Outage confirmed
+        if: steps.probe.outputs.state == 'down'
+        run: echo "External checks failed after retries" >> "$GITHUB_STEP_SUMMARY"
