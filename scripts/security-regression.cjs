@@ -158,6 +158,45 @@ async function main() {
   const safe = (await chat(443,"برنامه نویسی تا دو میلیون"))[0];
   assert.match(safe.reply_markup.inline_keyboard[0][0].url,/plan=normal$/);
   assert.doesNotMatch(safe.text,/<a>/);
+  // Three turns, with cheaper partial matches, undocumented and contradictory warranties.
+  const warranty = {kind:"WARRANTED",days:30,coverage:"FULL"};
+  const covered = {...local, label:"ChatGPT Plus", id:"covered",variant:{...variant,warranty}};
+  const candidates = [
+    {...local,variant},
+    {...covered,id:"card",label:"Plus (Card Needed)"},
+    {...covered,id:"hiddenCard",activationTerms:"برای فعال‌سازی نیاز به کارت بانکی دارید"},
+    {...covered,id:"redeem",variant:{...aiPro.variant,warranty}},
+    {...covered,id:"conflict",label:"Plus (NW)"},
+    {...covered,id:"unknown",label:"Plus FW",variant},
+    {...covered,id:"expensive",effectivePrice:21000000},
+  ];
+  lookup = async () => [{slug:"chatgpt",name:"ChatGPT",plans:candidates}];
+  const ask = async (id,text) => (await chat(id,text))[0];
+  const plans = msg => msg.reply_markup.inline_keyboard.flat()
+    .filter(b=>b.url?.includes("?plan=")).map(b=>new URL(b.url).searchParams.get("plan"));
+  await ask(450,"برای برنامه‌نویسی با بودجه ۲ میلیون تومن چی پیشنهاد می‌دی؟");
+  await ask(450,"حساب آماده می‌خوام");
+  const noMatch = await ask(450,"کارت ندارم و حساب آماده با ضمانت میخوام");
+  assert.deepEqual(plans(noMatch), []);
+  for (const phrase of ["برنامه‌نویسی","۲٬۰۰۰٬۰۰۰","حساب آماده","بدون نیاز به کارت","ضمانت","پیدا نکردم"])
+    assert(noMatch.text.includes(phrase),phrase);
+  assert.deepEqual(plans(await ask(450,"بدون ضمانت نمی‌خوام")), []);
+  assert.deepEqual(plans(await ask(450,"تا ۳ میلیون تومان")), ["expensive"]);
+  assert.deepEqual(plans(await ask(451,"برای برنامه نویسی با گارانتی تا ۲ میلیون حساب آماده میخوام کارت ندارم")), []);
+  assert.match(await tap(451,"guide:code:2000000"),/پیدا نکردم/);
+  assert(plans(await ask(451,"الان کارت دارم")).includes("card"));
+  candidates.push(covered);
+  assert.deepEqual(plans(await ask(450,"تا ۲ میلیون تومان")), ["covered"]);
+  assert.deepEqual(plans(await ask(452,"کارت ندارم برای برنامه نویسی تا دو میلیون حساب آماده با ضمانت")),["covered"]);
+  assert.deepEqual(plans(await ask(452,"کد فعال‌سازی میخوام")),["redeem"]);
+  assert(plans(await ask(450,"ضمانت لازم نیست")).includes("starter"));
+  await tap(452,"guide:menu");
+  assert(plans(await ask(452,"برنامه نویسی تا دو میلیون")).includes("starter"));
+  candidates.push({...covered,id:"short",effectivePrice:7000000,variant:{...variant,warranty:{kind:"WARRANTED",days:7,coverage:"LOGIN"}}});
+  assert.deepEqual(plans(await ask(453,"برای برنامه نویسی، تا ۲ میلیون، حساب آماده با ضمانت ۳۰ روزه میخوام، کارت ندارم")),["covered"]);
+  assert.deepEqual(plans(await ask(453,"ضمانت حداقل ۴۵ روزه میخوام")),[]);
+  assert.deepEqual(plans(await ask(454,"برنامه نویسی تا دو میلیون حساب آماده با ضمانت کامل و بدون کارت")),["covered"]);
+  assert.deepEqual(plans(await ask(455,"برنامه نویسی تا دو میلیون حساب آماده با ضمانت کامل و بدون کارت و تحویل فوری")),["covered"]);
   lookup = beforeRanking;
   await chat(12345,"/menu");
   lookup = async () => { throw new Error("offline"); };

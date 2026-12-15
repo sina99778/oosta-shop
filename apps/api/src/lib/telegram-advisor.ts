@@ -30,20 +30,109 @@ const button = (label: string, value: string) => Markup.button.callback(label, "
 export const guide = button("راهنمای خرید با بودجه", "menu");
 const root = "https://oostaai.store/fa/products/";
 const slugPattern = /^[a-z0-9-]{1,38}$/;
-type Preference = "ACCOUNT" | "CODE" | "NO_CARD";
-function preference(text: string): Preference | undefined {
-  if (/بدون کارت|کارت ندارم/.test(text)) return "NO_CARD";
-  if (/(?:حساب|اکانت) آماده/.test(text) && !/نمی ?خوا/.test(text)) return "ACCOUNT";
-  if (/کد فعال ?سازی/.test(text) && !/نمی ?خوا/.test(text)) return "CODE";
-  return undefined;
+type Preferences = {
+  fulfillment?: "ACCOUNT" | "CODE";
+  noCard?: boolean;
+  minWarrantyDays?: number;
+  warranty?: "ANY" | "FULL";
+  access?: "PERSONAL" | "SHARED" | "TEAM";
+  automatic?: boolean;
+};
+
+const warrantyTerm = /(?:ضمانت|گارانتی)(?: کامل)?\s+(?:حداقل\s+)?([۰-۹٠-٩0-9]{1,4})\s*روزه?/;
+
+// Only explicitly mentioned dimensions change. Undefined clears a previous requirement.
+function preferenceChanges(text: string): Preferences {
+  const change: Preferences = {};
+  if (
+    /بدون (?:نیاز به )?کارت|کارت(?: بانکی| اعتباری| بین المللی)? ندارم|کارت (?:نخواد|نخواهد|لازم نباشه)/.test(
+      text,
+    )
+  )
+    change.noCard = true;
+  else if (/کارت(?: بانکی| اعتباری| بین المللی)? دارم|کارت مهم نیست/.test(text))
+    change.noCard = false;
+
+  if (/(?:حساب|اکانت) آماده/.test(text) && !/(?:حساب|اکانت) آماده نمی ?خوا/.test(text))
+    change.fulfillment = "ACCOUNT";
+  else if (/کد فعال ?سازی/.test(text) && !/کد فعال ?سازی نمی ?خوا/.test(text))
+    change.fulfillment = "CODE";
+  else if (/روش (?:تحویل|فعال ?سازی) (?:فرقی نداره|مهم نیست)/.test(text))
+    change.fulfillment = undefined;
+
+  const normalized = text.replace(/گارانتی/g, "ضمانت");
+  if (
+    /بدون ضمانت (?:نمی ?خوا|نباش)|ضمانت (?:داشته باش|می ?خوا|ضروری|الزامی|مهمه|لازمه)|ضمانت دار|با ?ضمانت/.test(
+      normalized,
+    )
+  )
+    change.warranty = /ضمانت کامل/.test(normalized) ? "FULL" : "ANY";
+  else if (
+    /ضمانت (?:لازم نیست|مهم نیست|نمی ?خوا)|بدون ضمانت (?:هم )?(?:قبول|باشه|اوکی|اشکال نداره|مشکلی ندار)/.test(
+      normalized,
+    )
+  )
+    change.warranty = undefined;
+  else if (/ضمانت/.test(normalized) && !/بدون ضمانت/.test(normalized))
+    change.warranty = /ضمانت کامل/.test(normalized) ? "FULL" : "ANY";
+
+  const days = text.match(warrantyTerm)?.[1];
+  if (change.warranty && days)
+    change.minWarrantyDays = Number(days.replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) % 16)));
+  if ("warranty" in change && !change.warranty) change.minWarrantyDays = undefined;
+
+  if (/اختصاصی|شخصی/.test(text)) change.access = "PERSONAL";
+  else if (/اشتراکی/.test(text) && !/اشتراکی نمی ?خوا/.test(text)) change.access = "SHARED";
+  else if (/تیمی/.test(text) && !/تیمی نمی ?خوا/.test(text)) change.access = "TEAM";
+  else if (/نوع دسترسی (?:فرقی نداره|مهم نیست)/.test(text)) change.access = undefined;
+  if (/تحویل (?:خودکار|آنی|فوری)/.test(text)) change.automatic = true;
+  else if (/تحویل دستی هم|زمان تحویل مهم نیست/.test(text)) change.automatic = false;
+  return change;
 }
+
+function requestedFeatures(pref: Preferences) {
+  return [
+    pref.fulfillment === "ACCOUNT"
+      ? "حساب آماده"
+      : pref.fulfillment === "CODE"
+        ? "کد فعال‌سازی"
+        : "",
+    pref.access ? { PERSONAL: "اختصاصی", SHARED: "اشتراکی", TEAM: "تیمی" }[pref.access] : "",
+    pref.noCard ? "بدون نیاز به کارت" : "",
+    pref.warranty === "FULL" ? "با ضمانت کامل" : pref.warranty ? "با ضمانت" : "",
+    pref.minWarrantyDays ? "حداقل " + num(pref.minWarrantyDays) + " روز پوشش" : "",
+    pref.automatic ? "تحویل خودکار" : "",
+  ].filter(Boolean);
+}
+
+function matches(x: Offer, pref: Preferences) {
+  const v = x.plan.variant;
+  if (pref.noCard && x.card) return false;
+  if (pref.fulfillment && v?.fulfillment !== pref.fulfillment) return false;
+  if (pref.access && v?.access !== pref.access) return false;
+  if (pref.automatic && (x.inquiry || v?.delivery !== "AUTOMATIC")) return false;
+  if (pref.warranty) {
+    const w = v?.warranty;
+    if (
+      w?.kind !== "WARRANTED" ||
+      !(w.days >= (pref.minWarrantyDays || 1)) ||
+      (w.coverage !== "LOGIN" && w.coverage !== "FULL") ||
+      noWarranty.test(x.plan.label) ||
+      /بدون (?:ضمانت|گارانتی)|فاقد (?:ضمانت|گارانتی)/.test(x.plan.label)
+    )
+      return false;
+    if (pref.warranty === "FULL" && w.coverage !== "FULL") return false;
+  }
+  return true;
+}
+
 const pending = new Map<
   number,
-  { key?: string; budget?: number; until: number; preference?: Preference }
+  { key?: string; budget?: number; until: number; preferences?: Preferences }
 >();
-function remember(id: number, key?: string, budget?: number, preference?: Preference) {
+function remember(id: number, key?: string, budget?: number, preferences?: Preferences) {
   if (pending.size >= 2000) pending.delete(pending.keys().next().value!);
-  pending.set(id, { key, budget, preference, until: Date.now() + 600000 });
+  pending.set(id, { key, budget, preferences, until: Date.now() + 600000 });
 }
 export function clearGuide(id: number) {
   pending.delete(id);
@@ -134,9 +223,14 @@ function offer(p: Product, plan: Plan, now: number) {
   if (!Number.isFinite(total) || total <= 0) return [];
   const inquiry =
     plan.quoteRequired && (!plan.supplierCheckoutEligible || plan.supplierInquiryOnly);
-  const card = /(?<!\bno\s)(?<!\bnot\s)\b(?:needs?\s+card|card\s+(?:needed|required))\b/i.test(
-    plan.label,
-  );
+  const terms = [plan.label, plan.activationTerms]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\u200c/g, " ");
+  const card =
+    /(?<!\bno\s)(?<!\bnot\s)\b(?:needs?|requires?)\s+(?:a\s+)?(?:(?:credit|debit|bank)\s+)?card\b|(?<!\bno\s)(?<!\bnot\s)\bcard\s+(?:needed|required)\b|(?<!بدون )نیاز(?:مند| به) کارت(?![^.،\n]{0,20}(?:نیست|ندار))|کارت(?: بانکی| اعتباری)? (?:الزامی|لازم است)/i.test(
+      terms,
+    );
   return [{ p, plan, total, inquiry, card }];
 }
 
@@ -345,7 +439,7 @@ async function show(
   key: string,
   limit: number,
   lookup: CatalogLookup,
-  preference?: Preference,
+  preferences: Preferences,
 ) {
   const product = key.startsWith("p-");
   const task = product ? null : tasks[key as Task];
@@ -361,11 +455,7 @@ async function show(
         .flatMap((plan) => offer(p, plan, now)),
     )
     .filter((x) => x.total <= limit)
-    .filter(
-      (x) =>
-        !preference ||
-        (preference === "NO_CARD" ? !x.card : x.plan.variant?.fulfillment === preference),
-    )
+    .filter((x) => matches(x, preferences))
     .sort(
       (a, b) =>
         Number(a.inquiry) - Number(b.inquiry) ||
@@ -402,9 +492,19 @@ async function show(
   const cap = Number.isFinite(limit) ? " تا " + num(limit) + " تومان" : "";
   if (!picks.length) {
     await ctx.reply(
-      "با این شرایط پلن موجود با قیمت معتبر" +
-        cap +
-        " پیدا نکردم. برای انتخاب دوباره روی راهنمای خرید بزن.",
+      [
+        "برای " +
+          (task ? task[0] : (products[0]?.name ?? "این محصول")) +
+          cap +
+          "، فعلاً پلنی پیدا نکردم که همهٔ شرایطت را داشته باشد.",
+        requestedFeatures(preferences).join(" · "),
+        preferences.warranty ? "فقط ضمانتی را حساب کردم که مدت و نوع پوشش آن مشخص باشد." : "",
+        preferences.warranty
+          ? "اگر ضمانت برایت ضروری است، می‌توانی بودجه را تغییر بدهی یا از پشتیبانی بپرسی. اگر نه، بنویس «ضمانت لازم نیست»."
+          : "می‌توانی بودجه را تغییر بدهی یا برای بررسی موجودی از پشتیبانی بپرسی.",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       Markup.inlineKeyboard([
         [button("تغییر بودجه", key), guide],
         [Markup.button.url("پشتیبانی", "https://oostaai.store/fa/p/contact")],
@@ -433,6 +533,11 @@ async function show(
         (task ? "انتخاب‌های من" + cap : "مقایسهٔ پلن‌های " + html(picks[0]!.p.name) + cap) +
         "</b>",
       picks.map(detail).join("\n\n"),
+      ...(preferences.noCard
+        ? [
+            "در مشخصات این گزینه‌ها نیازی به کارت ذکر نشده. پیش از پرداخت، شرایط فعال‌سازی را تأیید کن.",
+          ]
+        : []),
       picks.some((x) => x.plan.quoteRequired)
         ? "قیمت‌ها برای کل دوره‌اند. مبلغ نهایی را در سایت بررسی کن."
         : "مبلغ‌ها برای کل دوره‌اند. پیش از پرداخت، شرایط پلن را بررسی کن.",
@@ -467,10 +572,12 @@ export async function advise(
   const reset = /^\/(?:guide|start|menu|shop)(?:@\w+)?$/.test(text);
   let key: string | undefined;
   let amount: number | null | undefined;
-  const requested = !callback && !reset ? preference(text) : undefined;
-  const pref =
-    requested ??
-    (!reset && (!callback || !text.startsWith("guide:menu")) ? state?.preference : undefined);
+  const changes = callback || reset ? {} : preferenceChanges(text);
+  if (state?.preferences?.warranty === "FULL" && changes.warranty === "ANY")
+    changes.warranty = "FULL";
+  const requested = Object.keys(changes).length > 0;
+  const pref: Preferences =
+    reset || (callback && text === "guide:menu") ? {} : { ...state?.preferences, ...changes };
   if (callback) {
     const m = text.match(/^guide:(menu|[a-z]+|p-[a-z0-9-]{1,38})(?::(all|\d{1,10}))?$/);
     if (!m) return true;
@@ -502,7 +609,9 @@ export async function advise(
     )
       return false;
     key = named ? "p-" + named : (topic ?? state?.key);
-    amount = /بدون (سقف|محدودیت)/.test(query) ? Infinity : readBudget(query);
+    amount = /بدون (سقف|محدودیت)/.test(query)
+      ? Infinity
+      : readBudget(query.replace(warrantyTerm, " "));
     if (amount === undefined && key && state?.budget && (topic || named || requested))
       amount = state.budget;
     if (amount === undefined && named && /مقایسه|تفاوت/.test(text)) amount = Infinity;
