@@ -100,7 +100,7 @@ async function main() {
   const choice = JSON.stringify(await chat(321,"۸۵۰٬۰۰۰"));
   assert.match(choice,/بدون ضمانت/);
   assert.match(choice,/chatgpt\?plan=starter/);
-  assert.doesNotMatch(choice, /business|expired|disabled|unknown|paid/);
+  assert.doesNotMatch(choice, /plan=(?:business|expired|disabled|unknown|paid)/);
   const compare = JSON.stringify(await chat(322,"مقایسه پلن جیپیتی تا ۱٫۲ میلیون تومان"));
   assert.match(compare,/plan=business/);
   assert.match(compare,/تخمینی/);
@@ -127,6 +127,38 @@ async function main() {
   }
   assert.equal(readBudget("٢ میلیون"),2000000);
   assert.equal(readBudget("۲ و نیم میلیون"),2500000);
+  const beforeRanking = lookup;
+  const variant = { access: "PERSONAL", fulfillment: "ACCOUNT", delivery: "AUTOMATIC", warranty: {kind:"NONE"} };
+  const aiPro = { ...local, id:"gemini90", label:"CDK GOOGLE AI PRO 3M", durationDays:90,
+    variant:{...variant,fulfillment:"CODE"} };
+  lookup = async () => [
+    {slug:"chatgpt",name:"ChatGPT",plans:[{...local,variant}]},
+    {slug:"gemini",name:"Gemini",plans:[aiPro,{...aiPro,id:"xiaomi",label:"Xiaomi Gemini Pro CDK 3 months no warranty",effectivePrice:11000000}]},
+  ];
+  const rec = (await chat(441,"برنامه نویسی تا ۲ میلیون تومان"))[0];
+  assert.match(rec.text,/پیشنهاد.*Gemini AI Pro/);
+  assert.match(rec.text,/۶۰ روز بیشتر/);
+  assert.match(rec.text,/کد فعال‌سازی/);
+  assert.match(rec.text,/حساب آماده/);
+  assert.doesNotMatch(rec.text,/CDK|1M|Warrnaty|Xiaomi|3M/);
+  assert.match(rec.reply_markup.inline_keyboard[0][0].url,/gemini\?plan=gemini90$/);
+  assert.match(rec.reply_markup.inline_keyboard[1][0].text,/ChatGPT Plus/);
+  const ready = (await chat(441,"حساب آماده می‌خوام"))[0];
+  assert.match(ready.text,/پیشنهاد من <b>ChatGPT Plus/);
+  assert.match(ready.text,/۲٬۰۰۰٬۰۰۰/);
+  assert.doesNotMatch(JSON.stringify(ready),/gemini90/);
+  assert.match(JSON.stringify(await chat(441,"کد فعال سازی می‌خوام")),/gemini90/);
+  const variants = (await chat(442,"مقایسه جمنای"))[0];
+  assert.match(variants.text,/شیائومی/);
+  assert.match(variants.text,/بدون ضمانت/);
+  lookup = async () => [{slug:"chatgpt",name:"ChatGPT",plans:[
+    {...local,label:"<a> Test & Plan",id:"normal",variant},
+    {...aiPro,id:"card",label:"Gemini Plus 12M (Card Needed)",effectivePrice:100000},
+  ]}];
+  const safe = (await chat(443,"برنامه نویسی تا دو میلیون"))[0];
+  assert.match(safe.reply_markup.inline_keyboard[0][0].url,/plan=normal$/);
+  assert.doesNotMatch(safe.text,/<a>/);
+  lookup = beforeRanking;
   await chat(12345,"/menu");
   lookup = async () => { throw new Error("offline"); };
   assert.match(await tap(321,"guide:code:all"), /دریافت قیمت ممکن نشد/);

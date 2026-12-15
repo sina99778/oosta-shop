@@ -30,10 +30,20 @@ const button = (label: string, value: string) => Markup.button.callback(label, "
 export const guide = button("راهنمای خرید با بودجه", "menu");
 const root = "https://oostaai.store/fa/products/";
 const slugPattern = /^[a-z0-9-]{1,38}$/;
-const pending = new Map<number, { key?: string; budget?: number; until: number }>();
-function remember(id: number, key?: string, budget?: number) {
+type Preference = "ACCOUNT" | "CODE" | "NO_CARD";
+function preference(text: string): Preference | undefined {
+  if (/بدون کارت|کارت ندارم/.test(text)) return "NO_CARD";
+  if (/(?:حساب|اکانت) آماده/.test(text) && !/نمی ?خوا/.test(text)) return "ACCOUNT";
+  if (/کد فعال ?سازی/.test(text) && !/نمی ?خوا/.test(text)) return "CODE";
+  return undefined;
+}
+const pending = new Map<
+  number,
+  { key?: string; budget?: number; until: number; preference?: Preference }
+>();
+function remember(id: number, key?: string, budget?: number, preference?: Preference) {
   if (pending.size >= 2000) pending.delete(pending.keys().next().value!);
-  pending.set(id, { key, budget, until: Date.now() + 600000 });
+  pending.set(id, { key, budget, preference, until: Date.now() + 600000 });
 }
 export function clearGuide(id: number) {
   pending.delete(id);
@@ -41,7 +51,9 @@ export function clearGuide(id: number) {
 
 function choices(budget?: number) {
   const keys = Object.keys(tasks) as Task[];
-  const items = keys.map((k) => button(tasks[k][0], k + (budget ? ":" + budget : "")));
+  const items = keys.map((k) =>
+    button(tasks[k][0], k + (budget === Infinity ? ":all" : budget ? ":" + budget : "")),
+  );
   return Markup.inlineKeyboard(items, { columns: 2 });
 }
 
@@ -135,27 +147,81 @@ function duration(plan: Plan) {
     : plan.durationDays;
 }
 
-const purpose: Record<Task, string> = {
-  code: "برای توضیح خطا و بازبینی کد، دستیار گفت‌وگویی مناسب است. برای کار در ویرایشگر، سازگاری پلن با ابزار کدنویسی‌ات را بررسی کن.",
-  write: "برای ترجمه و بازنویسی، نمونه‌ای از متن و لحن موردنظرت را به دستیار بده.",
-  research: "برای تحقیق، امکان جست‌وجو و ارجاع به منابع را در پلن بررسی کن.",
-  photo: "برای ساخت تصویر، تعداد خروجی و محدودیت ویرایش را با مصرفت بسنج.",
-  video: "برای ویدئو، اعتبار هر خروجی و طول کلیپ را در نظر بگیر.",
-  auto: "برای کارهای چندمرحله‌ای، میزان اعتبار مصرفی هر اجرا را بررسی کن.",
+const purposes: Record<Task, string> = {
+  code: "برای پیدا کردن خطا و بازبینی کد",
+  write: "برای نوشتن، بازنویسی و ترجمه",
+  research: "برای جست‌وجو و جمع‌بندی منابع",
+  photo: "برای ساخت و ویرایش تصویر",
+  video: "برای ساخت ویدئو",
+  auto: "برای خودکارسازی کارهای چندمرحله‌ای",
 };
+const noWarranty = /\b(?:non?|without)\s+warr(?:an|na)ty\b|\(NW\)/i;
+const warrantyTime =
+  /\b(?:warranty\s+(\d+)\s*(days?|d|hours?|h)|(\d+)\s*(days?|d|hours?|h)\s+(?:hold\s+)?warranty)\b/i;
+const fullWarranty = /\bfull warranty\b|\bFW\b/i;
+const html = (s: string) =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-function detail({ p, plan, total, card, inquiry }: Offer, index: number) {
+function planName({ p, plan }: Offer) {
+  // Drop only attributes repeated in the details. Preserve quotas, editions and restrictions.
+  const label = plan.label
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\bchat\s*gpt\b/gi, "ChatGPT")
+    .replace(/\b(?:CDK\s+)?google ai pro\b/gi, "Gemini AI Pro")
+    .replace(/\bxiaomi gemini pro\b/gi, "Gemini Pro (نسخهٔ شیائومی)")
+    .replace(
+      /\b(gemini|claude|grok|manus|perplexity|cursor|genspark|kimi|krea|plus|pro|ultra|max|business|team|basic)\b/gi,
+      (word) => word[0]!.toUpperCase() + word.slice(1).toLowerCase(),
+    )
+    .replace(/\bminimax\b/gi, "MiniMax")
+    .replace(noWarranty, "")
+    .replace(warrantyTime, "")
+    .replace(fullWarranty, "")
+    .replace(/\blink\b/gi, "لینک فعال‌سازی")
+    .replace(/\bslot\b/gi, "")
+    .replace(/\b(\d+)\s+th\s*ng\b/gi, "")
+    .replace(/\s+-\s+\(/g, " (")
+    .replace(/\)x(\d+)/gi, ") ×$1")
+    .replace(/\bveo3\b/gi, "Veo 3")
+    .replace(/\bflow\b/gi, "Flow")
+    .replace(/(?<!\bno\s)(?<!\bnot\s)\b(?:needs?\s+card|card\s+(?:needed|required))\b/gi, "")
+    .replace(/\bCDK\b/gi, plan.variant?.fulfillment === "CODE" ? "" : "کد فعال‌سازی")
+    .replace(/\brenewable\b/gi, "قابل تمدید")
+    .replace(/\bredeem\b/gi, plan.variant?.fulfillment === "CODE" ? "" : "فعال‌سازی")
+    .replace(/\bcredit(s)?\b/gi, "اعتبار")
+    .replace(
+      /\b(\d+)\s*(?:months?|m|years?|y|days?|d)\b(?!\s*(?:credit|اعتبار|warranty))/gi,
+      (match: string, n: string, offset: number, full: string) => {
+        if (!duration(plan) || /warranty\s*$/i.test(full.slice(0, offset))) return match;
+        const days = duration(plan)!;
+        const count = Number(n);
+        return (
+          /(year|y)$/i.test(match)
+            ? days === count * 365
+            : /(months?|m)$/i.test(match)
+              ? days === count * 30 || (count === 12 && days === 365)
+              : days === count
+        )
+          ? ""
+          : match;
+      },
+    )
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s·,–-]+|[\s·,–-]+$/g, "")
+    .slice(0, 85);
+  if (!label || /th\s*ng\s+warranty/i.test(label)) return p.name;
+  return label.toLowerCase().includes(p.name.toLowerCase()) ||
+    p.name.toLowerCase().startsWith(label.split(" ")[0]!.toLowerCase() + " ")
+    ? label
+    : p.name + " · " + label;
+}
+
+function detail(x: Offer, index: number) {
+  const { plan, total, card, inquiry } = x;
   const v = plan.variant;
   const days = duration(plan);
-  const label = /th\s*ng\s+warranty/i.test(plan.label)
-    ? p.name
-    : plan.label
-        .replace(/[\r\n]+/g, " ")
-        .replace(/\bchatgpt\b/gi, "ChatGPT")
-        .replace(/\b(?:non?|without)\s+warr(?:an|na)ty\b|\(NW\)/gi, "بدون ضمانت")
-        .replace(/\b(?:need[s]? card|card needed)\b/gi, "نیازمند کارت")
-        .slice(0, 90);
-  const facts = [days ? num(days) + " روز" : "مدت را تأیید کن"];
+  const facts = [days ? num(days) + " روز" : "مدت نیاز به تأیید دارد"];
   if (v) {
     facts.push({ PERSONAL: "اختصاصی", TEAM: "تیمی", SHARED: "اشتراکی" }[v.access]);
     facts.push(
@@ -163,7 +229,7 @@ function detail({ p, plan, total, card, inquiry }: Offer, index: number) {
         v.fulfillment
       ],
     );
-    if (v.warranty.kind === "WARRANTED")
+    if (v.warranty.kind === "WARRANTED" && !noWarranty.test(plan.label))
       facts.push(
         "ضمانت " +
           (v.warranty.coverage === "LOGIN" ? "ورود " : "") +
@@ -171,24 +237,116 @@ function detail({ p, plan, total, card, inquiry }: Offer, index: number) {
           " روزه",
       );
   }
+  const cover = plan.label.match(warrantyTime);
+  if (/\bslot\b/i.test(plan.label)) facts.push("عضویت در فضای تیمی");
+  if (noWarranty.test(plan.label)) facts.push("بدون ضمانت");
+  else if (v?.warranty.kind !== "WARRANTED") {
+    if (cover)
+      facts.push(
+        "ضمانت اعلامی " +
+          num(Number(cover[1] ?? cover[3])) +
+          (/^h/i.test(cover[2] ?? cover[4]!) ? " ساعته" : " روزه"),
+      );
+    else if (fullWarranty.test(plan.label)) facts.push("ضمانت طبق شرایط پلن");
+  }
   if (card) facts.push("نیازمند کارت");
   if (inquiry) facts.push("فقط استعلام");
-  else if (v) facts.push(v.delivery === "AUTOMATIC" ? "تحویل خودکار" : "تحویل دستی");
-  const title = label.toLowerCase().includes(p.name.toLowerCase()) ? label : p.name + " · " + label;
+  else if (v?.delivery === "MANUAL") facts.push("تحویل دستی");
   return (
+    "<b>" +
     num(index + 1) +
     ") " +
-    title +
-    "\n" +
+    html(planName(x)) +
+    "</b>\n" +
     facts.join(" · ") +
     "\n" +
-    (plan.quoteRequired ? "تخمینی " : "") +
     num(total) +
-    " تومان"
+    " تومان" +
+    (plan.quoteRequired ? " (تخمینی)" : "")
   );
 }
 
-async function show(ctx: Context, key: string, limit: number, lookup: CatalogLookup) {
+function recommendation(task: Task | null, picks: Offer[]) {
+  const a = picks[0]!,
+    b = picks[1];
+  const name = html(planName(a));
+  const lead = task ? purposes[task] : "بین این پلن‌ها";
+  const opening = a.inquiry
+    ? lead + "، اول قیمت و موجودی <b>" + name + "</b> را از پشتیبانی بپرس."
+    : lead +
+      "، " +
+      (a.card ? "اگر کارت لازم را داری، " : "") +
+      "پیشنهاد من <b>" +
+      name +
+      "</b> است.";
+  const reasons: string[] = [];
+  const days = duration(a.plan),
+    other = b && duration(b.plan);
+  if (b && days && other && days > other && a.total === b.total) {
+    reasons.push(
+      "با همان هزینهٔ " +
+        html(planName(b)) +
+        "، " +
+        num(days - other) +
+        " روز بیشتر فرصت داری" +
+        (task
+          ? {
+              code: " روی پروژه‌هایت کار کنی.",
+              write: " متن‌هایت را مرحله‌به‌مرحله بازنویسی کنی.",
+              research: " منابع پروژه‌ات را بررسی کنی.",
+              photo: " طرح‌های مختلف را امتحان کنی.",
+              video: " روی کلیپ‌هایت کار کنی.",
+              auto: " کارهای تکراری‌ات را خودکار کنی.",
+            }[task]
+          : " از اشتراکت استفاده کنی."),
+    );
+  } else if (b && a.total < b.total) {
+    reasons.push("برای کل دوره " + num(b.total - a.total) + " تومان کمتر از گزینهٔ دوم می‌پردازی.");
+    if (days && other && days !== other)
+      reasons.push(
+        "گزینهٔ " +
+          (days > other ? "اول" : "دوم") +
+          " " +
+          num(Math.abs(days - other)) +
+          " روز بیشتر اعتبار دارد.",
+      );
+  } else if (b && b.inquiry && !a.inquiry) {
+    reasons.push("می‌توانی مستقیم سفارش بدهی، ولی گزینهٔ دوم به استعلام نیاز دارد.");
+  } else if (b && b.card && !a.card) {
+    reasons.push("برای گزینهٔ دوم باید کارت داشته باشی.");
+  } else if (!b && days) {
+    reasons.push("این پلن " + num(days) + " روز اعتبار دارد و در محدودهٔ انتخابت است.");
+  }
+  if (task === "code" && a.p.slug === "cursor")
+    reasons.push("اگر دوست داری در همان ویرایشگر روی کدت کار کنی، این انتخاب برایت مناسب است.");
+  if (task === "research" && a.p.slug === "perplexity")
+    reasons.push("برای دنبال کردن منبع هر پاسخ و بررسی مقاله‌ها انتخاب مناسبی است.");
+  const mode = a.plan.variant?.fulfillment;
+  if (mode === "CODE") {
+    reasons.push("قبل از خرید، سازگاری کد فعال‌سازی با حسابت را بررسی کن.");
+    if (b?.plan.variant?.fulfillment === "ACCOUNT")
+      reasons.push(
+        "\n\nاگر ترجیح می‌دهی حساب آماده بگیری، <b>" +
+          html(planName(b)) +
+          "</b> برایت راحت‌تر است.",
+      );
+  } else if (mode === "ACCOUNT") {
+    reasons.push("حساب آماده می‌گیری و لازم نیست اشتراک را روی حساب خودت فعال کنی.");
+  } else if (mode === "UPGRADE")
+    reasons.push("اگر می‌خواهی روی حساب فعلی‌ات بمانی، این پلن همان حساب را ارتقا می‌دهد.");
+  else if (mode === "INVITE") reasons.push("دسترسی این پلن با دعوت‌نامه فعال می‌شود.");
+  if (!reasons.length)
+    reasons.push("از بین گزینه‌های موجود، هزینهٔ کل و شرایط فعال‌سازی را در اولویت گذاشتم.");
+  return [opening, ...reasons].join(" ").replace(/ +\n/g, "\n");
+}
+
+async function show(
+  ctx: Context,
+  key: string,
+  limit: number,
+  lookup: CatalogLookup,
+  preference?: Preference,
+) {
   const product = key.startsWith("p-");
   const task = product ? null : tasks[key as Task];
   if (!task && (!product || !slugPattern.test(key.slice(2)))) return;
@@ -203,11 +361,17 @@ async function show(ctx: Context, key: string, limit: number, lookup: CatalogLoo
         .flatMap((plan) => offer(p, plan, now)),
     )
     .filter((x) => x.total <= limit)
+    .filter(
+      (x) =>
+        !preference ||
+        (preference === "NO_CARD" ? !x.card : x.plan.variant?.fulfillment === preference),
+    )
     .sort(
       (a, b) =>
         Number(a.inquiry) - Number(b.inquiry) ||
         Number(a.card) - Number(b.card) ||
-        a.total - b.total,
+        a.total - b.total ||
+        (duration(b.plan) ?? 0) - (duration(a.plan) ?? 0),
     );
   const picks: Offer[] = [];
   if (task) {
@@ -218,12 +382,29 @@ async function show(ctx: Context, key: string, limit: number, lookup: CatalogLoo
   }
   for (const x of options) {
     if (picks.length === 3) break;
-    if (!picks.includes(x)) picks.push(x);
+    if (task && picks.length >= 2 && picks[0]!.p.slug !== picks[1]!.p.slug) break;
+    if (picks.includes(x)) continue;
+    if (
+      task &&
+      x.plan.variant &&
+      picks.some(
+        (y) =>
+          y.p.slug === x.p.slug &&
+          y.total <= x.total &&
+          y.plan.variant?.fulfillment === x.plan.variant?.fulfillment &&
+          y.plan.variant?.access === x.plan.variant?.access &&
+          duration(y.plan) === duration(x.plan),
+      )
+    )
+      continue;
+    picks.push(x);
   }
   const cap = Number.isFinite(limit) ? " تا " + num(limit) + " تومان" : "";
   if (!picks.length) {
     await ctx.reply(
-      "پلن موجود با قیمت معتبر" + cap + " پیدا نکردم. بودجه را تغییر بده یا از پشتیبانی بپرس.",
+      "با این شرایط پلن موجود با قیمت معتبر" +
+        cap +
+        " پیدا نکردم. برای انتخاب دوباره روی راهنمای خرید بزن.",
       Markup.inlineKeyboard([
         [button("تغییر بودجه", key), guide],
         [Markup.button.url("پشتیبانی", "https://oostaai.store/fa/p/contact")],
@@ -231,55 +412,12 @@ async function show(ctx: Context, key: string, limit: number, lookup: CatalogLoo
     );
     return;
   }
-  const rows = picks.map(({ p, plan, inquiry }, i) => [
+  const rows = picks.map((x, i) => [
     Markup.button.url(
-      num(i + 1) + (inquiry ? " · استعلام " : " · خرید ") + p.name.slice(0, 32),
-      root + p.slug + "?plan=" + encodeURIComponent(plan.id),
+      num(i + 1) + (x.inquiry ? " · استعلام " : " · خرید ") + planName(x).slice(0, 42),
+      root + x.p.slug + "?plan=" + encodeURIComponent(x.plan.id),
     ),
   ]);
-  const title = task ? "پیشنهاد برای " + task[0] : "مقایسهٔ پلن‌های " + picks[0]!.p.name;
-  const [a, b] = picks;
-  const notes: string[] = [];
-  if (a && b) {
-    if (a.total !== b.total)
-      notes.push(
-        "گزینهٔ " +
-          (a.total < b.total ? "۱" : "۲") +
-          " نسبت به گزینهٔ " +
-          (a.total < b.total ? "۲" : "۱") +
-          "، " +
-          num(Math.abs(a.total - b.total)) +
-          " تومان کمتر هزینه دارد.",
-      );
-    const daysA = duration(a.plan);
-    const daysB = duration(b.plan);
-    if (daysA && daysB && daysA !== daysB)
-      notes.push(
-        "مدت گزینهٔ " +
-          (daysA > daysB ? "۱" : "۲") +
-          "، " +
-          num(Math.abs(daysA - daysB)) +
-          " روز بیشتر از گزینهٔ " +
-          (daysA > daysB ? "۲" : "۱") +
-          " است.",
-      );
-    if (
-      a.plan.variant?.fulfillment !== b.plan.variant?.fulfillment &&
-      [a, b].some((x) => x.plan.variant?.fulfillment === "CODE")
-    )
-      notes.push(
-        "کد فعال‌سازی را باید روی حساب سازگار وارد کنی. پیش از خرید کد، شرایط حسابت را بررسی کن.",
-      );
-    if (a.plan.variant?.access !== b.plan.variant?.access && a.plan.variant && b.plan.variant) {
-      notes.push(
-        "در پلن اختصاصی حساب برای خودت است. در پلن تیمی یا اشتراکی شرایط دسترسی را در سایت بخوان.",
-      );
-    }
-  }
-  if (picks.some((x) => x.inquiry))
-    notes.push("برای گزینه‌های استعلامی، ابتدا قیمت و امکان تهیه را با پشتیبانی چک کن.");
-  if (picks.some((x) => x.card))
-    notes.push("اگر کارت لازم را نداری، قبل از خرید شرایط فعال‌سازی را بررسی کن.");
   const compare = task
     ? [...new Set(picks.map((x) => x.p.slug))].map((slug) => [
         button(
@@ -290,13 +428,20 @@ async function show(ctx: Context, key: string, limit: number, lookup: CatalogLoo
     : [];
   await ctx.reply(
     [
-      title + cap,
-      ...(task ? [purpose[key as Task]] : []),
+      recommendation(task ? (key as Task) : null, picks),
+      "<b>" +
+        (task ? "انتخاب‌های من" + cap : "مقایسهٔ پلن‌های " + html(picks[0]!.p.name) + cap) +
+        "</b>",
       picks.map(detail).join("\n\n"),
-      ...notes,
-      "مبلغ برای کل دوره است. قیمت و موجودی نهایی را قبل از پرداخت در سایت بررسی کن.",
+      picks.some((x) => x.plan.quoteRequired)
+        ? "قیمت‌ها برای کل دوره‌اند. مبلغ نهایی را در سایت بررسی کن."
+        : "مبلغ‌ها برای کل دوره‌اند. پیش از پرداخت، شرایط پلن را بررسی کن.",
     ].join("\n\n"),
-    Markup.inlineKeyboard([...rows, ...compare, [button("تغییر بودجه", key), guide]]),
+    {
+      ...Markup.inlineKeyboard([...rows, ...compare, [button("تغییر بودجه", key), guide]]),
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+    },
   );
 }
 
@@ -322,6 +467,10 @@ export async function advise(
   const reset = /^\/(?:guide|start|menu|shop)(?:@\w+)?$/.test(text);
   let key: string | undefined;
   let amount: number | null | undefined;
+  const requested = !callback && !reset ? preference(text) : undefined;
+  const pref =
+    requested ??
+    (!reset && (!callback || !text.startsWith("guide:menu")) ? state?.preference : undefined);
   if (callback) {
     const m = text.match(/^guide:(menu|[a-z]+|p-[a-z0-9-]{1,38})(?::(all|\d{1,10}))?$/);
     if (!m) return true;
@@ -340,9 +489,12 @@ export async function advise(
           : /کرسر|cursor/.test(query)
             ? "cursor"
             : undefined;
-    const hint = /بودجه|پیشنهاد|راهنما|مقایسه|تفاوت|میلیون|هزار|تومن|تومان|^\/guide/.test(text);
+    const hint = /بودجه|پیشنهاد|راهنما|مقایسه|تفاوت|بدون سقف|میلیون|هزار|تومن|تومان|^\/guide/.test(
+      text,
+    );
     if (
       !state &&
+      !requested &&
       !hint &&
       !topic &&
       !/^\d{5,}$|^[۰-۹]{5,}$/.test(text) &&
@@ -351,27 +503,28 @@ export async function advise(
       return false;
     key = named ? "p-" + named : (topic ?? state?.key);
     amount = /بدون (سقف|محدودیت)/.test(query) ? Infinity : readBudget(query);
-    if (amount === undefined && key && state?.budget && (topic || named)) amount = state.budget;
+    if (amount === undefined && key && state?.budget && (topic || named || requested))
+      amount = state.budget;
     if (amount === undefined && named && /مقایسه|تفاوت/.test(text)) amount = Infinity;
   }
   pending.delete(id);
   if (key && !key.startsWith("p-") && !Object.hasOwn(tasks, key)) return true;
   if (key && amount) {
-    remember(id, key, Number.isFinite(amount) ? amount : undefined);
-    await show(ctx, key, amount, lookup);
+    remember(id, key, amount, pref);
+    await show(ctx, key, amount, lookup, pref);
   } else if (key) {
-    remember(id, key);
+    remember(id, key, undefined, pref);
     await ctx.reply(
       (amount === null ? "مبلغ را متوجه نشدم. " : "") +
         "بودجهٔ کل خریدت چند تومان است؟ مثلاً ۸۵۰۰۰۰ یا ۱٫۵ میلیون. فقط مبلغ را بفرست.",
       prices(key),
     );
   } else {
-    remember(id, undefined, amount && Number.isFinite(amount) ? amount : undefined);
+    remember(id, undefined, amount && Number.isFinite(amount) ? amount : undefined, pref);
     await ctx.reply(
       (amount === null ? "مبلغ نامعتبر بود. " : "") +
         "برای چه کاری اشتراک می‌خواهی؟" +
-        (amount ? " سقف خرید: " + num(amount) + " تومان" : "") +
+        (amount && Number.isFinite(amount) ? " سقف خرید: " + num(amount) + " تومان" : "") +
         "\nمی‌توانی بنویسی «برای برنامه‌نویسی تا ۲ میلیون تومان» یا نام یک محصول را بفرستی. رمز یا اطلاعات کارت نفرست.",
       Markup.inlineKeyboard([
         ...choices(amount ?? undefined).reply_markup.inline_keyboard,
