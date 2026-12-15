@@ -1,5 +1,5 @@
-// Telegram admin bot (Telegraf). Disabled unless TELEGRAM_BOT_TOKEN and
-// TELEGRAM_ADMIN_ID are set. Access is restricted strictly to the admin id.
+// Only public product navigation is available outside the private admin chat.
+import { storeReply } from "./lib/telegram-store";
 // Features: stats, recent orders, and on-demand + scheduled encrypted backups.
 
 import { Telegraf, Markup, type Context } from "telegraf";
@@ -54,6 +54,8 @@ let backupTimer: ReturnType<typeof setInterval> | undefined;
 let backupInProgress = false;
 
 const shortcuts = {
+  today: "📋 کارهای باز",
+  shop: "🔗 لینک محصول",
   orders: "🧾 سفارش‌های اخیر",
   blu: "💳 وضعیت بلو",
   receipts: "📥 رسیدهای در انتظار",
@@ -61,6 +63,7 @@ const shortcuts = {
 };
 
 const quickKeyboard = Markup.keyboard([
+  [shortcuts.today, shortcuts.shop],
   [shortcuts.orders, shortcuts.blu],
   [shortcuts.receipts, shortcuts.tools],
 ])
@@ -609,10 +612,16 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
 
   bot = new Telegraf(token);
 
-  // Restrict every incoming update (messages AND button taps) strictly to the admin.
+  // Customers terminate here and cannot reach any management or AI handler.
   bot.use(async (ctx, next) => {
     if (ctx.from?.id !== adminId || ctx.chat?.type !== "private" || ctx.chat.id !== adminId) {
-      await ctx.reply("⛔ Unauthorized.");
+      const text = ctx.has(message("text")) ? ctx.message.text : "";
+      if (ctx.callbackQuery || Object.values(shortcuts).includes(text) ||
+          /^\/(?:orders|blu|today|lastimage)(?:@|\s|$)/i.test(text)) {
+        await ctx.reply("⛔ Unauthorized.");
+      } else if (text && ctx.chat?.type === "private" && ctx.from?.id === ctx.chat.id) {
+        if (!isMaintenance()) await storeReply(ctx, text);
+      }
       return;
     }
     if (isMaintenance()) {
@@ -624,10 +633,11 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
 
   // Global safety net: any handler error is reported to the admin instead of
   // crashing the update (Telegraf's default handler sets exitCode=1 and rethrows).
-  bot.catch(async (error, ctx) => {
-    console.error("[telegram] handler error", error);
+  bot.catch(async (_error, ctx) => {
+    console.error("[telegram] handler error");
+    if (ctx.chat?.type !== "private" || ctx.chat.id !== adminId || ctx.from?.id !== adminId) return;
     await ctx
-      .reply(`❌ ${error instanceof Error ? error.message : String(error)}`, mainMenu())
+      .reply("عملیات انجام نشد. دوباره تلاش کن.", mainMenu())
       .catch(() => {});
   });
 
@@ -635,6 +645,19 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
   bot.command(["start", "menu"], (ctx) =>
     ctx.reply("پنل مدیریت اوستا\nیکی از دکمه‌های پایین را انتخاب کن.", quickKeyboard),
   );
+  const inbox = async (ctx: Context) => {
+    const [tickets, receipts] = await Promise.all([
+      prisma.ticket.count({ where: { status: "OPEN" } }),
+      prisma.receipt.count({ where: { status: "PENDING" } }),
+    ]);
+    await ctx.reply(`پیگیری‌های اوستا\nتیکت باز: ${fmtAmount(tickets)}\nرسید در انتظار: ${fmtAmount(receipts)}`,
+      Markup.inlineKeyboard([[Markup.button.callback("مشاهدهٔ تیکت‌ها", "tickets"),
+        Markup.button.callback("بررسی رسیدها", "receipts")]]));
+  };
+  bot.command("today", inbox);
+  bot.hears(shortcuts.today, inbox);
+  bot.command(["link", "shop"], ctx => storeReply(ctx, ctx.message.text, true));
+  bot.hears(shortcuts.shop, ctx => storeReply(ctx, "", true));
   bot.command("blu", async (ctx) => ctx.reply(await bluStatusMessage(), mainMenu()));
   bot.command("orders", async (ctx) => ctx.reply(await ordersMessage(), mainMenu()));
   bot.hears(shortcuts.blu, async (ctx) => ctx.reply(await bluStatusMessage()));
@@ -1006,7 +1029,7 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
   }
 
   console.log("[telegram] starting admin bot…");
-  void bot.launch().catch((error) => console.error("[telegram] bot error", error));
+  void bot.launch().catch(() => console.error("[telegram] bot error"));
 
   const stop = (signal: string) => {
     if (backupTimer) clearInterval(backupTimer);

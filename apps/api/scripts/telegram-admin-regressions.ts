@@ -106,7 +106,7 @@ async function main() {
         .map((button: string | { text: string }) =>
           typeof button === "string" ? button : button.text,
         ),
-      ["🧾 سفارش‌های اخیر", "💳 وضعیت بلو", "📥 رسیدهای در انتظار", "⚙️ همه ابزارها"],
+      ["📋 کارهای باز", "🔗 لینک محصول", "🧾 سفارش‌های اخیر", "💳 وضعیت بلو", "📥 رسیدهای در انتظار", "⚙️ همه ابزارها"],
     );
     await command("/menu");
     assert.match(replies.at(-1) ?? "", /وضعیت بلو/);

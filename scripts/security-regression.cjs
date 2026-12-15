@@ -66,6 +66,39 @@ async function main() {
     },
   });
   assert(calls.some((c) => c.method === "sendMessage" && c.payload.text.includes("Unauthorized")));
+  const chat = async (id, text) => {
+    const start = calls.length;
+    await bot.handleUpdate({ update_id: 501, message: {
+      message_id: 501, date: 1, chat: { id, type: "private" }, from: { ...from, id }, text,
+      entities: text.startsWith("/") ? [{ type: "bot_command", offset: 0, length: text.split(" ")[0].length }] : [],
+    } });
+    return calls.slice(start).map(c => c.payload);
+  };
+  const raw = prisma.$queryRaw;
+  const find = prisma.product.findMany;
+  prisma.$queryRaw = async () => [{ id: "p", slug: "chatgpt" }];
+  prisma.product.findMany = async ({ where }) => {
+    assert.equal(where.isActive, true);
+    return [{ name: "ChatGPT", slug: "chatgpt", id: "p" }];
+  };
+  assert.match(JSON.stringify(await chat(222, "/start")), /oostaai.store\/fa\/products/);
+  assert.match(JSON.stringify(await chat(223, "خرید جیپیتی")), /products\/chatgpt/);
+  assert.match(JSON.stringify(await chat(12345, "/link ChatGPT")), /products\/chatgpt/);
+  assert.doesNotMatch(JSON.stringify(await chat(224, "/orders")), /callback_data|سفارش‌های اخیر/);
+  prisma.$queryRaw = async () => { throw new Error("PRIVATE-ERROR"); };
+  const failed = JSON.stringify(await chat(225, "Gemini"));
+  assert.match(failed, /oostaai.store/);
+  assert.doesNotMatch(failed, /PRIVATE-ERROR|callback_data/);
+  const tickets = prisma.ticket.count;
+  const receipts = prisma.receipt.count;
+  prisma.ticket.count = async () => 3;
+  prisma.receipt.count = async () => 4;
+  assert.match(JSON.stringify(await chat(12345, "/today")), /تیکت باز: ۳/);
+  assert.doesNotMatch(JSON.stringify(await chat(226, "/today")), /تیکت باز|callback_data/);
+  prisma.ticket.count = tickets;
+  prisma.receipt.count = receipts;
+  prisma.$queryRaw = raw;
+  prisma.product.findMany = find;
   for (const [index, caption] of ["do not restore", "restore"].entries()) {
     await bot.handleUpdate({
       update_id: 2 + index,
