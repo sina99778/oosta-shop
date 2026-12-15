@@ -1153,6 +1153,7 @@
   min-width: min(100%, 22rem);
 }
 .searchBox {
+  min-width: 0;
   position: relative;
   display: flex;
   flex: 1;
@@ -1164,8 +1165,11 @@
   color: var(--c-muted);
   pointer-events: none;
 }
-.searchBox input {
+.searchBox svg + input {
   padding-inline-start: 36px;
+}
+.searchBox input {
+  min-width: 0;
   border-radius: 12px;
   background: var(--c-card);
 }

@@ -8,12 +8,20 @@ process.env.TSX_TSCONFIG_PATH = require("node:path").resolve(
 require("tsx/cjs");
 const React = require("react"),
   { renderToStaticMarkup } = require("react-dom/server");
+// The badge used to sit on top of LTR digits inside an RTL field.
+const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "../apps/web/components/currency-payment.module.css"), "utf8");
+const rule = name => css.split("." + name + " {")[1].split("}")[0];
+assert.doesNotMatch(rule("amountUnit"), /position:\s*absolute/);
+assert.match(rule("amountWrap"), /grid-template-columns:\s*minmax\(0, 1fr\) auto/);
+assert.match(rule("amountInput"), /min-width:\s*0/);
 const load = Module._load;
 Module._load = function (name, ...args) {
   if (name.endsWith(".module.css"))
     return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
   if (name === "@/lib/auth")
     return { useAuth: () => ({ token: "synthetic", user: { id: "fixture" } }) };
+  if (name === "@/lib/use-api" && args[0]?.filename?.includes("currency-payment-page"))
+    return { useApi: () => ({ data: null, refetch() {} }) };
   if (name === "@/lib/use-api")
     return {
       useApi: () => ({
@@ -43,6 +51,7 @@ Module._load = function (name, ...args) {
     };
   return load.call(this, name, ...args);
 };
+const { CurrencyPaymentPage } = require("../apps/web/components/currency-payment-page.tsx");
 const { AdminSuppliers } = require("../apps/web/components/admin/admin-suppliers.tsx");
 const {
   quoteErrorMessage,
@@ -50,6 +59,16 @@ const {
 } = require("../apps/web/components/supplier-quote-panel.tsx");
 const { ApiError } = require("../apps/web/lib/api.ts");
 Module._load = load;
+for (const locale of ["fa", "en"]) {
+  const page = renderToStaticMarkup(React.createElement(CurrencyPaymentPage, {
+    locale, telegramHref: "#",
+    initialRates: { available: true, currencies: { USD: { irr: 1000000, toman: 100000, updatedAt: "2026-01-02T00:00:00Z" } } },
+  }));
+  assert.match(page, /class="amountWrap" dir="ltr"><input[^>]*value="25"/);
+  assert.match(page, /class="amountUnit">USD/);
+  assert.match(page, /<bdi dir="ltr">2.5 USD<\/bdi>/);
+  assert.match(page, /class="presetBtn" dir="ltr"/);
+}
 const html = renderToStaticMarkup(React.createElement(AdminSuppliers, { locale: "fa" }));
 assert(html.includes("نوسان رایگان"), "Admin must see free FX source and quota status");
 assert(html.includes("هر ۸ ساعت"));

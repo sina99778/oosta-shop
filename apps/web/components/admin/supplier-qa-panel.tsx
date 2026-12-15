@@ -104,18 +104,18 @@ export function SupplierQaPanel({
           {data.budgetUsd && (
             <p className="mt-2 text-xs text-muted">
               {fa ? "سقف کل مجوز: " : "Authorization total cap: "}
-              {data.budgetUsd} USD
+              <bdi dir="ltr">{data.budgetUsd} USD</bdi>
             </p>
           )}
           {data.selection && (
             <p className="mt-2 text-sm" dir="auto">
-              {data.selection.name} · {data.selection.maximumCostUsd} USD
+              {data.selection.name} · <bdi dir="ltr">{data.selection.maximumCostUsd} USD</bdi>
             </p>
           )}
           {data.campaignReservedUsd && (
             <p className="mt-2 text-xs text-muted">
               {fa ? "مصرف/رزرو کل دوره: " : "Campaign spent/reserved: "}
-              {data.campaignReservedUsd} / {data.campaignCapUsd} USD
+              <bdi dir="ltr">{data.campaignReservedUsd} / {data.campaignCapUsd} USD</bdi>
             </p>
           )}
           {data.profile && (
@@ -160,7 +160,7 @@ export function SupplierQaPanel({
                         AWAITING_PAYMENT: "در انتظار پرداخت آزمایشی",
                       }[a.state] ?? a.state)
                     : a.state}{" "}
-                  · {a.chargedCost ?? a.expectedCost} USD
+                  · <bdi dir="ltr">{a.chargedCost ?? a.expectedCost} USD</bdi>
                 </p>
                 {a.orderId && (
                   <Link

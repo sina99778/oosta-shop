@@ -185,7 +185,7 @@ export function CurrencyPaymentPage({
                   aria-pressed={currency === code}
                   onClick={() => setCurrency(code)}
                 >
-                  <span>{code === "USD" ? "🇺🇸 دلار (USD)" : "🇪🇺 یورو (EUR)"}</span>
+                  <span>{code === "USD" ? (fa ? "دلار" : "US Dollar") : (fa ? "یورو" : "Euro")} <bdi dir="ltr">({code})</bdi></span>
                 </button>
               ))}
             </div>
@@ -209,7 +209,7 @@ export function CurrencyPaymentPage({
                   </Badge>
                 )}
               </label>
-              <div className={styles.amountWrap}>
+              <div className={styles.amountWrap} dir="ltr">
                 <input
                   id="fx-amount-input"
                   inputMode="decimal"
@@ -219,7 +219,7 @@ export function CurrencyPaymentPage({
                   onChange={(e) => setRawAmount(e.target.value)}
                   placeholder="25"
                 />
-                <span className={styles.amountUnit}>{currency}</span>
+                <label htmlFor="fx-amount-input" className={styles.amountUnit}>{currency}</label>
               </div>
               <div className={styles.presets}>
                 {PRESETS.map((preset) => (
@@ -227,6 +227,7 @@ export function CurrencyPaymentPage({
                     key={preset}
                     type="button"
                     className={styles.presetBtn}
+                    dir="ltr"
                     data-active={parsedAmount === preset}
                     onClick={() => setRawAmount(String(preset))}
                   >
@@ -255,7 +256,9 @@ export function CurrencyPaymentPage({
                           : `Service fee (${quote.feeType === "FLAT" ? `${quote.feeValue} ${currency} flat` : `${quote.feeValue}%`})`}
                       </span>
                       <strong>
-                        {quote.feeForeign} {currency} · {formatPrice(quote.feeIrr, "IRR", locale)}
+                        <bdi dir="ltr">{quote.feeForeign} {currency}</bdi>
+                        {" · "}
+                        <bdi dir={fa ? "rtl" : "ltr"}>{formatPrice(quote.feeIrr, "IRR", locale)}</bdi>
                       </strong>
                     </div>
                     <div className={styles.breakTotal}>

@@ -237,7 +237,7 @@ export function AiGuide({
                     : t("ناموجود", "Unavailable")}
               </small>
               <strong>{n(total)}</strong>
-              {usd && total ? <small>≈ {n(total / usd.toman)} USD</small> : null}
+              {usd && total ? <small dir="ltr">≈ {n(total / usd.toman)} USD</small> : null}
             </div>
             <div>
               <small>{t("معادل ۳۰ روز", "30 days equiv.")}</small>

@@ -320,7 +320,7 @@ export function AdminInvoices({ locale, dict }: { locale: Locale; dict: Dictiona
                       {fa ? "نرخ:" : "Rate:"} {formatPrice(fxQuote.rateIrr, "IRR", locale)}
                     </span>
                     <span className="text-muted">
-                      {fa ? "کارمزد:" : "Fee:"} {fxQuote.feeForeign} {fxQuote.currency} (
+                      {fa ? "کارمزد:" : "Fee:"} <bdi dir="ltr">{fxQuote.feeForeign} {fxQuote.currency}</bdi> (
                       {formatPrice(fxQuote.feeIrr, "IRR", locale)})
                     </span>
                     <strong className="text-sm text-primary">
