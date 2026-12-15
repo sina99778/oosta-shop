@@ -32,7 +32,7 @@ import { consumePlanReturn, trackGaAddToCart, trackStorefrontStep } from "@/lib/
 import styles from "./shop.module.css";
 import { cn } from "@/lib/cn";
 import { formatPrice, formatDate } from "@/lib/format";
-import { purchasePlanLabel as planDisplayLabel, planTrustSummary } from "@/lib/product-variant";
+import { purchasePlanLabel as planDisplayLabel, purchaseTrustSummary as planTrustSummary } from "@/lib/product-variant";
 import { isApiProduct } from "@/lib/site-policies";
 import {
   availabilityLabel,

@@ -92,7 +92,17 @@ const planTerms: [RegExp, string][] = [
   [/\b(?:login)\b/gi, "ورود"],
 ];
 
+// Some legacy imports have a corrupted term followed by a warranty length.
+const unclearTerm = /\b\d+\s+th\s*ng\b(?=\s+warranty\s+\d+\s*d(?:ays?)?\b)/i;
+
+export function requiresDurationCheck(plan: {label?:string; durationDays?:number|null}) {
+  const label = plan.label ?? "";
+  const warranty = label.match(/\bwarranty\s+(\d+)\s*d(?:ays?)?\b/i);
+  return unclearTerm.test(label) && !!warranty && Number(warranty[1]) === plan.durationDays;
+}
+
 export function purchasePlanLabel(label: string, fa: boolean): string {
+  label = label.replace(unclearTerm, "");
   if (fa) label = label.replace(/\bChatGpt\b/g,"ChatGPT")
     .replace(/\b(\d+)\s+th\s*ng\b/gi, "$1 month");
   if (fa) label = label.replace(/(?<!\bno\s)(?<!\bnot\s)\b(?:needs?\s+card|card\s+(?:needed|required))\b/gi,"نیاز به کارت")
@@ -178,6 +188,11 @@ export function oostaLoginWarrantyLabel(fa: boolean): string {
 }
 
 /** Build scannable warranty, delivery, and access rows for the buy box. */
+export function purchaseTrustSummary(...args: Parameters<typeof planTrustSummary>) {
+  const [plan, locale, options] = args;
+  return planTrustSummary(plan, locale, { ...options, confirmDuration: requiresDurationCheck(plan) });
+}
+
 export function planTrustSummary(
   plan: {
     label?: string;
@@ -186,7 +201,7 @@ export function planTrustSummary(
     variant?: ProductVariant | null;
   },
   locale: "fa" | "en",
-  options?: { cardToCard?: boolean },
+  options?: { cardToCard?: boolean; confirmDuration?: boolean },
 ): PlanTrustSummary {
   const fa = locale === "fa";
   const lang = fa ? "fa" : "en";
@@ -206,8 +221,9 @@ export function planTrustSummary(
     ? `${baseDelivery}${fa ? " (کارت‌به‌کارت پس از تأیید رسید)" : " (card transfer after receipt approval)"}`
     : baseDelivery;
 
-  const duration =
-    plan.durationDays == null
+  const duration = options?.confirmDuration
+    ? (fa ? "تأیید مدت با پشتیبانی پیش از خرید" : "Confirm duration with support before purchase")
+    : plan.durationDays == null
       ? plan.quoteRequired
         ? fa
           ? "طبق مشخصات پلن"

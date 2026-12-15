@@ -12,7 +12,8 @@ import {
   oostaLoginWarrantyLabel,
   purchasePlanLabel as planDisplayLabel,
   planOptionValue,
-  planTrustSummary,
+  purchaseTrustSummary as planTrustSummary,
+  requiresDurationCheck,
   statedWarrantyLabel,
   variantDescription,
 } from "@/lib/product-variant";
@@ -69,7 +70,7 @@ function values(p: PlanDetail): Record<Facet, string> {
   const v = p.variant;
   return {
     plan: v?.plan ?? p.label,
-    duration: String(p.durationDays ?? (p.quoteRequired ? "unspecified" : "perpetual")),
+    duration: requiresDurationCheck(p) ? "confirm" : String(p.durationDays ?? (p.quoteRequired ? "unspecified" : "perpetual")),
     fulfillment: v?.fulfillment ?? "LEGACY",
     access: v?.access ?? "LEGACY",
     warranty:
@@ -156,6 +157,8 @@ export function VariantSelector({
   }
   function label(f: Facet, val: string) {
     if (val === "LEGACY") return fa ? "مشخص نشده" : "Unspecified";
+    if (f === "plan" && /th\s*ng/i.test(val)) return planDisplayLabel(val, fa);
+    if (f === "duration" && val === "confirm") return fa ? "تأیید با پشتیبانی" : "Confirm with support";
     if (f === "duration")
       return val === "unspecified"
         ? fa

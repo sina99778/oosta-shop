@@ -344,7 +344,7 @@ export function AuthForm({
                 inputMode="numeric"
                 maxLength={6}
                 required
-                placeholder={fa ? "کد ۶ رقمی تصویر را وارد کنید" : "6-digit code from image"}
+                placeholder={fa ? "کد ۶ رقمی" : "6-digit code"}
                 value={captchaAnswer}
                 onChange={(e) => setCaptchaAnswer(e.target.value)}
                 aria-label={fa ? "کد امنیتی تصویر" : "Verification code"}

@@ -29,6 +29,19 @@ test("Search routes categories and services only for exact intent", () => {
   assert.equal(searchDestination("پرداخت ارزی"), "/currency-payment");
   assert.equal(searchDestination("خرید جیپیتی"), null);
 });
+test("Narrow price cards reserve a full column per long price", () => {
+  const css = fs.readFileSync("apps/web/components/ai-guide.module.css","utf8");
+  assert.match(css,/repeat\(auto-fit, minmax\(min\(100%, 10rem\), 1fr\)\)/);
+});
+test("A damaged title cannot turn a warranty into subscription duration", () => {
+  const label = "ChatGPT Plus 1 th ng warranty 15D";
+  assert.equal(purchasePlanLabel(label,true),"ChatGPT Plus");
+  assert.equal(purchasePlanLabel(label,false),"ChatGPT Plus");
+  const {purchaseTrustSummary}=require("../apps/web/lib/product-variant.ts");
+  const summary=purchaseTrustSummary({label,durationDays:15,quoteRequired:true},"fa");
+  assert.match(summary.access,/تأیید مدت/);
+  assert.doesNotMatch(summary.access,/۱۵ روز/);
+});
 test("Customer plan names", () => {
   assert.equal(planDisplayLabel("ChatGPT Plus 1 th ng", true), "ChatGPT Plus ۱ th ng");
   assert.equal(purchasePlanLabel("ChatGPT Plus 1 th ng", true), "ChatGPT Plus ۱ ماهه");

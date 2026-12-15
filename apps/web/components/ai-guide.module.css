@@ -75,7 +75,8 @@
 }
 .wrap article {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr auto;
+  grid-template-columns: minmax(0, 1.5fr) 1fr 1fr auto;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 18px;
 }
@@ -115,8 +116,11 @@
   margin-block: 10px;
 }
 @media (max-width: 680px) {
+  .wrap fieldset {
+    min-inline-size: 0;
+  }
   .wrap article {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     padding: 16px;
     gap: 12px;
   }
