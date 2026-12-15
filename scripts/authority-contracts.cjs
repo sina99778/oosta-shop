@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { getOffer, csvCell } = require("../apps/web/lib/ai-guide.ts");
