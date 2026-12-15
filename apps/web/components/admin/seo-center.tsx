@@ -12,6 +12,7 @@ import {
   type SearchReport,
 } from "@/lib/seo-center";
 import styles from "./seo-center.module.css";
+import {LinkPanel} from "./seo-links";
 import {RankTracker} from "./rank-tracker";
 
 const format = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
@@ -23,7 +24,7 @@ const labels: Record<string, string> = {
   link: "پیوند نامعتبر",
   orphan: "بدون راهنمای مرتبط",
 };
-const tabs = ["عملکرد جست‌وجو", "صفحات و فروش", "محصولات", "وضعیت ایندکس","رصد رتبه"];
+const tabs = ["عملکرد جست‌وجو", "صفحات و فروش", "محصولات", "وضعیت ایندکس","رصد رتبه","بک‌لینک‌ها"];
 const sc = "https://search.google.com/search-console/";
 const site = "?resource_id=https%3A%2F%2Foostaai.store%2F";
 export function SeoCenter({ locale }: { locale: string }) {
@@ -134,7 +135,7 @@ function Report({ data, locale }: { data: Overview; locale: string }) {
           </button>
         ))}
       </nav>
-      {tab===4 ? <RankTracker data={data}/> : <>
+      {tab===5 ? <LinkPanel ranks={data.ranks}/> : tab===4 ? <RankTracker data={data}/> : <>
       {tab < 2 && (
         <>
           <div className={styles.tools}>

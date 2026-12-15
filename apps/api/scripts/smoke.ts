@@ -570,6 +570,19 @@ async function testAdmin(): Promise<void> {
   record("admin route as USER -> 403", asUser.statusCode === 403, `status=${asUser.statusCode}`);
 
   const usersPath = "/admin/users";
+  const linkPath = "/admin/seo/links";
+  const link = {source:"https://media.example.org/guide",target:"/fa/ai-prices",rel:"unknown",status:"prospect",cost:0,day:"2025-01-02",revision:0};
+  record("links anonymous denied",(await get(linkPath)).statusCode===401,"anonymous");
+  record("links customer denied",(await post(linkPath,link,userToken)).statusCode===403,"customer");
+  record("links unsafe source denied",(await post(linkPath,{...link,source:"javascript:alert(1)"},adminToken)).statusCode===400,"source");
+  record("links invalid target denied",(await post(linkPath,{...link,target:"/fa/dashboard"},adminToken)).statusCode===400,"target");
+  record("links create",(await post(linkPath,link,adminToken)).statusCode===201,"created");
+  record("links stale change refused",(await post(linkPath,link,adminToken)).statusCode===409,"stale");
+  record("links mark live",(await post(linkPath,{...link,status:"live",revision:1},adminToken)).statusCode===201,"updated");
+  const linkList=await get(linkPath,adminToken);
+  record("links private and deduplicated",linkList.statusCode===200&&String(linkList.headers["cache-control"]).includes("no-store")&&JSON.parse(linkList.body).links.filter((x:{source:string})=>x.source===link.source).length===1,"list");
+  record("links absent from public settings",!(await get("/site-settings")).body.includes(link.source),"privacy");
+  record("public history",(await get("/ai-price-history")).statusCode===200,"history");
   const seoPath = "/admin/seo/overview";
   const changePath = "/admin/seo/changes";
   const seoChange = {day:"2025-01-02",note:"Synthetic SEO change"};

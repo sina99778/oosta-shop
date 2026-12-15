@@ -24,6 +24,7 @@ import { adminOrderActionsRouter, adminRefundsRouter } from "../orders/admin-ord
 import { resellerAdminRouter } from "../reseller/reseller.routes";
 import { ticketAttachmentParamsSchema } from "../tickets/tickets.schemas";
 import { getVisitStats } from "../analytics/analytics.service";
+import { linkSchema, listLinks, saveLink } from "./seo-links";
 import { getSeoOverview, changeSchema, logSeoChange } from "./seo-overview";
 
 export const adminRouter = Router();
@@ -50,6 +51,11 @@ adminRouter.post("/blu/qa-invoice", validate({ body: z.object({}).strict() }), a
 
 // Dashboard
 adminRouter.get("/stats", ctrl.stats);
+adminRouter.use("/seo/links",(_req,res,next)=>{res.setHeader("Cache-Control","private, no-store");next();});
+adminRouter.get("/seo/links",async (_req,res)=>{res.json({links:await listLinks()});});
+adminRouter.post("/seo/links",validate({body:linkSchema}),async(req,res)=>{
+  res.status(201).json(await saveLink(req.user!.id,req.body));
+});
 adminRouter.get("/seo/overview", async (_req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   res.json(await getSeoOverview());

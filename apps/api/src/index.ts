@@ -2,6 +2,7 @@
 // HTTP server with graceful shutdown.
 
 import "dotenv/config";
+import { snapshotAiPrices } from "./modules/catalog/ai-history";
 import { startFxRefresh } from "./modules/suppliers/fx.service";
 import { startCatalogRefresh } from "./modules/suppliers/suppliers.service";
 import { config as loadDotenv } from "dotenv";
@@ -29,6 +30,9 @@ const stopSupplierCheckout = app.locals.supplierCheckout.start();
 const stopOrderMail = startOrderMail();
 const stopStockAlerts = startStockAlerts();
 const stopAutoListing = startAutoListing((text) => notifyAdmin(text));
+const observePrices = () => void snapshotAiPrices().catch(() => console.error("[catalog] price snapshot failed"));
+const firstObservation = setTimeout(observePrices, 30000).unref();
+const priceTimer = setInterval(observePrices, 3600000).unref();
 const cartExpiry = setInterval(() => {
   void releaseExpiredCart().catch(() => console.error("[cart] expiry sweep failed"));
   void reconcileOnlineCartPayments(new Date(), app.locals.supplierCheckout.verify).catch(() =>
@@ -56,6 +60,8 @@ async function shutdown(signal: string): Promise<void> {
   stopStockAlerts();
   stopAutoListing();
   clearInterval(cartExpiry);
+  clearTimeout(firstObservation);
+  clearInterval(priceTimer);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await prisma.$disconnect();
   console.log("[oosta-api] shutdown complete");

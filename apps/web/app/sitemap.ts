@@ -19,6 +19,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     entries.push({ url: `${site}/${locale}/products`, changeFrequency: "daily", priority: 0.8 });
     entries.push({ url: `${site}/${locale}${AI_CATEGORY_PATH}`, changeFrequency: "daily", priority: 0.8 });
     entries.push({ url: `${site}/${locale}/currency-payment`, changeFrequency: "daily", priority: 0.8 });
+    for (const slug of ["ai-prices","ai-finder"]) entries.push({url: `${site}/${locale}/${slug}`, changeFrequency:"daily",priority:0.7});
     entries.push({ url: `${site}/${locale}/reseller`, changeFrequency: "weekly", priority: 0.8 });
     entries.push({ url: `${site}/${locale}/blog`, changeFrequency: "daily", priority: 0.6 });
   }

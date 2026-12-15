@@ -632,6 +632,10 @@ export async function ProductsBento({
 
       {/* ---------------- Main Catalog Section ---------------- */}
       <main className={styles.wrap}>
+        <nav className="my-4 flex flex-wrap gap-3 text-sm font-bold" aria-label={fa?"مقایسه و انتخاب":"Comparison tools"}>
+          <Link className={styles.pageLink} href={"/"+locale+"/ai-prices"}>{fa?"جدول قیمت هوش مصنوعی":"AI prices"}</Link>
+          <Link className={styles.pageLink} href={"/"+locale+"/ai-finder"}>{fa?"راهنمای انتخاب اشتراک":"Find a subscription"}</Link>
+        </nav>
         {styleVariant === "bento" ? (
           <>
             <div className={styles.controls}>

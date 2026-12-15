@@ -18,6 +18,14 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      ...Object.entries({
+        aboutus: "about",
+        "contact-us": "contact",
+        "return-policy": "return-policy",
+      }).flatMap(([from, to]) => [
+        { source: "/" + from, destination: "/fa/p/" + to, permanent: true },
+        { source: "/:locale(en|fa)/" + from, destination: "/:locale/p/" + to, permanent: true },
+      ]),
       ...Object.entries(PRODUCT_REDIRECTS).map(([from, to]) => ({
         source: `/:locale(en|fa)/products/${from}`,
         destination: `/:locale/products/${to}`,

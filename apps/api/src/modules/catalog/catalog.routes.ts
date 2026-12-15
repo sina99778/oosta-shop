@@ -1,6 +1,7 @@
 // Public catalog routes. NOTE: /products/bestselling is declared before
 // /products/:slug so the literal path is matched first.
 
+import { readAiHistory } from "./ai-history";
 import { Router } from "express";
 import { validate } from "../../middleware/validate";
 import { authenticate, requireRole } from "../../middleware/auth";
@@ -27,6 +28,10 @@ import {
 
 export const catalogRouter = Router();
 
+catalogRouter.get("/ai-price-history",async (_req,res)=>{
+ res.set("Cache-Control","public, max-age=300");
+ res.json({days:await readAiHistory()});
+});
 catalogRouter.get("/categories", listCategories);
 catalogRouter.get("/products", validate({ query: listProductsQuery }), listProducts);
 catalogRouter.get("/products/compare", validate({ query: compareProductsQuery }), compareProducts);
