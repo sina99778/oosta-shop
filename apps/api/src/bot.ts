@@ -1,4 +1,5 @@
 // Only public product navigation is available outside the private admin chat.
+import { clearGuide, inGuide, guide, type CatalogLookup } from "./lib/telegram-advisor";
 import { storeReply } from "./lib/telegram-store";
 // Features: stats, recent orders, and on-demand + scheduled encrypted backups.
 
@@ -72,6 +73,7 @@ const quickKeyboard = Markup.keyboard([
 
 function mainMenu() {
   return Markup.inlineKeyboard([
+    [guide],
     [
       Markup.button.callback("📊 آمار فروش", "stats"),
       Markup.button.callback(shortcuts.orders, "orders"),
@@ -599,7 +601,7 @@ export async function notifyPaidSupplierOrder(orderId: string, fulfillmentId?: s
   }
 }
 
-export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry): void {
+export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry, lookup?: CatalogLookup): void {
   const token = env.TELEGRAM_BOT_TOKEN;
   const adminId = env.TELEGRAM_ADMIN_ID;
 
@@ -612,6 +614,20 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
 
   bot = new Telegraf(token);
 
+  // The guide accepts only public catalog actions, in a one-to-one chat.
+  bot.use(async (ctx, next) => {
+    if (ctx.chat?.type !== "private" || ctx.from?.id !== ctx.chat.id || isMaintenance()) return next();
+    const data = ctx.callbackQuery && "data" in ctx.callbackQuery ? ctx.callbackQuery.data : "";
+    const text = ctx.has(message("text")) ? ctx.message.text.trim() : "";
+    const admin = ctx.from.id === adminId;
+    if (text.startsWith("/") || Object.values(shortcuts).includes(text)) clearGuide(ctx.from.id);
+    if (data.startsWith("guide:") || (admin && (/^\/guide\b/.test(text) || (inGuide(adminId) && !!text)))) {
+      await storeReply(ctx, data || text, admin, lookup);
+      return;
+    }
+    return next();
+  });
+
   // Customers terminate here and cannot reach any management or AI handler.
   bot.use(async (ctx, next) => {
     if (ctx.from?.id !== adminId || ctx.chat?.type !== "private" || ctx.chat.id !== adminId) {
@@ -620,7 +636,7 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
           /^\/(?:orders|blu|today|lastimage)(?:@|\s|$)/i.test(text)) {
         await ctx.reply("⛔ Unauthorized.");
       } else if (text && ctx.chat?.type === "private" && ctx.from?.id === ctx.chat.id) {
-        if (!isMaintenance()) await storeReply(ctx, text);
+        if (!isMaintenance()) await storeReply(ctx, text, false, lookup);
       }
       return;
     }

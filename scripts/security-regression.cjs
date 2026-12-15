@@ -52,7 +52,8 @@ async function main() {
   prisma.order.findMany = async () => {
     throw new Error("Group must not read orders");
   };
-  require("../apps/api/src/bot.ts").startBot();
+  let lookup;
+  require("../apps/api/src/bot.ts").startBot(undefined, slugs => lookup(slugs));
   bot.botInfo = { id: 888, is_bot: true, first_name: "Audit", username: "audit_bot" };
   const from = { id: 12345, is_bot: false, first_name: "Admin" };
   await bot.handleUpdate({
@@ -74,6 +75,61 @@ async function main() {
     } });
     return calls.slice(start).map(c => c.payload);
   };
+  const local = { id:"starter", label:"ChatGpt Plus 1M Non Warrnaty", inStock:true, availability:"LOCAL_STOCK",
+    currency:"IRR", effectivePrice:8500000, durationDays:30, quoteRequired:false };
+  const estimate = { ...local, id:"business", label:"Business", durationDays:90,
+    availability:"SUPPLIER_STOCK", quoteRequired:true, supplierCheckoutEligible:true,
+    indicativePrice:{currency:"IRR", amount:12000000, expiresAt:new Date(Date.now()+60000).toISOString()} };
+  lookup = async slugs => {
+    assert(slugs.includes("chatgpt"));
+    return [{ name:"ChatGPT", slug:"chatgpt", plans:[
+      local, estimate, {...local, id:"disabled",inStock:false}, {...estimate,id:"expired",
+        indicativePrice:{amount:50,currency:"IRR",expiresAt:"2020-01-01"}},
+      {...local, id:"unknown",currency:"USD",effectivePrice:20},
+      {...local, id:"paid",currency:"IRT",effectivePrice:1300000},
+    ] }];
+  };
+  const tap = async (id, data) => {
+    const start = calls.length;
+    await bot.handleUpdate({update_id:510,callback_query:{id:"g",data,chat_instance:"c",
+      from:{...from,id},message:{date:1,message_id:7,chat:{id,type:"private"}}}});
+    return JSON.stringify(calls.slice(start).map(c=>c.payload));
+  };
+  assert.match(JSON.stringify(await chat(321, "/start")), /guide:menu/);
+  assert.match(await tap(321,"guide:code"), /بودجه/);
+  const choice = JSON.stringify(await chat(321,"۸۵۰٬۰۰۰"));
+  assert.match(choice,/بدون ضمانت/);
+  assert.match(choice,/chatgpt\?plan=starter/);
+  assert.doesNotMatch(choice, /business|expired|disabled|unknown|paid/);
+  const compare = JSON.stringify(await chat(322,"مقایسه پلن جیپیتی تا ۱٫۲ میلیون تومان"));
+  assert.match(compare,/plan=business/);
+  assert.match(compare,/تخمینی/);
+  assert.match(compare,/۳۰ روز/);
+  assert.match(compare,/۹۰ روز/);
+  assert.match(compare,/۶۰ روز بیشتر/);
+  assert.doesNotMatch(compare,/plan=paid/);
+  assert.match(await tap(323,"guide:p-chatgpt:1300000"),/plan=paid/);
+  assert.doesNotMatch(await tap(321,"orders"),/callback_data|سفارش‌های اخیر/);
+  assert.doesNotMatch(await tap(321,"guide:p-../orders"),/plan=|سفارش‌های اخیر/);
+  assert.match(JSON.stringify(await chat(322,"برنامه نویسی تا ۸۰۰ هزار تومان")),/پیدا نکردم/);
+  assert.doesNotMatch(JSON.stringify(await chat(324,"برنامه نویسی -۹۰۰۰۰۰ تومان")),/plan=/);
+  assert.match(JSON.stringify(await chat(12345,"/guide")),/guide:menu|guide:code/);
+  assert.match(JSON.stringify(await chat(331,"۸۵۰ هزار تومان")),/guide:code:850000/);
+  assert.match(JSON.stringify(await chat(331,"برنامه نویسی")),/plan=starter/);
+  assert.match(JSON.stringify(await chat(325,"برنامه نویسی")),/بودجه/);
+  assert.match(JSON.stringify(await chat(12345,"برنامه نویسی تا یک میلیون تومان")),/plan=starter/);
+  assert.match(await tap(12345,"guide:code"),/بودجه/);
+  assert.match(JSON.stringify(await chat(12345,"تا ۱ میلیون")),/plan=starter/);
+  assert.match(await tap(326,"guide:code:all"),/plan=paid/);
+  const {readBudget}=require("../apps/api/src/lib/telegram-advisor.ts");
+  for (const invalid of ["3,50","1.5","۴ تا ۵ میلیون","-۵۰۰","۱۲ ریال","0","1234567890123456"]) {
+    assert.equal(readBudget(invalid),null);
+  }
+  assert.equal(readBudget("٢ میلیون"),2000000);
+  assert.equal(readBudget("۲ و نیم میلیون"),2500000);
+  await chat(12345,"/menu");
+  lookup = async () => { throw new Error("offline"); };
+  assert.match(await tap(321,"guide:code:all"), /دریافت قیمت ممکن نشد/);
   const raw = prisma.$queryRaw;
   const find = prisma.product.findMany;
   prisma.$queryRaw = async () => [{ id: "p", slug: "chatgpt" }];
