@@ -138,6 +138,14 @@ async function main() {
         buffer: Buffer.from("89504e470d0a1a0a", "hex"),
         mimetype: "image/png",
       });
+      // The admin alert is sent fire-and-forget; wait for it like a real admin waits for
+      // the card, otherwise it can land after the next tap and become the "last" call.
+      const alerted = () =>
+        sent.some((s) => JSON.stringify(s.payload.reply_markup ?? "").includes("rcp_ok_" + receiptId));
+      for (let waited = 0; !alerted(); waited += 10) {
+        assert(waited < 5000, "receipt alert was not sent for " + receiptId);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
       return { orderId: order.id, receiptId };
     };
     const receiptStatus = async (id: string) =>
