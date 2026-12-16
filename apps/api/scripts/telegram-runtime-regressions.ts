@@ -57,7 +57,11 @@ async function main() {
   ];
   const batches: unknown[][] = [[message(11, 555001, "/start")]];
   let sendFailures: unknown[] = [];
-  Telegram.prototype.callApi = async function (method: string, payload: Payload, extra?: Abortable) {
+  Telegram.prototype.callApi = async function (
+    method: string,
+    payload: Payload,
+    extra?: Abortable,
+  ) {
     if (method === "getMe")
       return { id: 1003, is_bot: true, first_name: "Fixture", username: "fixture_runtime_bot" };
     if (method === "deleteWebhook") return true;
@@ -76,7 +80,11 @@ async function main() {
         });
       });
     }
-    if (method === "sendMessage" || method === "sendChatAction" || method === "answerCallbackQuery") {
+    if (
+      method === "sendMessage" ||
+      method === "sendChatAction" ||
+      method === "answerCallbackQuery"
+    ) {
       const failure = sendFailures.shift();
       if (failure) throw failure;
       if (method === "sendMessage") sent.push(payload);
@@ -95,7 +103,10 @@ async function main() {
     await until(() => sent.some((p) => p.chat_id === 555001), "customer reply after 409 and reset");
     assert.match(String(sent.find((p) => p.chat_id === 555001)?.text), /به اوستا خوش آمدی/);
     assert(delays.length >= 2, "Failures must back off before retrying");
-    assert(delays.every((ms) => ms >= 1000), "Retries must not spin");
+    assert(
+      delays.every((ms) => ms >= 1000),
+      "Retries must not spin",
+    );
     const status = bot.telegramStatus();
     assert.equal(status.state, "running");
     assert.equal(status.failures, 0);
@@ -121,7 +132,11 @@ async function main() {
               chat_instance: "c",
               data: "x",
               from: { id: 1, is_bot: false, first_name: "F" },
-              message: { message_id: 1, date: 1, chat: { id: 1, type: "private", first_name: "F" } },
+              message: {
+                message_id: 1,
+                date: 1,
+                chat: { id: 1, type: "private", first_name: "F" },
+              },
             },
           },
           message(4, 2, "fast"),
@@ -162,12 +177,22 @@ async function main() {
         log: () => {},
       });
       poller.start();
-      await until(() => handled.includes("4") && handled.includes("3"), "other lanes while chat 1 is busy");
-      assert(!handled.includes("1") && !handled.includes("2"), "chat 1 must wait for its slow message");
+      await until(
+        () => handled.includes("4") && handled.includes("3"),
+        "other lanes while chat 1 is busy",
+      );
+      assert(
+        !handled.includes("1") && !handled.includes("2"),
+        "chat 1 must wait for its slow message",
+      );
       release();
       await until(() => handled.includes("2"), "slow chat completion");
       assert(handled.indexOf("1") < handled.indexOf("2"), "messages from one chat stay ordered");
-      assert.deepEqual(outages, ["down", "recovered"], "a long outage is reported once, then recovery");
+      assert.deepEqual(
+        outages,
+        ["down", "recovered"],
+        "a long outage is reported once, then recovery",
+      );
       await poller.stop();
       assert.equal(offsets.at(-1), 5, "stop acknowledges the last handled update");
       assert.equal(poller.status().state, "stopped");
@@ -189,17 +214,25 @@ async function main() {
       const { errorText } = await import("../src/telegram/format");
       const { AppError } = await import("../src/utils/httpError");
       const leak = Object.assign(
-        new Error("request to https://api.telegram.org/bot1003:AAH-synthetic_secret_value/getFile failed"),
+        new Error(
+          "request to https://api.telegram.org/bot1003:AAH-synthetic_secret_value/getFile failed",
+        ),
         { name: "FetchError" },
       );
       assert.doesNotMatch(errorText(leak), /AAH-synthetic|api\.telegram\.org/);
       const plain = new Error("upstream said bot1003:AAH-synthetic_secret_value is invalid");
       assert.doesNotMatch(errorText(plain), /AAH-synthetic/);
-      const prismaError = Object.assign(new Error('Invalid `prisma.order.findMany()` at "db:5432"'), {
-        name: "PrismaClientKnownRequestError",
-      });
+      const prismaError = Object.assign(
+        new Error('Invalid `prisma.order.findMany()` at "db:5432"'),
+        {
+          name: "PrismaClientKnownRequestError",
+        },
+      );
       assert.doesNotMatch(errorText(prismaError), /prisma|5432/);
-      assert.equal(errorText(new AppError(409, "ALREADY_REVIEWED", "This receipt was already reviewed")), "This receipt was already reviewed");
+      assert.equal(
+        errorText(new AppError(409, "ALREADY_REVIEWED", "This receipt was already reviewed")),
+        "This receipt was already reviewed",
+      );
     }
 
     // 3c) Model Markdown becomes safe Telegram HTML.
@@ -208,6 +241,41 @@ async function main() {
       assert.equal(
         markdownToHtml("## Done\n- **2** items `x<y>`\n<script>"),
         "<b>Done</b>\n• <b>2</b> items <code>x&lt;y&gt;</code>\n&lt;script&gt;",
+      );
+    }
+
+    // 3d) Bot profile: store menu button for customers, admin scope, never throws.
+    {
+      const { configureProfile } = await import("../src/telegram/profile");
+      const calls: { method: string; args: unknown[] }[] = [];
+      const fake = new Proxy(
+        {},
+        {
+          get:
+            (_t, method: string) =>
+            async (...args: unknown[]) => {
+              calls.push({ method, args });
+              if (method === "setMyShortDescription") throw new Error("synthetic failure");
+              return true;
+            },
+        },
+      );
+      await configureProfile(fake as never, 4242);
+      const buttons = calls.filter((c) => c.method === "setChatMenuButton");
+      const customer = buttons.find((c) => !(c.args[0] as { chatId?: number }).chatId);
+      const shop = (customer?.args[0] as { menuButton: { type: string; web_app: { url: string } } })
+        .menuButton;
+      assert.equal(shop.type, "web_app");
+      assert.equal(new URL(shop.web_app.url).searchParams.get("utm_source"), "telegram");
+      assert(buttons.some((c) => (c.args[0] as { chatId?: number }).chatId === 4242));
+      const scoped = calls.find(
+        (c) =>
+          c.method === "setMyCommands" && (c.args[1] as { scope?: { chat_id?: number } })?.scope,
+      );
+      assert.equal((scoped?.args[1] as { scope: { chat_id: number } }).scope.chat_id, 4242);
+      assert(
+        calls.some((c) => c.method === "setMyDescription"),
+        "continues after a failed step",
       );
     }
 

@@ -189,7 +189,12 @@ async function main() {
   assert.match(rec.text,/کد فعال‌سازی/);
   assert.match(rec.text,/حساب آماده/);
   assert.doesNotMatch(rec.text,/CDK|1M|Warrnaty|Xiaomi|3M/);
-  assert.match(rec.reply_markup.inline_keyboard[0][0].url,/gemini\?plan=gemini90$/);
+  const recUrl = new URL(rec.reply_markup.inline_keyboard[0][0].url);
+  assert.equal(recUrl.pathname, "/fa/products/gemini");
+  assert.equal(recUrl.searchParams.get("plan"), "gemini90");
+  // The best match is highlighted and the visit is attributed to the bot.
+  assert.equal(rec.reply_markup.inline_keyboard[0][0].style, "primary");
+  assert.equal(recUrl.searchParams.get("utm_source"), "telegram");
   assert.match(rec.reply_markup.inline_keyboard[1][0].text,/ChatGPT Plus/);
   const ready = (await chat(441,"حساب آماده می‌خوام"))[0];
   assert.match(ready.text,/پیشنهاد من <b>ChatGPT Plus/);
@@ -204,7 +209,7 @@ async function main() {
     {...aiPro,id:"card",label:"Gemini Plus 12M (Card Needed)",effectivePrice:100000},
   ]}];
   const safe = (await chat(443,"برنامه نویسی تا دو میلیون"))[0];
-  assert.match(safe.reply_markup.inline_keyboard[0][0].url,/plan=normal$/);
+  assert.equal(new URL(safe.reply_markup.inline_keyboard[0][0].url).searchParams.get("plan"), "normal");
   assert.doesNotMatch(safe.text,/<a>/);
   // Three turns, with cheaper partial matches, undocumented and contradictory warranties.
   const warranty = {kind:"WARRANTED",days:30,coverage:"FULL"};
@@ -260,6 +265,16 @@ async function main() {
   const started = JSON.stringify(await chat(222, "/start"));
   assert.match(started, /shop.example\/fa\/products/);
   assert.doesNotMatch(started, /oostaai.store/);
+  // The welcome opens the store inside Telegram and links orders and support.
+  const welcome = (await chat(227, "/start"))[0];
+  const welcomeButtons = welcome.reply_markup.inline_keyboard.flat();
+  const store = welcomeButtons.find((b) => b.web_app);
+  assert.equal(new URL(store.web_app.url).origin, "https://shop.example");
+  assert.equal(store.style, "primary");
+  assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/dashboard/orders"));
+  assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/support"));
+  assert(welcomeButtons.every((b) => !b.callback_data || b.callback_data.startsWith("guide:")));
+  assert.equal(welcome.parse_mode, "HTML");
   // Questions with punctuation and filler words still find the product.
   assert.match(JSON.stringify(await chat(226, "قیمت اکانت جیپیتی چنده؟")), /products\/chatgpt/);
   const { searchTerm } = require("../apps/api/src/lib/telegram-store.ts");

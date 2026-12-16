@@ -1,5 +1,6 @@
 import { loginGuarantee } from "../modules/suppliers/seller-terms";
 import { siteUrl } from "./telegram-site";
+import { styled } from "../telegram/ui";
 import { Markup, type Context } from "telegraf";
 import type { getCompareProducts } from "../modules/catalog/catalog.service";
 
@@ -30,7 +31,6 @@ type Plan = Product["plans"][number];
 const num = (n: number) => n.toLocaleString("fa-IR");
 const button = (label: string, value: string) => Markup.button.callback(label, "guide:" + value);
 export const guide = button("راهنمای خرید با بودجه", "menu");
-const root = siteUrl("/fa/products/");
 const slugPattern = /^[a-z0-9-]{1,38}$/;
 type Preferences = {
   fulfillment?: "ACCOUNT" | "CODE";
@@ -526,15 +526,19 @@ async function show(
         .join("\n\n"),
       Markup.inlineKeyboard([
         [button("تغییر بودجه", key), guide],
-        [Markup.button.url("پشتیبانی", siteUrl("/fa/p/contact"))],
+        [Markup.button.url("💬 پشتیبانی", siteUrl("/fa/support", "bot-guide"))],
       ]),
     );
     return;
   }
+  // The best match is highlighted; links say where in the bot they came from.
   const rows = picks.map((x, i) => [
-    Markup.button.url(
-      num(i + 1) + (x.inquiry ? " · استعلام " : " · خرید ") + planName(x).slice(0, 42),
-      root + x.p.slug + "?plan=" + encodeURIComponent(x.plan.id),
+    styled(
+      Markup.button.url(
+        num(i + 1) + (x.inquiry ? " · استعلام " : " · 🛒 خرید ") + planName(x).slice(0, 42),
+        siteUrl("/fa/products/" + x.p.slug + "?plan=" + encodeURIComponent(x.plan.id), "bot-guide"),
+      ),
+      i === 0 ? "primary" : undefined,
     ),
   ]);
   const compare = task
@@ -677,8 +681,8 @@ export async function advise(
       Markup.inlineKeyboard([
         ...choices(amount ?? undefined).reply_markup.inline_keyboard,
         [
-          Markup.button.url("همهٔ محصولات", root.slice(0, -1)),
-          Markup.button.url("پرداخت ارزی", siteUrl("/fa/currency-payment")),
+          Markup.button.url("🗂 همهٔ محصولات", siteUrl("/fa/products", "bot-guide")),
+          Markup.button.url("💱 پرداخت ارزی", siteUrl("/fa/currency-payment", "bot-guide")),
         ],
       ]),
     );

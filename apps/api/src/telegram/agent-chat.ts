@@ -111,8 +111,8 @@ async function runAgentForChat(
           ...html,
           ...Markup.inlineKeyboard([
             [
-              cb("✅ تأیید", `agent_confirm_${action.id}`),
-              cb("✖️ رد", `agent_reject_${action.id}`),
+              cb("✅ تأیید", `agent_confirm_${action.id}`, "success"),
+              cb("✖️ رد", `agent_reject_${action.id}`, "danger"),
             ],
           ]),
         },

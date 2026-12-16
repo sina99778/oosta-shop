@@ -12,6 +12,7 @@
 //   agent-chat.ts     AI agent (registered last: it accepts any text)
 //   notifications.ts  alerts used by the rest of the API
 import type { CatalogLookup } from "../lib/telegram-advisor";
+import { configureProfile } from "./profile";
 import { env } from "../config/env";
 import type { SupplierRegistry } from "../modules/suppliers/fulfillment";
 import { liveSupplierRegistry } from "../modules/suppliers/live-adapters";
@@ -80,6 +81,7 @@ export function startBot(
   if (options.polling === false) return;
   console.log("[telegram] starting admin bot…");
   startPolling(bot, adminId, options);
+  void configureProfile(bot.telegram, adminId);
 }
 
 /** Stop polling and scheduled work; waits briefly for in-flight updates. */

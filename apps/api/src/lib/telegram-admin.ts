@@ -109,7 +109,11 @@ export async function homeScreen(): Promise<Screen> {
     rows: [
       [
         cb("📋 کارهای باز" + count(open), "desk:queue"),
-        cb("📥 رسیدها" + count(counts?.q.receiptsPending ?? 0), "receipts"),
+        cb(
+          "📥 رسیدها" + count(counts?.q.receiptsPending ?? 0),
+          "receipts",
+          counts?.q.receiptsPending ? "primary" : undefined,
+        ),
       ],
       [cb("🧾 سفارش و پرداخت", "desk:sales"), cb("🛍 محصول و مشتری", "desk:store")],
       [cb("📊 گزارش و محتوا", "desk:growth"), cb("⚙️ سیستم", "desk:system")],

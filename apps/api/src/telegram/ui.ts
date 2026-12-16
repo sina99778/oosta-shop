@@ -13,7 +13,15 @@ const LIMIT = 4000;
 export const esc = (value: string | number) =>
   String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export const cb = Markup.button.callback;
+// Bot API 9.4 button colors: primary (blue), success (green), danger (red).
+// Older Telegram apps ignore the field and show the default style.
+export type ButtonStyle = "primary" | "success" | "danger";
+export function styled<T extends object>(button: T, style?: ButtonStyle): T {
+  return style ? ({ ...button, style } as T) : button;
+}
+
+export const cb = (label: string, data: string, style?: ButtonStyle) =>
+  styled(Markup.button.callback(label, data), style);
 export const homeButton = cb("🏠 منو", "desk:home");
 
 /** Bottom navigation: optional back target, then home. */

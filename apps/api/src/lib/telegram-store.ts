@@ -4,17 +4,51 @@ import { prisma } from "./prisma";
 import { searchProducts } from "../modules/catalog/catalog.search";
 import { listProductsQuery } from "../modules/catalog/catalog.schemas";
 import { siteUrl } from "./telegram-site";
+import { styled } from "../telegram/ui";
 
-const root = siteUrl("/fa");
-const link = Markup.button.url;
-const catalog = link("همهٔ محصولات", root + "/products");
+// Customer links carry utm tags (campaign = where in the bot they were tapped).
+const page = (path: string, campaign: string) => siteUrl("/fa" + path, campaign);
+const link = (label: string, url: string, style?: "primary" | "success") =>
+  styled(Markup.button.url(label, url), style);
+// Opens the store inside Telegram (Mini App) in private chats.
+const shop = styled(
+  Markup.button.webApp("🛍 ورود به فروشگاه", page("/products", "bot-shop")),
+  "primary",
+);
+const catalog = link("🗂 همهٔ محصولات", page("/products", "bot-search"));
 const links = Markup.inlineKeyboard([
-  [catalog, link("انتخاب با بودجه", root + "/ai-finder")],
-  [link("قیمت اشتراک‌ها", root + "/ai-prices"), link("پرداخت ارزی", root + "/currency-payment")],
-  [link("ارتباط با پشتیبانی", root + "/p/contact")],
+  [link("🛍 همهٔ محصولات", page("/products", "bot-notice"), "primary")],
+  [
+    link("🔥 قیمت اشتراک‌ها", page("/ai-prices", "bot-notice")),
+    link("💬 پشتیبانی", page("/support", "bot-notice")),
+  ],
 ]);
 
-const menu = Markup.inlineKeyboard([[guide], ...links.reply_markup.inline_keyboard]);
+const welcomeText = [
+  "👋 <b>به اوستا خوش آمدی</b>",
+  "اشتراک ChatGPT، Gemini، Claude و ابزارهای هوش مصنوعی با تحویل سریع و پشتیبانی فارسی.",
+  "",
+  "🔎 اسم محصول را بفرست، مثلاً <i>جمنای</i> یا <i>چت جی‌پی‌تی</i>",
+  "🧭 یا با «راهنمای خرید» بر اساس نیاز و بودجه انتخاب کن",
+  "",
+  "🔒 رمز، رسید یا اطلاعات کارت را اینجا نفرست؛ خرید و پرداخت فقط در سایت انجام می‌شود.",
+].join("\n");
+
+const menu = Markup.inlineKeyboard([
+  [shop],
+  [styled(guide, "success")],
+  [
+    link("🔥 قیمت اشتراک‌ها", page("/ai-prices", "bot-menu")),
+    link("💱 پرداخت ارزی", page("/currency-payment", "bot-menu")),
+  ],
+  [
+    link("📦 سفارش‌های من", page("/dashboard/orders", "bot-menu")),
+    link("💬 پشتیبانی", page("/support", "bot-menu")),
+  ],
+]);
+const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
+const esc = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // Per-customer and global limits per minute. A customer over the limit is told
 // once per window, then ignored until the window resets.
@@ -87,7 +121,7 @@ export async function storeReply(
   const callback = !!ctx.callbackQuery;
   if (callback) await ctx.answerCbQuery().catch(() => {});
   if (text.length > 180) {
-    await ctx.reply("لطفاً فقط نوع استفاده و سقف بودجه را کوتاه بنویس.", menu);
+    await ctx.reply("✂️ پیام طولانی است. فقط نوع استفاده و سقف بودجه را کوتاه بنویس.", menu);
     return;
   }
   if (
@@ -99,7 +133,7 @@ export async function storeReply(
     try {
       if (await advise(ctx, text, callback, lookup)) return;
     } catch {
-      await ctx.reply("دریافت قیمت ممکن نشد. کمی بعد دوباره امتحان کن.", menu);
+      await ctx.reply("⚠️ دریافت قیمت ممکن نشد. کمی بعد دوباره امتحان کن.", menu);
       return;
     }
   }
@@ -111,19 +145,17 @@ export async function storeReply(
     term.length > 64 ||
     !/^[\p{L}\p{N} +._‌-]+$/u.test(term)
   ) {
-    await ctx.reply(
-      manager
-        ? "برای گرفتن لینک قابل ارسال به مشتری، مثلاً بنویس /link جمنای"
-        : "به اوستا خوش آمدی. برای پیشنهاد بر اساس نیاز و بودجه روی راهنمای خرید بزن یا اسم محصول را بفرست، مثلاً جیپیتی یا جمنای. قیمت و خرید در سایت است. رمز و اطلاعات پرداخت را اینجا نفرست.",
-      menu,
-    );
+    if (manager) await ctx.reply("برای گرفتن لینک قابل ارسال به مشتری، مثلاً بنویس /link جمنای");
+    else await ctx.reply(welcomeText, { ...menu, ...html });
     return;
   }
   if (term === "پرداخت ارزی") {
-    await ctx.reply(
-      "محاسبه هزینه و ثبت درخواست پرداخت ارزی",
-      Markup.inlineKeyboard([[link("محاسبه مبلغ", root + "/currency-payment")]]),
-    );
+    await ctx.reply("💱 <b>پرداخت ارزی</b>\nمبلغ را حساب کن و درخواست پرداخت ارزی ثبت کن.", {
+      ...Markup.inlineKeyboard([
+        [link("محاسبهٔ مبلغ", page("/currency-payment", "bot-search"), "primary")],
+      ]),
+      ...html,
+    });
     return;
   }
   const q = /^(جی\s*پی\s*تی|جیپیتی|چت\s*جیپیتی|gpt)$/i.test(term) ? "chatgpt" : term;
@@ -136,18 +168,34 @@ export async function storeReply(
           select: { id: true, name: true, slug: true },
         })
       : [];
-    const rows = products
+    const found = products
       .filter((p) => /^[a-z0-9-]{1,100}$/.test(p.slug))
-      .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
-      .map((p) => [link(p.name.slice(0, 48) + " · قیمت و خرید", root + "/products/" + p.slug)]);
-    if (!rows.length) {
-      await ctx.reply("محصولی پیدا نشد. نام کوتاه‌تر یا انگلیسی را امتحان کن.", menu);
+      .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    if (!found.length) {
+      await ctx.reply(
+        "🔎 محصولی با این نام پیدا نشد.\nنام کوتاه‌تر یا انگلیسی را امتحان کن، یا از راهنمای خرید کمک بگیر.",
+        menu,
+      );
       return;
     }
-    const first = rows[0]![0]!;
+    // Admin links are meant to be forwarded, so they carry their own campaign.
+    const productUrl = (slug: string) =>
+      page("/products/" + slug, manager ? "admin-link" : "bot-search");
+    const rows = found.map((p, i) => [
+      link(
+        "🛒 " + p.name.slice(0, 44) + " · قیمت و خرید",
+        productUrl(p.slug),
+        i ? undefined : "primary",
+      ),
+    ]);
     await ctx.reply(
-      "برای دیدن قیمت روز و شرایط خرید، محصول را انتخاب کن." + (manager ? "\n" + first.url : ""),
+      (manager
+        ? "🔗 <b>لینک برای مشتری</b>\n" + esc(productUrl(found[0]!.slug))
+        : "🔎 <b>" +
+          found.length.toLocaleString("fa-IR") +
+          " محصول پیدا شد</b>\nبرای دیدن قیمت روز و خرید، محصول را باز کن.") as string,
       {
+        ...html,
         ...Markup.inlineKeyboard([
           ...rows,
           ...products
@@ -161,10 +209,9 @@ export async function storeReply(
             ]),
           [guide, catalog],
         ]),
-        link_preview_options: { is_disabled: true },
       },
     );
   } catch {
-    await ctx.reply("جست‌وجو فعلاً در دسترس نیست. از فهرست سایت استفاده کن.", links);
+    await ctx.reply("⚠️ جست‌وجو فعلاً در دسترس نیست. از فهرست سایت استفاده کن.", links);
   }
 }

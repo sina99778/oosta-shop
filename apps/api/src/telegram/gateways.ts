@@ -158,7 +158,7 @@ export function registerGateways(bot: Telegraf) {
         "<b>تأیید تغییر درگاه</b>\n\n" +
         esc(change.text) +
         "\n\n<i>این دکمه تا ۲ دقیقه و فقط یک بار کار می‌کند.</i>",
-      rows: [[cb("✅ تأیید تغییر", "gwc_" + token), cb("↩️ انصراف", "gwx_" + token)]],
+      rows: [[cb("✅ تأیید تغییر", "gwc_" + token, "success"), cb("↩️ انصراف", "gwx_" + token)]],
     });
   });
 

@@ -13,7 +13,7 @@ import { displayMoney, errorText, fmtAmount, tehranDateTime } from "./format";
 import { mainMenu } from "./menus";
 import { orderAlertDetails } from "./notifications";
 import { orderStatusLabel } from "./reports";
-import { toast } from "./ui";
+import { cb, toast } from "./ui";
 
 function receiptCaption(r: {
   id: string;
@@ -94,8 +94,8 @@ const confirmations = createConfirmations<PendingReview>();
 export const reviewButtons = (receiptId: string) =>
   Markup.inlineKeyboard([
     [
-      Markup.button.callback("✅ تأیید", `rcp_ok_${receiptId}`),
-      Markup.button.callback("❌ رد", `rcp_no_${receiptId}`),
+      cb("✅ تأیید", `rcp_ok_${receiptId}`, "success"),
+      cb("❌ رد", `rcp_no_${receiptId}`, "danger"),
     ],
   ]);
 
@@ -158,11 +158,12 @@ export function registerReceipts(bot: Telegraf, adminId: number) {
     await ctx.editMessageReplyMarkup(
       Markup.inlineKeyboard([
         [
-          Markup.button.callback(
+          cb(
             action === "approve" ? "✅ تأیید نهایی و تحویل" : "❌ رد نهایی",
             "rcpc_" + token,
+            action === "approve" ? "success" : "danger",
           ),
-          Markup.button.callback("↩️ انصراف", "rcpx_" + token),
+          cb("↩️ انصراف", "rcpx_" + token),
         ],
       ]).reply_markup,
     );
