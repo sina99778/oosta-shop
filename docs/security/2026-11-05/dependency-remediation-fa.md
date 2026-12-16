@@ -30,3 +30,11 @@
 - npm هنگام نصب برای `eslint@9.39.5` پیام deprecated داد. این پیام advisory امنیتی در audit فعلی نیست. مهاجرت major ابزار lint در این تغییر انجام نشد.
 - صفر بودن audit فقط نتیجهٔ پایگاه هشدار npm در زمان بررسی است؛ تضمین نبود باگ یا امنیت استقرار نیست.
 - مرحلهٔ بعد، بازبینی تنظیمات واقعی محیط staging، backup/restore عملیاتی و آزمون سرتاسری روی محیط مستقر با درگاه آزمایشی است. TLS/CDN، سرور production، پرداخت واقعی و اعلان واقعی در این مرحله بررسی عملی نشدند.
+
+## به‌روزرسانی ۱۴۰۵/۰۹/۲۵ (2026-12-16): semver
+
+- CI روی head `86fe31d` در گام `npm audit` شکست خورد: هشدار متوسط GHSA-rfgr-cjwv-66j6 (ReDoS در range parsing) برای `semver` 6.0.0–6.3.1.
+- فقط کپی‌های تودرتوی ابزار توسعه درگیر بودند (`@babel/core`، `@babel/helper-compilation-targets`، `eslint-plugin-import`، `eslint-plugin-react`، `node-exports-info`)؛ `npm audit --omit=dev` از قبل هم این مسیر را شامل نمی‌شد.
+- رفع: `npm audit fix`، فقط `package-lock.json` تغییر کرد؛ پنج کپی از 6.3.1 به 6.3.2 (patch) رفتند. overrideی اضافه نشد.
+- نتیجه: `npm audit` و `npm audit --omit=dev` هر دو «found 0 vulnerabilities»؛ `npm run verify` (با DATABASE_URL جایگزین CI) خروجی صفر؛ ESLint ریشه و build وب موفق.
+- محدودیت: صفر بودن audit فقط وضعیت پایگاه هشدار npm در این لحظه است.
