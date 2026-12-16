@@ -58,9 +58,9 @@ async function runAgentForChat(
       }
       await telegram.sendMessage(
         chatId,
-        "Approve only the operation shown above (expires in 2 minutes).",
+        "فقط عملیات بالا اجرا می‌شود. این دکمه تا ۲ دقیقه و یک بار کار می‌کند.",
         Markup.inlineKeyboard([
-          [Markup.button.callback("Approve this operation", `agent_confirm_${action.id}`)],
+          [Markup.button.callback("✅ تأیید همین عملیات", `agent_confirm_${action.id}`)],
         ]),
       );
     }

@@ -115,6 +115,8 @@ async function main() {
       ? "telegram-admin-regressions"
       : process.argv.includes("--telegram-actions-only")
       ? "telegram-admin-actions-regressions"
+      : process.argv.includes("--agent-privacy-only")
+      ? "telegram-agent-privacy-regressions"
       : process.argv.includes("--mapping-review-only")
       ? "mapping-review-regressions"
       : process.argv.includes("--password-reset-only")
@@ -385,6 +387,16 @@ async function main() {
         [
           path.join(root, "node_modules/tsx/dist/cli.mjs"),
           "apps/api/scripts/telegram-admin-actions-regressions.ts",
+        ],
+        env,
+      ),
+    );
+    console.log(
+      run(
+        process.execPath,
+        [
+          path.join(root, "node_modules/tsx/dist/cli.mjs"),
+          "apps/api/scripts/telegram-agent-privacy-regressions.ts",
         ],
         env,
       ),
