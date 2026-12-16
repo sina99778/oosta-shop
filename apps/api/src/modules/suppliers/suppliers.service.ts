@@ -370,6 +370,7 @@ export function relistedMappings(
   current: Catalog,
   old = relistIndex(previous),
   fresh = relistIndex(current),
+  claimed?: ReadonlySet<string>,
 ): Mapping[] {
   if (previous.supplier !== current.supplier) return [];
   const attached = new Set(
@@ -391,7 +392,7 @@ export function relistedMappings(
       (old.byId.has(next.externalId) && old.byId.has(mapping.externalId))
     )
       return [];
-    if (attached.has(next.externalId)) return [];
+    if (claimed?.has(next.externalId) || attached.has(next.externalId)) return [];
     attached.add(next.externalId);
     return [{ ...mapping, externalId: next.externalId, fingerprint: next.fingerprint }];
   });
@@ -415,12 +416,18 @@ async function attachRelistedOffers(
       updatedAt: true,
     },
   });
+  // Claim IDs per supplier across all active plans, including additions from this sync.
+  const claimed = new Set(
+    plans.flatMap((p) => readMappings(p.supplierMappings)
+      .filter((m) => m.supplier === current.supplier)
+      .map((m) => m.externalId)),
+  );
   for (const plan of plans) {
     const variant = readVariant(plan.variant);
     const mappings = readMappings(plan.supplierMappings);
     if (!variant || !mappings.length || !plan.supplierMappings) continue;
     const signature = variantKey(variant, plan.durationDays);
-    const additions = relistedMappings(mappings, previous, current, old, fresh).filter(
+    const additions = relistedMappings(mappings, previous, current, old, fresh, claimed).filter(
       (mapping) => {
         const offer = fresh.byId.get(mapping.externalId)!;
         return (
@@ -458,6 +465,7 @@ async function attachRelistedOffers(
     });
     if (!updated.count)
       throw new AppError(409, "SYNC_BUSY", "A supplier plan changed during catalog refresh");
+    for (const m of nextMappings) if (m.supplier === current.supplier) claimed.add(m.externalId);
   }
 }
 

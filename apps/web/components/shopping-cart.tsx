@@ -172,8 +172,8 @@ function failure(error: unknown, fa: boolean) {
     )
   )
     return fa
-      ? "این گزینه موقتاً از سمت تأمین‌کننده قابل صدور فاکتور نیست. پلن یا محصول دیگری را انتخاب کن."
-      : "This option is temporarily unavailable for invoicing from the supplier. Try another plan.";
+      ? "صدور فاکتور برای این گزینه فعلاً امکان‌پذیر نیست. پلن یا محصول دیگری را انتخاب کن."
+      : "This option is temporarily unavailable for invoicing. Try another plan.";
   if (error instanceof ApiError && error.code === "SUPPLIER_INQUIRY_ONLY")
     return fa
       ? "این محصول فقط به‌صورت هماهنگی در تلگرام قابل سفارش است."

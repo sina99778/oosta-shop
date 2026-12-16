@@ -146,7 +146,7 @@ async function main() {
   assert.match(JSON.stringify(await chat(321, "/start")), /guide:menu/);
   assert.match(await tap(321,"guide:code"), /بودجه/);
   const choice = JSON.stringify(await chat(321,"۸۵۰٬۰۰۰"));
-  assert.match(choice,/بدون ضمانت/);
+  assert.match(choice,/ضمانت لاگین اوستا ای آی/);
   assert.match(choice,/chatgpt\?plan=starter/);
   assert.doesNotMatch(choice, /plan=(?:business|expired|disabled|unknown|paid)/);
   const compare = JSON.stringify(await chat(322,"مقایسه پلن جیپیتی تا ۱٫۲ میلیون تومان"));
@@ -198,7 +198,7 @@ async function main() {
   assert.match(JSON.stringify(await chat(441,"کد فعال سازی می‌خوام")),/gemini90/);
   const variants = (await chat(442,"مقایسه جمنای"))[0];
   assert.match(variants.text,/شیائومی/);
-  assert.match(variants.text,/بدون ضمانت/);
+  assert.match(variants.text,/ضمانت لاگین اوستا ای آی/);
   lookup = async () => [{slug:"chatgpt",name:"ChatGPT",plans:[
     {...local,label:"<a> Test & Plan",id:"normal",variant},
     {...aiPro,id:"card",label:"Gemini Plus 12M (Card Needed)",effectivePrice:100000},

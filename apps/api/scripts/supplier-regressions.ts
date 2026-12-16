@@ -1,3 +1,5 @@
+import { readMappings } from "../src/modules/suppliers/variant";
+import { reconcile } from "../src/modules/suppliers/reconcile-reviewed";
 import assert from "node:assert/strict";
 import { inject } from "light-my-request";
 import { prisma } from "../src/lib/prisma";
@@ -141,9 +143,18 @@ async function main() {
     assert.equal(created.statusCode, 201, created.body);
     const plan = created.json().plan;
     assert.equal(plan.sortOrder, 15);
-    assert.equal((await call("PATCH", `/admin/plans/${plan.id}`, { sortOrder: 50 }, buyerToken)).statusCode, 403);
-    assert.equal((await call("PATCH", `/admin/plans/${plan.id}`, { sortOrder: 1001 })).statusCode, 400);
-    assert.equal((await call("PATCH", `/admin/plans/${plan.id}`, { sortOrder: 50 })).statusCode, 200);
+    assert.equal(
+      (await call("PATCH", `/admin/plans/${plan.id}`, { sortOrder: 50 }, buyerToken)).statusCode,
+      403,
+    );
+    assert.equal(
+      (await call("PATCH", `/admin/plans/${plan.id}`, { sortOrder: 1001 })).statusCode,
+      400,
+    );
+    assert.equal(
+      (await call("PATCH", `/admin/plans/${plan.id}`, { sortOrder: 50 })).statusCode,
+      200,
+    );
     assert.equal(plan.variant.warranty.kind, "NONE");
     const map = (supplier: string, offer: typeof offer1, automaticVerified = false) => ({
       supplier,
@@ -180,6 +191,59 @@ async function main() {
       ).statusCode,
       200,
     );
+    const original = await prisma.productPlan.findUniqueOrThrow({ where: { id: plan.id } });
+    const decisions = readMappings(original.supplierMappings).map((m) => ({
+      planId: plan.id,
+      at: original.updatedAt.toISOString(),
+      supplier: m.supplier,
+      id: m.externalId,
+      expected: m.fingerprint,
+      seen: m.fingerprint,
+      action: "remove" as const,
+      replacement: null,
+      approved: null,
+      days: 30,
+    }));
+    await assert.rejects(
+      prisma.$transaction((tx) => reconcile(tx, [{ ...decisions[0], expected: "wrong" }], true)),
+      /mapping changed/,
+    );
+    await assert.rejects(
+      prisma.$transaction((tx) => reconcile(tx, [{ ...decisions[0], seen: null }], true)),
+      /catalog changed/,
+    );
+    await assert.rejects(
+      prisma.$transaction((tx) =>
+        reconcile(
+          tx,
+          [{ ...decisions[0], action: "replace", replacement: "missing", approved: "x" }],
+          true,
+        ),
+      ),
+      /replacement/,
+    );
+    await prisma.$transaction((tx) => reconcile(tx, decisions, false));
+    assert.equal(
+      (await prisma.productPlan.findUniqueOrThrow({ where: { id: plan.id } })).isActive,
+      true,
+    );
+    for (const n of [1, 2]) {
+      await assert.rejects(
+        prisma.$transaction(async (tx) => {
+          await reconcile(tx, decisions.slice(0, n), true);
+          const saved = await tx.productPlan.findUniqueOrThrow({ where: { id: plan.id } });
+          assert.equal(saved.isActive, n === 1);
+          if (n === 1) assert.equal(readMappings(saved.supplierMappings)[0].supplier, "canboso2");
+          throw Error("rollback fixture");
+        }),
+        /rollback fixture/,
+      );
+    }
+    assert.deepEqual(
+      (await prisma.productPlan.findUniqueOrThrow({ where: { id: plan.id } })).supplierMappings,
+      original.supplierMappings,
+    );
+    console.log("PASS: reviewed supplier retirement, alternate source, drift denial and rollback");
     const detail = await call("GET", "/products/supplier-fixture", undefined, null);
     assert.equal(detail.statusCode, 200, detail.body);
     const publicPlan = detail.json().product.plans[0];
@@ -255,11 +319,16 @@ async function main() {
     assert.equal(pricedProduct.priceFrom, null);
     assert.equal(pricedProduct.supplierStockUnconfirmed, false);
     assert.equal(pricedPlan.price, 0);
-    assert.equal(pricedPlan.sellerTerms.hours,24);
-    assert.equal(pricedPlan.durationDays,30);
+    assert.equal(pricedPlan.sellerTerms.hours, 24);
+    assert.equal(pricedPlan.durationDays, 30);
     assert(!priced.body.includes(offer1.fingerprint));
     assert(!priced.body.includes("canboso"));
-    const pricedCatalog = await call("GET", "/products?category=supplier-fixtures", undefined, null);
+    const pricedCatalog = await call(
+      "GET",
+      "/products?category=supplier-fixtures",
+      undefined,
+      null,
+    );
     assert.equal(pricedCatalog.statusCode, 200, pricedCatalog.body);
     assert.match(String(pricedCatalog.headers["cache-control"]), /no-store/);
     assert.deepEqual(pricedCatalog.json().items[0].indicativePriceFrom, estimate);
@@ -590,11 +659,17 @@ async function main() {
     assert.equal(unavailable.statusCode, 502, unavailable.body);
     assert.equal(unavailable.json().error.code, "SUPPLIER_UNAVAILABLE");
     assert.doesNotMatch(unavailable.body, /Fixture upstream failure|fixture-canboso-one/);
-    assert.equal((await prisma.siteSetting.findUniqueOrThrow({ where: { key } })).value, staleSnapshot);
+    assert.equal(
+      (await prisma.siteSetting.findUniqueOrThrow({ where: { key } })).value,
+      staleSnapshot,
+    );
     failFetch = false;
     const retry = await call("POST", "/admin/suppliers/canboso/sync", {});
     assert.equal(retry.statusCode, 200, retry.body);
-    assert.notEqual((await prisma.siteSetting.findUniqueOrThrow({ where: { key } })).value, staleSnapshot);
+    assert.notEqual(
+      (await prisma.siteSetting.findUniqueOrThrow({ where: { key } })).value,
+      staleSnapshot,
+    );
     console.log(
       "PASS: supplier admin access, account isolation, safe quotes, checkout denial, immutable variants and order ownership",
     );

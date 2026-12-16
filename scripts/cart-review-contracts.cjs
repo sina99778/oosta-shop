@@ -7,7 +7,7 @@ const { planDedupeKey, planDisplayLabel } = require("../apps/web/lib/product-var
 const { statedWarrantyLabel: sellerLabel, purchaseTrustSummary: sellerSummary } = require("../apps/web/lib/product-variant.ts");
 const sellerPlan = "ChatGPT Plus 30 Days warranty 24H";
 assert.match(sellerLabel(sellerPlan,true),/۲۴ ساعته/);
-const summary24=sellerSummary({label:sellerPlan,sellerTerms:{duration:{fa:"۳۰ روز"},warranty:{fa:"ضمانت فروشنده ۲۴ ساعت"}}},"fa");
+const summary24=sellerSummary({label:sellerPlan,sellerTerms:{duration:{fa:"۳۰ روز"},warranty:{fa:"ضمانت ۲۴ ساعت"}}},"fa");
 assert.match(summary24.warranty,/۲۴ ساعت/);
 assert.match(summary24.access,/۳۰ روز/);
 const rawLabel = "Chatgpt plus 1M (Apple pay)Gmail 24h warranty";

@@ -368,7 +368,7 @@ function canbosoSlotCredential(orderCode: string, customerEmail: string) {
     type: "ACCOUNT" as const,
     accountEmail: customerEmail,
     accountPassword: "",
-    deliveryInstructions: `سفارش دعوت‌نامهٔ شما برای ایمیل ${customerEmail} در تأمین‌کننده ثبت و تکمیل شد (کد پیگیری تأمین‌کننده: ${orderCode}). در صورت ندیدن دعوت‌نامه، پوشهٔ Spam را هم بررسی کنید.`,
+    deliveryInstructions: `سفارش دعوت‌نامهٔ شما برای ایمیل ${customerEmail} تکمیل شد (کد پیگیری: ${orderCode}). در صورت ندیدن دعوت‌نامه، پوشهٔ Spam را هم بررسی کنید.`,
   };
 }
 export function canbosoSlotResult(

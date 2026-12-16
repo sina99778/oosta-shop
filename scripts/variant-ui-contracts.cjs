@@ -369,7 +369,7 @@ assert.equal(
     },
     "en",
   ).warranty,
-  "Oosta initial sign-in guarantee",
+  "Oosta AI initial sign-in guarantee",
 );
 assert.equal(
   planTrustSummary(
@@ -389,12 +389,12 @@ assert.equal(
     },
     "fa",
   ).warranty,
-  "ضمانت لاگین اوستا",
+  "ضمانت لاگین اوستا ای آی",
 );
 assert.deepEqual(
   planTrustSummary({ durationDays: 90, quoteRequired: false, variant: null }, "fa"),
   {
-    warranty: "ضمانت لاگین اوستا",
+    warranty: "ضمانت لاگین اوستا ای آی",
     delivery: "تحویل طبق مشخصات پلن",
     access: "۹۰ روز · نوع دسترسی مشخص نشده",
   },
@@ -589,7 +589,7 @@ assert.match(similarCards, /Manual delivery/);
 assert.doesNotMatch(similarList, /value="expensive"/);
 assert.match(similarList, /value="cheap"/);
 assert.match(quick, /(?:Individual|Team|Shared)/);
-assert.match(quick, /(?:Oosta initial sign-in guarantee|days warranty)/);
+assert.match(quick, /(?:Oosta AI initial sign-in guarantee|days warranty)/);
 assert.doesNotMatch(complete, /text-3xl/);
 hydrated = true;
 const staleSelector = renderSelector([
@@ -1178,7 +1178,7 @@ function checkWarrantyDedupePreservation() {
     price: 15000000,
     effectivePrice: 15000000,
   };
-  assert.equal(statedWarrantyLabel(warranted.label, true), "ضمانت ۳ روزه (اعلامی)");
+  assert.equal(statedWarrantyLabel(warranted.label, true), "ضمانت ۳ روزه");
   assert.equal(statedWarrantyLabel("ChatGPT Pro 200 1 month (no warranty)", true), null);
   // Supplier no-warranty spellings must disappear from the title and fall back to the Oosta login guarantee.
   const { planTrustSummary: trustFor } = require("../apps/web/lib/product-variant.ts");
@@ -1194,14 +1194,14 @@ function checkWarrantyDedupePreservation() {
     assert.equal(statedWarrantyLabel(raw, true), null, raw);
     assert.equal(
       trustFor({ label: raw, durationDays: 30, variant: v }, "fa").warranty,
-      "ضمانت لاگین اوستا",
+      "ضمانت لاگین اوستا ای آی",
       raw,
     );
   }
   assert.notEqual(planDedupeKey(plain), planDedupeKey(warranted));
   const kept = dedupePlans([plain, duplicatePlain, warranted]).map((entry) => entry.id);
   assert.deepEqual(kept, ["pro-plain", "pro-3d-warranty"]);
-  assert.match(renderSelector([plain, warranted]), /3-day stated warranty/);
+  assert.match(renderSelector([plain, warranted]), /3-day warranty/);
   console.log("PASS: dedupePlans and VariantSelector preserve plans with stated warranty labels");
 }
 checkOnlineAvailabilityLabel();
