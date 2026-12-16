@@ -57,7 +57,16 @@ type Line = {
   emailRequired?: boolean;
   customerEmail?: string | null;
 };
+type CartSummary = {
+  currency: string;
+  subtotal: string;
+  discount: string;
+  total: string;
+  discountSource: "account" | "welcome" | null;
+  resellerDiscountPercent: number;
+};
 type Invoice = {
+  codeApplied?: boolean;
   id: string;
   currency: string;
   items: {
@@ -210,7 +219,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
   const customer = user?.role === "USER";
   const token = customer ? authToken : null;
   const guestCart = useGuestCart();
-  const { data, error, loading, refetch } = useApi<{ lines: Line[] }>(
+  const { data, error, loading, refetch } = useApi<{ lines: Line[]; summary?: CartSummary | null }>(
     token ? "/cart" : null,
     token ?? undefined,
   );
@@ -303,6 +312,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
     }
   }
   const lines = data?.lines ?? [];
+  const summary = data?.summary;
   const itemCount = lines.reduce((sum, line) => sum + (line.quantity ?? 1), 0) + guestCart.length;
   const digits = new Intl.NumberFormat(fa ? "fa-IR" : "en-US");
   const supplierLines = lines.filter((line) => line.supplier);
@@ -648,6 +658,24 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                   <dd>{formatPrice(group.subtotal, group.currency, locale)}</dd>
                 </div>
               ))}
+              {summary && Number(summary.discount) > 0 && (
+                <>
+                  <div data-tone="good">
+                    <dt>
+                      {summary.discountSource === "welcome"
+                        ? fa ? "هدیهٔ خرید اول" : "First order discount"
+                        : fa
+                          ? "تخفیف حساب شما (" + digits.format(summary.resellerDiscountPercent) + "٪ از قیمت اصلی)"
+                          : "Account discount (" + summary.resellerDiscountPercent + "% of base price)"}
+                    </dt>
+                    <dd>{renderLtrPrice(formatPrice(Number(summary.discount), summary.currency, locale))}</dd>
+                  </div>
+                  <div className={styles.total}>
+                    <dt>{fa ? "مبلغ تقریبی پرداخت" : "Estimated total"}</dt>
+                    <dd>{renderLtrPrice(formatPrice(Number(summary.total), summary.currency, locale))}</dd>
+                  </div>
+                </>
+              )}
               {supplierLines.length > 0 && (
                 <div>
                   <dt>{fa ? "سفارش‌های آنلاین" : "Online items"}</dt>
@@ -719,6 +747,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
   const [invoice, setInvoice] = useState<Invoice>();
   const [entered, setEntered] = useState("");
   const [applied, setApplied] = useState("");
+  const [codeSkipped, setCodeSkipped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -756,8 +785,10 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
           );
           if (current) {
             setInvoice(data.invoice);
-            setApplied(giftCode);
-            setEntered(giftCode);
+            const accepted = data.invoice.codeApplied !== false;
+            setApplied(accepted ? giftCode : "");
+            setEntered(accepted ? giftCode : "");
+            setCodeSkipped(false);
             setErrorCode(null);
             setExpiredAt(null);
           }
@@ -776,6 +807,9 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
       const data = await api.post<{ invoice: Invoice }>(path + "/review", { extraIds }, token);
       if (current) {
         setInvoice(data.invoice);
+        setApplied("");
+        setEntered("");
+        setCodeSkipped(false);
         setErrorCode(null);
         setExpiredAt(null);
       }
@@ -826,7 +860,9 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
       );
       setInvoice(data.invoice);
       setExpiredAt(null);
-      setApplied(value);
+      const skipped = Boolean(value) && data.invoice.codeApplied === false;
+      setCodeSkipped(skipped);
+      setApplied(skipped ? "" : value);
       setEntered(value);
     } catch (error) {
       handleError(error);
@@ -1053,7 +1089,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                 <Input
                   id="cart-discount"
                   value={entered}
-                  onChange={(e) => setEntered(e.target.value)}
+                  onChange={(e) => { setEntered(e.target.value); setCodeSkipped(false); }}
                   disabled={busy}
                   maxLength={48}
                   dir="ltr"
@@ -1067,6 +1103,13 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                   {fa ? "اعمال کد" : "Apply"}
                 </Button>
               </div>
+              {codeSkipped && (
+                <p role="status" className="text-sm text-muted">
+                  {fa
+                    ? "این کد تخفیف بیشتری نمی‌دهد و مصرف نمی‌شود."
+                    : "This code gives no extra savings and will not be used."}
+                </p>
+              )}
               {applied && (
                 <p role="status" className={styles.applied}>
                   <CheckIcon size={14} />
@@ -1085,13 +1128,13 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                     : "Find your first-purchase gift code in your inbox"}
                 </Link>
               )}
-              {(invoice.resellerDiscountPercent ?? 0) > 0 && (
+              {!applied && Number(invoice.discount) > 0 && (invoice.resellerDiscountPercent ?? 0) > 0 && (
                 <p role="status" className={styles.applied}>
                   <CheckIcon size={14} />
                   <span>
                     {fa
-                      ? `تخفیف نمایندگی فعال روی قیمت اصلی: ${(invoice.resellerDiscountPercent ?? 0).toLocaleString("fa-IR")}٪`
-                      : `Active reseller discount on base price: ${invoice.resellerDiscountPercent}%`}
+                      ? `تخفیف حساب شما روی قیمت اصلی ${(invoice.resellerDiscountPercent ?? 0).toLocaleString("fa-IR")}٪`
+                      : `Account discount on base price ${invoice.resellerDiscountPercent}%`}
                   </span>
                 </p>
               )}

@@ -7,7 +7,7 @@ const {
   HARD_MAX_RESELLER_DISCOUNT,
   resolveResellerStatus,
 } = require("../apps/api/src/modules/reseller/reseller.config.ts");
-const { effectiveCartDiscount } = require("../apps/api/src/modules/orders/cart-state.ts");
+const { effectiveCartDiscount, cartDiscountDecision } = require("../apps/api/src/modules/orders/cart-state.ts");
 
 assert.equal(HARD_MAX_RESELLER_DISCOUNT, 15);
 assert.equal(DEFAULT_RESELLER_CONFIG.maxDiscountPercent, 15);
@@ -69,6 +69,17 @@ assert.equal(
 
 // Base-price discount math (never stacks on salePrice or promo code)
 const base = new Prisma.Decimal("1000000"); // 100k Toman
+for (const codePercent of [5, 10]) {
+  const result = cartDiscountDecision({
+    subtotal: new Prisma.Decimal("950000"), baseSubtotal: base, codePercent, resellerPercent: 10,
+  });
+  assert.equal(result.codeApplied, false);
+  assert.equal(result.discount.toString(), "50000");
+}
+const capped = new Prisma.Decimal("100000000");
+assert.equal(cartDiscountDecision({
+  subtotal: capped, baseSubtotal: capped, codePercent: 20, resellerPercent: 10,
+}).codeApplied, false);
 const sale = new Prisma.Decimal("900000"); // 90k Toman (10% sale)
 // Reseller 15% off base (100k -> 85k) yields 5k extra off sale (90k -> 85k)
 assert.equal(

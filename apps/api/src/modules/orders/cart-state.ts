@@ -118,16 +118,17 @@ export async function resellerDiscountForUser(
   };
 }
 
-export function effectiveCartDiscount(params: {
+export function cartDiscountDecision(params: {
   subtotal: Prisma.Decimal;
   baseSubtotal: Prisma.Decimal;
   codePercent: number;
   resellerPercent: number;
   currency?: string;
-}): Prisma.Decimal {
+}) {
   const currency = params.currency ?? "IRR";
   const promoDiscount = discountFor(params.subtotal, params.codePercent, currency);
-  if (params.resellerPercent <= 0) return promoDiscount;
+  if (params.resellerPercent <= 0)
+    return { discount: promoDiscount, codeApplied: promoDiscount.gt(0) };
 
   // Reseller discount applies to the base price (never stacked on top of salePrice or promo codes).
   const rawBaseDiscount =
@@ -138,12 +139,20 @@ export function effectiveCartDiscount(params: {
   const resellerSavings = params.subtotal.gt(resellerTarget)
     ? params.subtotal.sub(resellerTarget)
     : new Prisma.Decimal(0);
-  const best = resellerSavings.gt(promoDiscount) ? resellerSavings : promoDiscount;
+
   const minPayable = new Prisma.Decimal(currency === "IRR" ? 10 : 1);
   const maxDiscount = params.subtotal.gt(minPayable)
     ? params.subtotal.sub(minPayable)
     : new Prisma.Decimal(0);
-  return best.gt(maxDiscount) ? maxDiscount : best;
+  // A higher rate must also improve the payable total after caps and rounding.
+  const account = Prisma.Decimal.min(resellerSavings, maxDiscount);
+  const promo = Prisma.Decimal.min(promoDiscount, maxDiscount);
+  const codeApplied = params.codePercent > params.resellerPercent && promo.gt(account);
+  return { discount: codeApplied ? promo : account, codeApplied };
+}
+
+export function effectiveCartDiscount(params: Parameters<typeof cartDiscountDecision>[0]) {
+  return cartDiscountDecision(params).discount;
 }
 export async function lockCartLine(tx: Prisma.TransactionClient, userId: string, id: string) {
   await tx.$queryRaw`SELECT id FROM cart_lines WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
@@ -406,7 +415,7 @@ export async function checkedCartTotal(
     discountPercentFor(tx, userId, payment.code, true),
     resellerDiscountForUser(tx, userId),
   ]);
-  const discount = effectiveCartDiscount({
+  const { discount, codeApplied } = cartDiscountDecision({
     subtotal,
     baseSubtotal,
     codePercent,
@@ -416,7 +425,7 @@ export async function checkedCartTotal(
   const total = subtotal.sub(discount);
   if (!subtotal.eq(payment.subtotal) || !total.eq(payment.total) || !total.gt(0))
     throw cartChanged();
-  return { subtotal, discount, total, resellerDiscountPercent: reseller.discountPercent };
+  return { subtotal, discount, total, appliedCode: codeApplied ? payment.code : undefined };
 }
 
 export function cartNotice(

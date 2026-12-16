@@ -348,6 +348,38 @@ async function main() {
 
   assert.equal((await inject(app, { method: "GET", url: "/cart" })).statusCode, 401);
   assert.equal((await inject(app, { method: "GET", url: "/cart/count" })).statusCode, 401);
+  // A submitted code must not spend a use unless it wins at payment, even on stale clients.
+  const member = await prisma.user.create({
+    data: { name: "Synthetic member", passwordHash: "unused", resellerDiscountOverride: 10, walletBalanceIrr: 50000000 },
+  });
+  for (const percent of [5, 10, 20]) {
+    const promo = await prisma.discountCode.create({ data: { code: "MEMBER" + percent, percent, maxUses: 1 } });
+    const plan = await prisma.productPlan.create({ data: { productId: product.id, label: "Member", price: 10000000 } });
+    await prisma.inventoryItem.create({
+      data: { productId: product.id, planId: plan.id, type: "LICENSE", licenseKey: "TEST-" + percent },
+    });
+    const path = "/cart/items/" + getId(await add(plan.id, member)).id;
+    const bag = await call("GET", "/cart", undefined, member);
+    const review = await call("POST", path + "/review", { code: promo.code }, member);
+    assert.equal(review.statusCode, 200, review.body);
+    const { invoice } = review.json();
+    assert.equal(invoice.total, percent > 10 ? "8000000" : "9000000");
+    const paid = await call("POST", path + "/pay", {
+      method: "wallet", code: promo.code, revision: invoice.revision,
+      subtotal: invoice.subtotal, total: invoice.total,
+    }, member);
+    assert.equal(paid.statusCode, 201, paid.body);
+    const expectedUses = percent > 10 ? 1 : 0;
+    assert.equal((await prisma.discountCode.findUniqueOrThrow({ where: { id: promo.id } })).usedCount, expectedUses, "only winning codes consume a use");
+    assert.equal(await prisma.discountRedemption.count({ where: { discountCodeId: promo.id } }), expectedUses);
+    assert.equal(invoice.codeApplied, percent > 10);
+    assert.match(String(bag.headers["cache-control"]), /private.*no-store/);
+    assert.deepEqual(bag.json().summary, {
+      currency: "IRR", subtotal: "10000000", discount: "1000000", total: "9000000",
+      discountSource: "account", resellerDiscountPercent: 10,
+    });
+  }
+  console.log("PASS: member cart estimate, weaker/tied code preserved, winning code redeemed once");
   const hiddenPreviewPlan = await prisma.productPlan.create({
     data: { label: "Private cart fixture", price: 10, productId: product.id, isActive: false },
   });
@@ -673,6 +705,11 @@ async function main() {
   });
   const onlineItem = getId(await add(onlinePlan.id, user));
   const onlinePath = giftPath(onlineItem.id);
+  const giftBag = await call("GET", "/cart", undefined, user);
+  assert.equal(giftBag.json().summary.discountSource, "welcome");
+  assert.equal(giftBag.json().summary.subtotal, "7000000");
+  assert.equal(giftBag.json().summary.total, "5950000");
+  assert(!giftBag.body.includes(gift.code));
   const realFetch = globalThis.fetch;
   let fetchFailed = false;
   try {
