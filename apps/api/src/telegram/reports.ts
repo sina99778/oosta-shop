@@ -1,0 +1,183 @@
+// Read-only admin reports rendered as plain chat text.
+import { env } from "../config/env";
+import { prisma } from "../lib/prisma";
+import { getStats, listTickets } from "../modules/admin/admin.service";
+import { funnelStepLabels, getVisitStats } from "../modules/analytics/analytics.service";
+import { readBluPollStatus } from "../modules/orders/blu-poll-status";
+import { countryFlag, displayMoney, fmtAmount, tehranDateTime } from "./format";
+import { telegramStatus } from "./runtime";
+
+export async function bluStatusMessage(): Promise<string> {
+  const { state, checkedAt } = await readBluPollStatus();
+  const labels: Record<string, string> = {
+    disabled: "جمع‌آوری وضعیت تنظیم نشده",
+    waiting: "در انتظار اولین بررسی",
+    idle: "رسیدی در صف بررسی نیست",
+    matched: "آخرین بررسی، واریز مطابق رسید پیدا کرد",
+    pending: "هنوز واریزی مطابق رسید پیدا نشده",
+    review: "آخرین نتیجه نیاز به بررسی مدیر دارد",
+    enrollmentRequired: "ورود مجدد به بلو لازم است",
+    unavailable: "وضعیت بررسی در دسترس نیست",
+    stale: "بیش از ۱۰ دقیقه از آخرین بررسی گذشته",
+  };
+  const lines = [
+    "💳 وضعیت بلو",
+    `تأیید خودکار: ${env.BLU_AUTO_APPROVE_ENABLED ? "روشن" : "خاموش"}`,
+    `بررسی رسید: ${labels[state] ?? labels.unavailable}`,
+  ];
+  if (checkedAt)
+    lines.push(`آخرین بررسی به وقت تهران: ${tehranDateTime.format(new Date(checkedAt))}`);
+  return lines.join("\n");
+}
+
+export async function visitsMessage(): Promise<string> {
+  const s = await getVisitStats();
+  const range = (label: string, r: { views: number; visitors: number }) =>
+    `${label}: ${r.views} بازدید · ${r.visitors} بازدیدکننده`;
+  const lines = [
+    "📈 آمار بازدید سایت",
+    "",
+    range("امروز", s.today),
+    range("۷ روز اخیر", s.week),
+    range("۳۰ روز اخیر", s.month),
+  ];
+  if (s.daily.length > 0) {
+    lines.push("", "📅 روز به روز (هفته‌ی اخیر):");
+    for (const d of s.daily) lines.push(`  ${d.day} — ${d.views} بازدید · ${d.visitors} نفر`);
+  }
+  if (s.countriesMonth.length > 0) {
+    lines.push("", "🌍 کشورها (۳۰ روز اخیر):");
+    for (const c of s.countriesMonth) {
+      lines.push(
+        `  ${countryFlag(c.country)} ${c.country === "??" ? "نامشخص" : c.country} — ${c.views}`,
+      );
+    }
+  }
+  if (s.stepsWeek.length) {
+    lines.push("", "مراحل انتخاب تا شروع پرداخت در ۷ روز اخیر (تعداد رخداد)");
+    const counts = new Map(s.stepsWeek.map(({ step, count }) => [step, count]));
+    for (const [step, label] of Object.entries(funnelStepLabels))
+      lines.push(`${label}: ${counts.get(step) ?? 0}`);
+  }
+  if (s.month.views === 0) {
+    lines.push(
+      "",
+      "هنوز بازدیدی ثبت نشده. ردیابی از همین نسخه فعال شد — بعد از deploy آمار جمع می‌شود.",
+    );
+  }
+  return lines.join("\n");
+}
+
+export async function statsMessage(): Promise<string> {
+  const s = await getStats();
+  const lines = [
+    "📊 آمار فروش",
+    "",
+    `💰 درآمد کل: ${fmtAmount(s.revenueTotal)} ${s.currency}`,
+    `📆 درآمد ۳۰ روز اخیر: ${fmtAmount(s.revenue30)} ${s.currency}`,
+    `✅ سفارش‌های موفق: ${s.paidOrders} از ${s.totalOrders}`,
+    `🕒 در انتظار بررسی رسید: ${s.pendingReview}`,
+    `👤 مشتری‌ها: ${s.customers}`,
+  ];
+  if (s.salesByDay.length > 0) {
+    lines.push("", "📅 فروش روزهای اخیر:");
+    for (const d of s.salesByDay.slice(-7)) {
+      lines.push(`  ${d.day} — ${d.count} سفارش · ${fmtAmount(d.revenue)} ${s.currency}`);
+    }
+  }
+  if (s.topProducts.length > 0) {
+    lines.push("", "🏆 پرفروش‌ها:");
+    for (const p of s.topProducts) lines.push(`  • ${p.name} — ${p.unitsSold} فروش`);
+  }
+  if (s.lowStock.length > 0) {
+    lines.push("", "⚠️ موجودی کم:");
+    for (const p of s.lowStock) lines.push(`  • ${p.name} — ${p.stock} عدد`);
+  }
+  return lines.join("\n");
+}
+
+const orderStatus = {
+  PAID: "✅ تحویل‌شده",
+  PENDING: "🕒 در انتظار پرداخت",
+  PENDING_REVIEW: "🧾 در انتظار بررسی رسید",
+  PAID_PENDING_FULFILLMENT: "📦 پرداخت شده، در انتظار تحویل",
+  FAILED: "❌ پرداخت ناموفق",
+  REJECTED: "🚫 رسید رد شده",
+  REFUNDED: "↩️ سفارش بازگشت داده شده",
+  EXPIRED: "⌛ مهلت گذشته",
+};
+
+export async function ordersMessage(): Promise<string> {
+  const orders = await prisma.order.findMany({
+    take: 8,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      paymentStatus: true,
+      totalAmount: true,
+      currency: true,
+      items: {
+        take: 3,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { quantity: true, product: { select: { name: true } } },
+      },
+    },
+  });
+  if (orders.length === 0) return "هنوز سفارشی ثبت نشده.";
+  const money = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
+  const lines = orders.map((order) => {
+    const { amount, currency } = displayMoney(Number(order.totalAmount), order.currency);
+    const products = order.items.slice(0, 2).map(({ product, quantity }) => {
+      const name = product.name.replace(/\s+/g, " ").trim().slice(0, 80);
+      return `${name} × ${fmtAmount(quantity)}`;
+    });
+    if (order.items.length > 2) products.push("و موارد دیگر");
+    const summary = `${orderStatus[order.paymentStatus]} · #${order.id.slice(-8)} · ${money.format(amount)} ${currency}`;
+    return products.length ? `${summary}\n${products.join("، ")}` : summary;
+  });
+  return `🧾 ${fmtAmount(orders.length)} سفارش اخیر\n\n${lines.join("\n\n")}`;
+}
+
+export async function ticketsMessage(): Promise<string> {
+  const { items, openCount } = await listTickets({ status: "OPEN", page: 1, pageSize: 10 });
+  if (items.length === 0) return "🎫 تیکت بازی وجود ندارد. ✅";
+  const lines = items.map((t) =>
+    t.user
+      ? `• #${t.id.slice(-8)} — ${t.subject}\n  از ${t.user.name} · ${t.messageCount} پیام`
+      : `• #${t.id.slice(-8)} — تیکت مهمان · پاسخ از پنل سایت`,
+  );
+  const header =
+    openCount > items.length
+      ? `🎫 ${openCount} تیکت باز (${items.length} مورد اخیر):`
+      : `🎫 ${openCount} تیکت باز:`;
+  return [
+    header,
+    "",
+    ...lines,
+    "",
+    "برای پاسخ، همین‌جا به دستیار بگو — مثلاً: «تیکت #xxxxxxxx را بخوان و جواب مناسب بده»",
+  ].join("\n");
+}
+
+const pollerLabels: Record<string, string> = {
+  running: "فعال ✅",
+  starting: "در حال اتصال",
+  retrying: "قطع موقت، در حال تلاش دوباره ⚠️",
+  conflict: "تداخل با نمونهٔ دیگر ربات (409) ⚠️",
+  unauthorized: "توکن ربات پذیرفته نشد ❌",
+  stopped: "متوقف",
+  idle: "شروع نشده",
+  sendOnly: "فقط ارسال (نسخهٔ جایگزین)",
+  disabled: "غیرفعال",
+};
+
+export function botStatusMessage(): string {
+  const s = telegramStatus();
+  const lines = ["🩺 وضعیت ربات", `دریافت پیام: ${pollerLabels[s.state] ?? s.state}`];
+  if (s.lastPollAt) lines.push(`آخرین ارتباط موفق: ${tehranDateTime.format(new Date(s.lastPollAt))}`);
+  if (s.failures) lines.push(`تلاش ناموفق پشت سر هم: ${fmtAmount(s.failures)}`);
+  if (s.lastError) lines.push(`آخرین خطا: ${s.lastError}`);
+  lines.push(`کل قطعی‌ها از آخرین راه‌اندازی: ${fmtAmount(s.retries)}`);
+  lines.push(`پیام‌های در حال پردازش: ${fmtAmount(s.pending)}`);
+  return lines.join("\n");
+}

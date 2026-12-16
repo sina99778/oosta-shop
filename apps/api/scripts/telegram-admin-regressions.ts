@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { Telegram, Telegraf } from "telegraf";
+import { Telegram } from "telegraf";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { notifyOrderCreated, startBot } from "../src/bot";
+import { notifyOrderCreated, startBot, telegramBot } from "../src/bot";
 import { env } from "../src/config/env";
 import { prisma } from "../src/lib/prisma";
 import { inject } from "light-my-request";
@@ -14,7 +14,6 @@ import { uploadReceipt } from "../src/modules/orders/orders.service";
 async function main() {
   assert.equal(process.env.ISOLATED_REGRESSION_DB, "1");
   const dir = await mkdtemp(join(tmpdir(), "oosta-bot-fixture-"));
-  const launch = Telegraf.prototype.launch;
   const callApi = Telegram.prototype.callApi;
   const originalFetch = globalThis.fetch;
   const replies: string[] = [];
@@ -22,10 +21,6 @@ async function main() {
   const generatedFiles: { chat_id: number; document: { source: Buffer; filename: string } }[] = [];
   let failImageDelivery = false;
   const admin = 917000001;
-  const started: Telegraf[] = [];
-  Telegraf.prototype.launch = async function (this: Telegraf) {
-    started.push(this);
-  };
   Telegram.prototype.callApi = (async (method, payload) => {
     if (method === "sendDocument") {
       const file = payload as unknown as (typeof generatedFiles)[number];
@@ -60,8 +55,8 @@ async function main() {
       env.BLU_POLL_STATUS_FILE,
       `${Math.floor(Date.now() / 1000)} enrollmentRequired\n`,
     );
-    startBot();
-    const [bot] = started;
+    startBot(undefined, undefined, { polling: false });
+    const bot = telegramBot();
     assert(bot);
     bot.botInfo = {
       id: 1001,
@@ -402,7 +397,6 @@ async function main() {
     );
   } finally {
     globalThis.fetch = originalFetch;
-    Telegraf.prototype.launch = launch;
     Telegram.prototype.callApi = callApi;
     await rm(dir, { recursive: true, force: true });
   }

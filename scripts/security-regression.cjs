@@ -38,12 +38,7 @@ async function main() {
     );
     assert.notEqual(result.status, 0);
   }
-  const { Telegraf, Telegram } = require("telegraf");
-  let bot;
-  Telegraf.prototype.launch = async function () {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    bot = this;
-  };
+  const { Telegram } = require("telegraf");
   const calls = [];
   Telegram.prototype.callApi = async function (method, payload) {
     calls.push({ method, payload });
@@ -54,7 +49,9 @@ async function main() {
     throw new Error("Group must not read orders");
   };
   let lookup;
-  require("../apps/api/src/bot.ts").startBot(undefined, slugs => lookup(slugs));
+  const telegramEntry = require("../apps/api/src/bot.ts");
+  telegramEntry.startBot(undefined, slugs => lookup(slugs), { polling: false });
+  const bot = telegramEntry.telegramBot();
   bot.botInfo = { id: 888, is_bot: true, first_name: "Audit", username: "audit_bot" };
   const from = { id: 12345, is_bot: false, first_name: "Admin" };
   await bot.handleUpdate({

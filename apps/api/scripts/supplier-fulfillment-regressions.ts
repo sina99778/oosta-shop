@@ -5,9 +5,9 @@ import { mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Prisma } from "@prisma/client";
 import { inject } from "light-my-request";
-import { Telegraf, Telegram } from "telegraf";
+import { Telegram } from "telegraf";
 import { createApp } from "../src/app";
-import { startBot } from "../src/bot";
+import { startBot, telegramBot } from "../src/bot";
 import { signAccessToken } from "../src/lib/jwt";
 import { env } from "../src/config/env";
 import { uploadReceipt } from "../src/modules/orders/orders.service";
@@ -1211,10 +1211,6 @@ async function main() {
     };
   };
   const messages: TelegramMessage[] = [];
-  const bots: Telegraf[] = [];
-  mock.method(Telegraf.prototype, "launch", async function (this: Telegraf) {
-    bots.push(this);
-  });
   mock.method(Telegram.prototype, "callApi", async (method: string, payload: unknown) => {
     if (method === "sendDocument") documents.push(payload as (typeof documents)[number]);
     if (method === "sendMessage" || method === "editMessageText")
@@ -1227,8 +1223,8 @@ async function main() {
     BACKUP_INTERVAL_HOURS: 0,
   });
   process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID = manualAdmin.id;
-  startBot(() => m.registry);
-  const [adminBot] = bots;
+  startBot(() => m.registry, undefined, { polling: false });
+  const adminBot = telegramBot();
   assert(adminBot);
   const botUser = {
     id: 1002,

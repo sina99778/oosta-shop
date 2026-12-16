@@ -9,7 +9,7 @@ import { config as loadDotenv } from "dotenv";
 import { env } from "./config/env";
 import { createApp } from "./app";
 import { prisma } from "./lib/prisma";
-import { notifyAdmin, startBot } from "./bot";
+import { notifyAdmin, startBot, stopBot } from "./bot";
 import { startOrderMail } from "./lib/mailer";
 import { releaseExpiredCart } from "./modules/orders/cart-state";
 import { reconcileOnlineCartPayments } from "./modules/orders/cart-payment-recovery";
@@ -62,6 +62,10 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(cartExpiry);
   clearTimeout(firstObservation);
   clearInterval(priceTimer);
+  // Stop polling first so Telegram does not hand updates to a closing process.
+  await Promise.resolve()
+    .then(() => stopBot())
+    .catch(() => console.error("[telegram] stop failed"));
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await prisma.$disconnect();
   console.log("[oosta-api] shutdown complete");
