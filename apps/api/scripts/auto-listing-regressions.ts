@@ -59,7 +59,11 @@ function rules() {
   assert.equal(sellerTerms([offer("1M 12HW")]).hours,12);
   assert.equal(sellerTerms([offer("12M FW")]).hours,null);
   assert.equal(sellerTerms([timed,offer("1M NW")]).hours,null);
-  assert.equal(sellerTerms([offer("30D (NW)")]).warranty.en,"No seller warranty");
+  assert.equal(sellerTerms([offer("30D (NW)")]).warranty.en,"No warranty");
+  assert.equal(sellerTerms([]).warranty.fa, "شرایط ضمانت مشخص نشده است");
+  for (const list of [[timed], [offer("12M FW")], [offer("30D (NW)")], [timed, offer("1M NW")], []]) {
+    assert.doesNotMatch(JSON.stringify(sellerTerms(list)), /فروشنده|تأمین‌کننده|استعلام|seller|supplier/i);
+  }
   assert.equal(sellerTerms([offer("Grok 14-24 days 24-hour warranty")]).duration?.en,"14–24 days");
   assert.equal(sellerTerms([offer("1M 24H warranty",{description:"Warranty 7 days"})]).hours,null);
   assert.equal(sellerTerms([]).duration,null);

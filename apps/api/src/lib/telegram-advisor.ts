@@ -328,7 +328,7 @@ function detail(x: Offer, index: number) {
   const v = plan.variant;
   const days = duration(plan);
   const seller = plan.sellerTerms;
-  const facts = [seller?.duration?.fa ?? (days ? num(days) + " روز" : "مدت نیاز به تأیید دارد")];
+  const facts = [seller?.duration?.fa ?? (days ? num(days) + " روز" : "مدت اشتراک نامشخص")];
   if (v) {
     facts.push({ PERSONAL: "اختصاصی", TEAM: "تیمی", SHARED: "اشتراکی" }[v.access]);
     facts.push(
@@ -353,7 +353,7 @@ function detail(x: Offer, index: number) {
   else if (v?.warranty.kind !== "WARRANTED") {
     if (cover)
       facts.push(
-        "ضمانت اعلامی " +
+        "ضمانت " +
           num(Number(cover[1] ?? cover[3])) +
           (/^h/i.test(cover[2] ?? cover[4]!) ? " ساعته" : " روزه"),
       );

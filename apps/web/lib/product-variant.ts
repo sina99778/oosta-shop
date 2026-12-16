@@ -226,7 +226,7 @@ export function planTrustSummary(
     ? `${baseDelivery}${fa ? " (کارت‌به‌کارت پس از تأیید رسید)" : " (card transfer after receipt approval)"}`
     : baseDelivery;
 
-  const duration = seller ? (seller.duration?.[lang] ?? (fa ? "مدت نیاز به تأیید دارد" : "Confirm duration")) : options?.confirmDuration
+  const duration = seller ? (seller.duration?.[lang] ?? (fa ? "مدت اشتراک نامشخص" : "Duration unspecified")) : options?.confirmDuration
     ? (fa ? "تأیید مدت با پشتیبانی پیش از خرید" : "Confirm duration with support before purchase")
     : plan.durationDays == null
       ? plan.quoteRequired
@@ -300,12 +300,12 @@ export function statedWarrantyLabel(label: string | undefined, fa: boolean): str
       const unit = match[2].toLowerCase();
       const faDigits = toPersianDigits(count);
       if (unit.startsWith("h")) {
-        return fa ? `ضمانت ${faDigits} ساعته (اعلامی)` : `${count}-hour stated warranty`;
+        return fa ? `ضمانت ${faDigits} ساعته` : `${count}-hour warranty`;
       }
       if (unit.startsWith("m")) {
-        return fa ? `ضمانت ${faDigits} ماهه (اعلامی)` : `${count}-month stated warranty`;
+        return fa ? `ضمانت ${faDigits} ماهه` : `${count}-month warranty`;
       }
-      return fa ? `ضمانت ${faDigits} روزه (اعلامی)` : `${count}-day stated warranty`;
+      return fa ? `ضمانت ${faDigits} روزه` : `${count}-day warranty`;
     }
   }
   const persianMatch = label.match(persianWarrantyDurationPattern);
@@ -314,15 +314,15 @@ export function statedWarrantyLabel(label: string | undefined, fa: boolean): str
     const unit = persianMatch[2];
     const faDigits = toPersianDigits(count);
     if (unit.startsWith("ساعت")) {
-      return fa ? `ضمانت ${faDigits} ساعته (اعلامی)` : `${count}-hour stated warranty`;
+      return fa ? `ضمانت ${faDigits} ساعته` : `${count}-hour warranty`;
     }
     if (unit.startsWith("ماه")) {
-      return fa ? `ضمانت ${faDigits} ماهه (اعلامی)` : `${count}-month stated warranty`;
+      return fa ? `ضمانت ${faDigits} ماهه` : `${count}-month warranty`;
     }
-    return fa ? `ضمانت ${faDigits} روزه (اعلامی)` : `${count}-day stated warranty`;
+    return fa ? `ضمانت ${faDigits} روزه` : `${count}-day warranty`;
   }
   if (/\b(?:full\s+warr(?:anty|naty)|fw)\b/i.test(label) || /ضمانت\s*کامل/.test(label)) {
-    return fa ? "ضمانت کامل (اعلامی)" : "Full stated warranty";
+    return fa ? "ضمانت کامل" : "Full warranty";
   }
   return null;
 }

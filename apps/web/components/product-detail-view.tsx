@@ -386,8 +386,8 @@ export function ProductDetailView({
       } else if (error instanceof ApiError && error.code === "SUPPLIER_SINGLE_UNIT") {
         setBuyError(
           localeFa
-            ? "از پلن‌های تأمین‌کننده فقط ۱ عدد در هر ردیف قابل خرید است."
-            : "Supplier plans are limited to one unit per item.",
+            ? "در هر ردیف فقط یک عدد از این پلن قابل خرید است."
+            : "This plan is limited to one unit per line.",
         );
       } else {
         setBuyError(apiErrorMessage(error, locale, dict.common.somethingWrong));
@@ -605,7 +605,7 @@ export function ProductDetailView({
                   </Badge>
                   {plan.sellerTerms && (
                     <span className="text-sm leading-6 wrap-anywhere">
-                      {plan.sellerTerms.duration?.[locale] ?? (localeFa ? "مدت نیاز به تأیید دارد" : "Confirm duration")}
+                      {plan.sellerTerms.duration?.[locale] ?? (localeFa ? "مدت اشتراک نامشخص" : "Duration unspecified")}
                       {" · "}{plan.sellerTerms.warranty[locale]}
                     </span>
                   )}

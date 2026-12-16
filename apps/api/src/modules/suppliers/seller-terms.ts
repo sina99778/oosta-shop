@@ -109,11 +109,11 @@ function facts(o: Input) {
   const text = conflict
     ? null
     : denied
-      ? { fa: "بدون ضمانت فروشنده", en: "No seller warranty" }
+      ? { fa: "بدون ضمانت", en: "No warranty" }
       : term
-        ? { fa: "ضمانت فروشنده " + term.fa, en: "Seller warranty " + term.en }
+        ? { fa: "ضمانت " + term.fa, en: "Warranty " + term.en }
         : fw && !excluded
-          ? { fa: "ضمانت کامل اعلامی، مدت نامشخص", en: "Full warranty stated, period unspecified" }
+          ? { fa: "ضمانت کامل با مدت نامشخص", en: "Full warranty, period unspecified" }
           : null;
   const codex =
     /codex/.test(desc) &&
@@ -151,7 +151,7 @@ export function activationCopy(copy: string | null, t?: ReturnType<typeof seller
   return copy
     .replace(
       /مدت این گزینه: [^·\n]+ ·/,
-      "مدت این گزینه: " + (t.duration?.fa ?? "نیازمند تأیید") + " ·",
+      "مدت این گزینه: " + (t.duration?.fa ?? "نامشخص") + " ·",
     )
     .replace(
       /(### ضمانت و پیگیری\s+)(?:برای دورهٔ استفاده ضمانت ثبت نشده است|[۰-۹0-9]+ روز ضمانت (?:برای مشکل ورود|با پوشش کامل))\./,
@@ -175,8 +175,8 @@ export function sellerTerms(offers: Input[]) {
   return {
     duration: duration ?? null,
     warranty: agreed?.text ?? {
-      fa: "ضمانت فروشنده نیاز به تأیید دارد",
-      en: "Confirm seller warranty",
+      fa: "شرایط ضمانت مشخص نشده است",
+      en: "Warranty terms unspecified",
     },
     hours: agreed?.hours ?? null,
     full: agreed?.full ?? false,

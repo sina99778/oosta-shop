@@ -164,6 +164,11 @@ const priorMapping = {
   fingerprint: priorOffer.fingerprint,
   variantKey: variantKey({ ...normalized, delivery: "MANUAL" }, 30),
 };
+assert.deepEqual(
+  relistedMappings([priorMapping], priorRelist, currentRelist, undefined, undefined, new Set(["222"])),
+  [],
+  "skip an offer already linked to another active plan",
+);
 const rememberedMapping = { ...priorMapping, relistKey: priorOffer.relistKey };
 assert.deepEqual(relistedMappings([rememberedMapping], relistCatalog(), currentRelist), [
   { ...rememberedMapping, externalId: "222", fingerprint: currentRelist.offers[0].fingerprint },

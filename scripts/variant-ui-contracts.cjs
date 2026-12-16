@@ -1178,7 +1178,7 @@ function checkWarrantyDedupePreservation() {
     price: 15000000,
     effectivePrice: 15000000,
   };
-  assert.equal(statedWarrantyLabel(warranted.label, true), "ضمانت ۳ روزه (اعلامی)");
+  assert.equal(statedWarrantyLabel(warranted.label, true), "ضمانت ۳ روزه");
   assert.equal(statedWarrantyLabel("ChatGPT Pro 200 1 month (no warranty)", true), null);
   // Supplier no-warranty spellings must disappear from the title and fall back to the Oosta login guarantee.
   const { planTrustSummary: trustFor } = require("../apps/web/lib/product-variant.ts");
@@ -1201,7 +1201,7 @@ function checkWarrantyDedupePreservation() {
   assert.notEqual(planDedupeKey(plain), planDedupeKey(warranted));
   const kept = dedupePlans([plain, duplicatePlain, warranted]).map((entry) => entry.id);
   assert.deepEqual(kept, ["pro-plain", "pro-3d-warranty"]);
-  assert.match(renderSelector([plain, warranted]), /3-day stated warranty/);
+  assert.match(renderSelector([plain, warranted]), /3-day warranty/);
   console.log("PASS: dedupePlans and VariantSelector preserve plans with stated warranty labels");
 }
 checkOnlineAvailabilityLabel();
