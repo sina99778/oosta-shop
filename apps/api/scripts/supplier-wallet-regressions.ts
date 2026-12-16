@@ -1417,6 +1417,18 @@ async function main() {
   console.log(
     "PASS: failed initialization releases a welcome gift, and late supplier payments require review",
   );
+  const single = await onlineWelcomeFixture();
+  const weak = await prisma.discountCode.create({ data: { code: "SINGLE5", percent: 5 } });
+  await prisma.user.update({ where: { id: single.user.id }, data: { resellerDiscountOverride: 10 } });
+  gatewayMode = "unpaid";
+  const singleOrder = await single.checkout.create(single.user.id, single.q.id, "online", {
+    ...single.cart,
+    code: weak.code,
+    total: String(single.q.amount - Math.floor(single.q.amount / 100) * 10),
+  });
+  assert.equal((await prisma.discountCode.findUniqueOrThrow({ where: { id: weak.id } })).usedCount, 0);
+  assert.equal(await prisma.discountRedemption.count({ where: { orderId: singleOrder.order.id } }), 0);
+  console.log("PASS: single supplier quote preserves weaker code");
   await verifyManualBatmanWallet();
   await verifyCapcutCheckout();
 }

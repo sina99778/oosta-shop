@@ -165,9 +165,19 @@ cartData = {
     cartLine("line-s", "Canva", "5000000", { supplier: true }),
   ],
 };
+cartData.summary = {
+  currency: "IRR", subtotal: "29800000", discount: "2980000", total: "26820000",
+  discountSource: "account", resellerDiscountPercent: 10,
+};
 const cart = renderToStaticMarkup(React.createElement(ShoppingCart, { locale: "fa" }));
 assert.match(cart, /<li[^>]*aria-current="step"[^>]*>(?:(?!<\/li>)[\s\S])*سبد خرید/);
 assert.match(cart, /۳ قلم/);
+assert.match(cart, /تخفیف حساب شما .*۱۰٪/);
+assert.match(cart, /۲۹۸٬۰۰۰<\/bdi> تومان/);
+assert.match(cart, /۲٬۶۸۲٬۰۰۰<\/bdi> تومان/);
+const englishCart = renderToStaticMarkup(React.createElement(ShoppingCart, { locale: "en" }));
+assert.match(englishCart, /Account discount .*10%/);
+assert.match(englishCart, /Estimated total/);
 // Store and supplier lines share one combined invoice, with single-item review links available.
 assert.match(cart, /href="\/fa\/cart\/review\/line-a\?with=line-b%2Cline-s"[^>]*>بازبینی فاکتور ۳ کالا/);
 assert.match(cart, /href="\/fa\/cart\/review\/line-s"[^>]*>پرداخت فقط همین قلم/);
