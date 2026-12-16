@@ -30,7 +30,9 @@ type Product = Awaited<ReturnType<typeof getCompareProducts>>[number];
 type Plan = Product["plans"][number];
 const num = (n: number) => n.toLocaleString("fa-IR");
 const button = (label: string, value: string) => Markup.button.callback(label, "guide:" + value);
-export const guide = button("راهنمای خرید با بودجه", "menu");
+export const guide = button("🧭 راهنمای خرید با بودجه", "menu");
+// Back to the customer welcome screen (handled by the catalog).
+const home = Markup.button.callback("🏠 منو", "shop:menu");
 const slugPattern = /^[a-z0-9-]{1,38}$/;
 type Preferences = {
   fulfillment?: "ACCOUNT" | "CODE";
@@ -160,7 +162,8 @@ function prices(key: string) {
   return Markup.inlineKeyboard([
     [button("۵۰۰ هزار", key + ":500000"), button("۱ میلیون", key + ":1000000")],
     [button("۲ میلیون", key + ":2000000"), button("۵ میلیون", key + ":5000000")],
-    [button("بدون سقف", key + ":all"), guide],
+    [button("بدون سقف", key + ":all")],
+    [Markup.button.callback("« بازگشت", "guide:menu"), home],
   ]);
 }
 
@@ -211,7 +214,7 @@ export function readBudget(text: string): number | undefined | null {
   return Number.isSafeInteger(value) && value > 0 && value <= 2000000000 ? value : null;
 }
 
-function offer(p: Product, plan: Plan, now: number) {
+export function offer(p: Product, plan: Plan, now: number) {
   if (
     !plan.inStock ||
     plan.supplierStockUnconfirmed ||
@@ -244,8 +247,8 @@ function offer(p: Product, plan: Plan, now: number) {
   return [{ p, plan, total, inquiry, card }];
 }
 
-type Offer = ReturnType<typeof offer>[number];
-function duration(plan: Plan) {
+export type Offer = ReturnType<typeof offer>[number];
+export function duration(plan: Plan) {
   if (plan.sellerTerms) return plan.sellerTerms.duration?.days ?? null;
   return /\d+\s+th\s*ng\s+warranty|\d+\s*-\s*\d+\s*days/i.test(plan.label)
     ? null
@@ -267,7 +270,7 @@ const fullWarranty = /\bfull warranty\b|\bFW\b/i;
 const html = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-function planName({ p, plan }: Offer) {
+export function planName({ p, plan }: Offer) {
   // Drop only attributes repeated in the details. Preserve quotas, editions and restrictions.
   const label = plan.label
     .replace(/[\r\n]+/g, " ")
@@ -324,7 +327,7 @@ function planName({ p, plan }: Offer) {
     : p.name + " · " + label;
 }
 
-function detail(x: Offer, index: number) {
+export function detail(x: Offer, index: number) {
   const { plan, total, card, inquiry } = x;
   const v = plan.variant;
   const days = duration(plan);
@@ -525,8 +528,11 @@ async function show(
         .filter(Boolean)
         .join("\n\n"),
       Markup.inlineKeyboard([
-        [button("تغییر بودجه", key), guide],
-        [Markup.button.url("💬 پشتیبانی", siteUrl("/fa/support", "bot-guide"))],
+        [
+          button("تغییر بودجه", key),
+          Markup.button.url("💬 پشتیبانی", siteUrl("/fa/support", "bot-guide")),
+        ],
+        [Markup.button.callback("« بازگشت", "guide:menu"), home],
       ]),
     );
     return;
@@ -567,7 +573,12 @@ async function show(
         : "مبلغ‌ها برای کل دوره‌اند. پیش از پرداخت، شرایط پلن را بررسی کن.",
     ].join("\n\n"),
     {
-      ...Markup.inlineKeyboard([...rows, ...compare, [button("تغییر بودجه", key), guide]]),
+      ...Markup.inlineKeyboard([
+        ...rows,
+        ...compare,
+        [button("تغییر بودجه", key)],
+        [Markup.button.callback("« بازگشت", "guide:menu"), home],
+      ]),
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
     },
@@ -684,6 +695,7 @@ export async function advise(
           Markup.button.url("🗂 همهٔ محصولات", siteUrl("/fa/products", "bot-guide")),
           Markup.button.url("💱 پرداخت ارزی", siteUrl("/fa/currency-payment", "bot-guide")),
         ],
+        [home],
       ]),
     );
   }

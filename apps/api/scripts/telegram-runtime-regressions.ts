@@ -244,6 +244,96 @@ async function main() {
       );
     }
 
+    // 3c) In-bot catalog: categories, paging and back buttons, edited in place.
+    {
+      const { browse } = await import("../src/lib/telegram-catalog");
+      const edits: { text: string; data: string[]; urls: string[] }[] = [];
+      const ctx = {
+        callbackQuery: { message: { message_id: 1, text: "old" } },
+        answerCbQuery: async () => true,
+        editMessageText: async (
+          text: string,
+          extra: {
+            reply_markup: { inline_keyboard: { callback_data?: string; url?: string }[][] };
+          },
+        ) => {
+          const flat = extra.reply_markup.inline_keyboard.flat();
+          edits.push({
+            text,
+            data: flat.flatMap((b) => (b.callback_data ? [b.callback_data] : [])),
+            urls: flat.flatMap((b) => (b.url ? [b.url] : [])),
+          });
+          return true;
+        },
+        reply: async () => assert.fail("catalog taps edit the same message"),
+      };
+      const pages: Record<number, string[]> = { 1: ["chatgpt", "gemini"], 2: ["claude"] };
+      const source = {
+        categories: async () => [
+          { name: "چت <هوش>", slug: "ai-chat", productCount: 3 },
+          { name: "خالی", slug: "empty", productCount: 0 },
+          { name: "بد", slug: "../x", productCount: 2 },
+        ],
+        products: async (category: string, page: number) => {
+          assert.equal(category, "ai-chat");
+          return {
+            totalPages: 2,
+            items: (pages[page] ?? []).map((slug) => ({
+              name: slug,
+              slug,
+              priceFrom: 8500000,
+              currency: "IRR",
+              inStock: slug !== "claude",
+            })),
+          };
+        },
+        compare: async (slugs: string[]) => slugs.map((slug) => ({ name: slug, slug, plans: [] })),
+      };
+      const welcome = () => ({ text: "welcome", rows: [] });
+      const tap = async (data: string) => {
+        assert(await browse(ctx as never, data, welcome, source as never));
+        return edits.at(-1)!;
+      };
+      const home = await tap("shop:home");
+      assert.deepEqual(
+        home.data,
+        ["shop:c:ai-chat:1", "shop:menu"],
+        "empty and unsafe categories hidden",
+      );
+      assert.match(home.text, /دسته‌بندی/);
+      const first = await tap("shop:c:ai-chat:1");
+      assert.match(first.text, /چت &lt;هوش&gt;/, "category names are escaped");
+      assert(first.data.includes("shop:p:chatgpt:0") && first.data.includes("shop:c:ai-chat:2"));
+      assert(
+        !first.data.some((d) => d.endsWith(":0") && d.startsWith("shop:c:")),
+        "no previous on page 1",
+      );
+      assert(first.data.includes("shop:home") && first.data.includes("shop:menu"));
+      const second = await tap("shop:c:ai-chat:2");
+      assert(second.data.includes("shop:c:ai-chat:1") && !second.data.includes("shop:c:ai-chat:3"));
+      // A product without purchasable plans points to the site, with a way back to its category.
+      const empty = await tap("shop:p:chatgpt:0");
+      assert(empty.data.includes("shop:c:ai-chat:1") && empty.data.includes("shop:menu"));
+      assert(empty.urls.some((u) => new URL(u).pathname === "/fa/products/chatgpt"));
+      // Unknown category falls back to the category list; menu returns to the welcome screen.
+      assert.match((await tap("shop:c:missing:1")).text, /دسته‌بندی/);
+      assert.equal((await tap("shop:menu")).text, "welcome");
+      // Malformed data is acknowledged without rendering anything.
+      const before = edits.length;
+      assert(await browse(ctx as never, "shop:c:AI_CHAT:1", welcome, source as never));
+      assert.equal(edits.length, before);
+      assert.equal(await browse(ctx as never, "desk:home", welcome, source as never), false);
+      // A failing source shows a retry screen instead of throwing.
+      const failing = {
+        ...source,
+        categories: async () => {
+          throw new Error("db down");
+        },
+      };
+      assert(await browse(ctx as never, "shop:home", welcome, failing as never));
+      assert(edits.at(-1)!.data.includes("shop:home"), "retry button repeats the action");
+    }
+
     // 3d) Bot profile: store menu button for customers, admin scope, never throws.
     {
       const { configureProfile } = await import("../src/telegram/profile");

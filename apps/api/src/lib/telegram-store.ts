@@ -4,17 +4,15 @@ import { prisma } from "./prisma";
 import { searchProducts } from "../modules/catalog/catalog.search";
 import { listProductsQuery } from "../modules/catalog/catalog.schemas";
 import { siteUrl } from "./telegram-site";
-import { styled } from "../telegram/ui";
+import { styled, type Screen } from "../telegram/ui";
+import { browse, catalogButton, defaultSource } from "./telegram-catalog";
 
 // Customer links carry utm tags (campaign = where in the bot they were tapped).
 const page = (path: string, campaign: string) => siteUrl("/fa" + path, campaign);
 const link = (label: string, url: string, style?: "primary" | "success") =>
   styled(Markup.button.url(label, url), style);
 // Opens the store inside Telegram (Mini App) in private chats.
-const shop = styled(
-  Markup.button.webApp("🛍 ورود به فروشگاه", page("/products", "bot-shop")),
-  "primary",
-);
+const shop = Markup.button.webApp("🌐 ورود به سایت فروشگاه", page("/products", "bot-shop"));
 const catalog = link("🗂 همهٔ محصولات", page("/products", "bot-search"));
 const links = Markup.inlineKeyboard([
   [link("🛍 همهٔ محصولات", page("/products", "bot-notice"), "primary")],
@@ -28,13 +26,16 @@ const welcomeText = [
   "👋 <b>به اوستا خوش آمدی</b>",
   "اشتراک ChatGPT، Gemini، Claude و ابزارهای هوش مصنوعی با تحویل سریع و پشتیبانی فارسی.",
   "",
-  "🔎 اسم محصول را بفرست، مثلاً <i>جمنای</i> یا <i>چت جی‌پی‌تی</i>",
+  "🛍 محصولات، پلن‌ها و قیمت روز را همین‌جا ببین",
+  "🔎 یا اسم محصول را بفرست، مثلاً <i>جمنای</i> یا <i>چت جی‌پی‌تی</i>",
   "🧭 یا با «راهنمای خرید» بر اساس نیاز و بودجه انتخاب کن",
+  "💳 خرید نهایی و پرداخت از درگاه‌های امن سایت انجام می‌شود",
   "",
-  "🔒 رمز، رسید یا اطلاعات کارت را اینجا نفرست؛ خرید و پرداخت فقط در سایت انجام می‌شود.",
+  "🔒 رمز، رسید یا اطلاعات کارت را اینجا نفرست.",
 ].join("\n");
 
 const menu = Markup.inlineKeyboard([
+  [catalogButton],
   [shop],
   [styled(guide, "success")],
   [
@@ -46,6 +47,7 @@ const menu = Markup.inlineKeyboard([
     link("💬 پشتیبانی", page("/support", "bot-menu")),
   ],
 ]);
+const welcome = (): Screen => ({ text: welcomeText, rows: menu.reply_markup.inline_keyboard });
 const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
 const esc = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -118,6 +120,15 @@ export async function storeReply(
       return;
     }
   }
+  if (text.startsWith("shop:")) {
+    await browse(
+      ctx,
+      text,
+      welcome,
+      lookup ? { ...defaultSource, compare: lookup } : defaultSource,
+    );
+    return;
+  }
   const callback = !!ctx.callbackQuery;
   if (callback) await ctx.answerCbQuery().catch(() => {});
   if (text.length > 180) {
@@ -181,33 +192,32 @@ export async function storeReply(
     // Admin links are meant to be forwarded, so they carry their own campaign.
     const productUrl = (slug: string) =>
       page("/products/" + slug, manager ? "admin-link" : "bot-search");
-    const rows = found.map((p, i) => [
-      link(
-        "🛒 " + p.name.slice(0, 44) + " · قیمت و خرید",
-        productUrl(p.slug),
-        i ? undefined : "primary",
-      ),
-    ]);
+    // Customers open the plans inside the bot; the admin gets forwardable links.
+    const rows = manager
+      ? found.map((p) => [link("🔗 " + p.name.slice(0, 44), productUrl(p.slug))])
+      : found
+          .filter((p) => /^[a-z0-9-]{1,50}$/.test(p.slug))
+          .map((p, i) => [
+            styled(
+              Markup.button.callback(
+                "🛍 " + p.name.slice(0, 40) + " · پلن‌ها و قیمت",
+                "shop:p:" + p.slug + ":s",
+              ),
+              i ? undefined : "primary",
+            ),
+          ]);
     await ctx.reply(
       (manager
         ? "🔗 <b>لینک برای مشتری</b>\n" + esc(productUrl(found[0]!.slug))
         : "🔎 <b>" +
           found.length.toLocaleString("fa-IR") +
-          " محصول پیدا شد</b>\nبرای دیدن قیمت روز و خرید، محصول را باز کن.") as string,
+          " محصول پیدا شد</b>\nمحصول را انتخاب کن تا پلن‌ها و قیمت روز را همین‌جا ببینی.") as string,
       {
         ...html,
         ...Markup.inlineKeyboard([
           ...rows,
-          ...products
-            .filter((p) => /^[a-z0-9-]{1,38}$/.test(p.slug))
-            .slice(0, 3)
-            .map((p) => [
-              Markup.button.callback(
-                "مقایسهٔ پلن‌های " + p.name.slice(0, 30),
-                "guide:p-" + p.slug + ":all",
-              ),
-            ]),
-          [guide, catalog],
+          [guide, Markup.button.callback("🗂 دسته‌بندی‌ها", "shop:home")],
+          [catalog],
         ]),
       },
     );

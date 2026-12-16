@@ -158,6 +158,30 @@ async function main() {
   assert.doesNotMatch(compare,/plan=paid/);
   assert.match(await tap(323,"guide:p-chatgpt:1300000"),/plan=paid/);
   assert.doesNotMatch(await tap(321,"orders"),/callback_data|سفارش‌های اخیر/);
+  // In-bot catalog: only purchasable plans, cheapest first, each with a way back;
+  // the purchase is a site link with the plan preselected.
+  const planList = await tap(340,"shop:p:chatgpt:s");
+  assert.match(planList,/shop:v:chatgpt:s:0/);
+  assert.match(planList,/shop:v:chatgpt:s:2/);
+  assert.doesNotMatch(planList,/shop:v:chatgpt:s:3/);
+  assert.match(planList,/۳ پلن/);
+  assert.match(planList,/shop:home/);
+  assert.match(planList,/shop:menu/);
+  const card = JSON.parse(await tap(340,"shop:v:chatgpt:s:0")).at(-1);
+  const buy = card.reply_markup.inline_keyboard.flat().find((b) => b.url);
+  const buyUrl = new URL(buy.url);
+  assert.equal(buyUrl.origin + buyUrl.pathname, "https://shop.example/fa/products/chatgpt");
+  assert.equal(buyUrl.searchParams.get("plan"), "starter");
+  assert.equal(buy.style, "success");
+  assert.match(JSON.stringify(card), /shop:p:chatgpt:s/);
+  assert.match(JSON.stringify(card), /درگاه/);
+  const lastPlan = JSON.parse(await tap(340,"shop:v:chatgpt:s:2")).at(-1);
+  assert.equal(new URL(lastPlan.reply_markup.inline_keyboard.flat().find((b) => b.url).url).searchParams.get("plan"), "paid");
+  // A stale or out-of-range plan falls back to the plan list; bad data does nothing.
+  assert.match(await tap(340,"shop:v:chatgpt:s:9"),/shop:v:chatgpt:s:0/);
+  assert.doesNotMatch(await tap(340,"shop:p:../orders:s"),/plan=|shop:v|سفارش‌های اخیر/);
+  assert.doesNotMatch(await tap(340,"shop:v:chatgpt:s:0:x"),/plan=/);
+  assert.match(await tap(340,"shop:menu"),/به اوستا خوش آمدی/);
   assert.doesNotMatch(await tap(321,"guide:p-../orders"),/plan=|سفارش‌های اخیر/);
   assert.match(JSON.stringify(await chat(322,"برنامه نویسی تا ۸۰۰ هزار تومان")),/پیدا نکردم/);
   assert.doesNotMatch(JSON.stringify(await chat(324,"برنامه نویسی -۹۰۰۰۰۰ تومان")),/plan=/);
@@ -270,18 +294,22 @@ async function main() {
   const welcomeButtons = welcome.reply_markup.inline_keyboard.flat();
   const store = welcomeButtons.find((b) => b.web_app);
   assert.equal(new URL(store.web_app.url).origin, "https://shop.example");
-  assert.equal(store.style, "primary");
+  // The catalog inside the bot is the highlighted first action.
+  const browseButton = welcome.reply_markup.inline_keyboard[0][0];
+  assert.equal(browseButton.callback_data, "shop:home");
+  assert.equal(browseButton.style, "primary");
   assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/dashboard/orders"));
   assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/support"));
-  assert(welcomeButtons.every((b) => !b.callback_data || b.callback_data.startsWith("guide:")));
+  assert(welcomeButtons.every((b) => !b.callback_data || /^(?:guide|shop):/.test(b.callback_data)));
   assert.equal(welcome.parse_mode, "HTML");
   // Questions with punctuation and filler words still find the product.
-  assert.match(JSON.stringify(await chat(226, "قیمت اکانت جیپیتی چنده؟")), /products\/chatgpt/);
+  // Customers open a found product's plans inside the bot.
+  assert.match(JSON.stringify(await chat(226, "قیمت اکانت جیپیتی چنده؟")), /shop:p:chatgpt:s/);
   const { searchTerm } = require("../apps/api/src/lib/telegram-store.ts");
   assert.equal(searchTerm("قیمت اکانت جمنای چنده؟"), "جمنای");
   assert.equal(searchTerm("/search مایکروسافت ۳۶۵"), "مایکروسافت ۳۶۵");
   assert.equal(searchTerm("لطفا اشتراک کلود میخوام"), "کلود");
-  assert.match(JSON.stringify(await chat(223, "خرید جیپیتی")), /products\/chatgpt/);
+  assert.match(JSON.stringify(await chat(223, "خرید جیپیتی")), /shop:p:chatgpt:s/);
   assert.match(JSON.stringify(await chat(12345, "/link ChatGPT")), /products\/chatgpt/);
   assert.doesNotMatch(JSON.stringify(await chat(224, "/orders")), /callback_data|سفارش‌های اخیر/);
   prisma.$queryRaw = async () => { throw new Error("PRIVATE-ERROR"); };

@@ -1,5 +1,5 @@
 // Access gates. Order matters and they must be registered before any handler:
-//  1. the public shopping guide (private one-to-one chats only),
+//  1. the public shopping guide and catalog (private one-to-one chats only),
 //  2. the admin gate: everyone except the configured admin in their private chat
 //     terminates here and can never reach management or AI handlers; customers
 //     get Persian explanations (admin-only, maintenance, rate limit, media),
@@ -40,6 +40,7 @@ export function registerGuards(bot: Telegraf, adminId: number, lookup?: CatalogL
     if (text.startsWith("/") || isShortcut(text)) clearGuide(ctx.from.id);
     if (
       data.startsWith("guide:") ||
+      data.startsWith("shop:") ||
       (admin && (/^\/guide\b/.test(text) || (inGuide(adminId) && !!text)))
     ) {
       await storeReply(ctx, data || text, admin, lookup);
