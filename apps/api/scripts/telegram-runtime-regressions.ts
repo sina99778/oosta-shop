@@ -334,6 +334,180 @@ async function main() {
       assert(edits.at(-1)!.data.includes("shop:home"), "retry button repeats the action");
     }
 
+    // 3c2) Currency calculator: site fee rules, typed amounts, back buttons.
+    {
+      const { currency, readFxAmount, fxWaiting } = await import("../src/lib/telegram-fx");
+      const out: { text: string; data: string[]; urls: string[]; edited: boolean }[] = [];
+      const record =
+        (edited: boolean) =>
+        async (
+          text: string,
+          extra: {
+            reply_markup: { inline_keyboard: { callback_data?: string; url?: string }[][] };
+          },
+        ) => {
+          const flat = extra.reply_markup.inline_keyboard.flat();
+          out.push({
+            text,
+            edited,
+            data: flat.flatMap((b) => (b.callback_data ? [b.callback_data] : [])),
+            urls: flat.flatMap((b) => (b.url ? [b.url] : [])),
+          });
+          return true;
+        };
+      const button = {
+        from: { id: 901 },
+        callbackQuery: { message: { message_id: 1, text: "old" } },
+        answerCbQuery: async () => true,
+        editMessageText: record(true),
+        reply: record(false),
+      };
+      const typed = { from: { id: 901 }, reply: record(false) };
+      let supportCalls = 0;
+      const source = {
+        rates: async () => ({
+          available: true,
+          currencies: { USD: { irr: 1000000, toman: 100000, updatedAt: new Date().toISOString() } },
+        }),
+        supportTelegram: async () => {
+          supportCalls++;
+          return "@oostaSupport";
+        },
+      };
+      assert.equal(readFxAmount("۱۲٫۵"), 12.5);
+      assert.equal(readFxAmount("$25"), 25);
+      assert.equal(readFxAmount("25 دلار"), 25);
+      assert.equal(readFxAmount("0"), null);
+      assert.equal(readFxAmount("100001"), null);
+      assert.equal(readFxAmount("1.234"), null);
+      assert.equal(readFxAmount("-5"), null);
+      // Not waiting for an amount: typed text is not taken.
+      assert.equal(await currency(typed as never, "50", source as never), false);
+      await currency(button as never, "fx:home", source as never);
+      let screen = out.at(-1)!;
+      assert(screen.edited && screen.data.includes("fx:c:USD"));
+      assert(!screen.data.includes("fx:c:EUR"), "unavailable currency hidden");
+      assert(screen.data.includes("shop:menu"));
+      assert.match(screen.text, /۱۰۰٬۰۰۰ تومان/);
+      await currency(button as never, "fx:c:USD", source as never);
+      screen = out.at(-1)!;
+      assert.equal(fxWaiting(901), "USD");
+      assert(screen.data.includes("fx:a:USD:50") && screen.data.includes("fx:home"));
+      // 50 USD: 10% fee. 5,000,000 + 500,000 toman.
+      await currency(button as never, "fx:a:USD:50", source as never);
+      screen = out.at(-1)!;
+      assert.match(screen.text, /۵٬۵۰۰٬۰۰۰ تومان/);
+      assert.match(screen.text, /۵۵ دلار/);
+      assert(screen.urls.includes("https://t.me/oostaSupport"));
+      assert(screen.data.includes("fx:c:USD") && screen.data.includes("fx:home"));
+      // Under 20: flat 1.5. Over 100: 8%. Typed amounts reply with a new message.
+      assert.equal(await currency(typed as never, "۱۰", source as never), true);
+      assert(!out.at(-1)!.edited);
+      assert.match(out.at(-1)!.text, /۱٬۱۵۰٬۰۰۰ تومان/);
+      await currency(typed as never, "200", source as never);
+      assert.match(out.at(-1)!.text, /۲۱٬۶۰۰٬۰۰۰ تومان/);
+      // Invalid numbers get a hint; other text goes back to search.
+      await currency(typed as never, "999999", source as never);
+      assert.match(out.at(-1)!.text, /مبلغ معتبر نیست/);
+      assert.equal(await currency(typed as never, "جمنای", source as never), false);
+      // Out-of-range preset asks again; unknown currency or malformed data renders nothing.
+      await currency(button as never, "fx:a:USD:999999", source as never);
+      assert.match(out.at(-1)!.text, /مبلغ به دلار/);
+      const count = out.length;
+      await currency(button as never, "fx:c:GBP", source as never);
+      await currency(button as never, "fx:a:USD:1e5", source as never);
+      assert.equal(out.length, count);
+      // EUR chosen while unavailable falls back to the rates screen and is not remembered.
+      await currency(button as never, "fx:c:EUR", source as never);
+      assert(out.at(-1)!.data.includes("fx:c:USD"));
+      assert.equal(fxWaiting(901), "USD");
+      // A bad support handle falls back to the site support page; rate failure shows retry.
+      await currency(button as never, "fx:a:USD:20", {
+        ...source,
+        supportTelegram: async () => "javascript:alert(1)",
+      } as never);
+      assert(out.at(-1)!.urls.some((u) => new URL(u).pathname === "/fa/support"));
+      await currency(button as never, "fx:home", {
+        ...source,
+        rates: async () => {
+          throw new Error("down");
+        },
+      } as never);
+      assert(out.at(-1)!.data.includes("fx:home") && /در دسترس نیست/.test(out.at(-1)!.text));
+      assert(supportCalls >= 3);
+    }
+
+    // 3c3) Telegram Premium: priced and on-request plans, never out-of-stock ones.
+    {
+      const { browse } = await import("../src/lib/telegram-catalog");
+      let shown:
+        | { text: string; rows: { callback_data?: string; url?: string; style?: string }[][] }
+        | undefined;
+      const ctx = {
+        callbackQuery: { message: { message_id: 1, text: "old" } },
+        answerCbQuery: async () => true,
+        editMessageText: async (
+          text: string,
+          extra: { reply_markup: { inline_keyboard: never } },
+        ) => {
+          shown = { text, rows: extra.reply_markup.inline_keyboard };
+          return true;
+        },
+      };
+      const base = {
+        inStock: true,
+        availability: "ON_REQUEST",
+        currency: "IRR",
+        effectivePrice: 0,
+        quoteRequired: true,
+        supplierCheckoutEligible: false,
+        label: "Upgrade to Telegram Premium",
+      };
+      const plans = [
+        { ...base, id: "p12", durationDays: 365 },
+        { ...base, id: "p3", durationDays: 90 },
+        {
+          ...base,
+          id: "local6",
+          durationDays: 180,
+          availability: "LOCAL_STOCK",
+          quoteRequired: false,
+          effectivePrice: 25000000,
+        },
+        { ...base, id: "gone", durationDays: 30, availability: "OUT_OF_STOCK" },
+        { ...base, id: "off", durationDays: 60, inStock: false },
+        { ...base, id: "bad id", durationDays: 120 },
+      ];
+      const source = {
+        categories: async () => [],
+        products: async () => ({ items: [], totalPages: 1 }),
+        compare: async (slugs: string[]) => {
+          assert.deepEqual(slugs, ["telegram-premium"]);
+          return [{ name: "Telegram Premium", slug: "telegram-premium", plans }];
+        },
+      };
+      assert(
+        await browse(ctx as never, "shop:premium", () => ({ text: "", rows: [] }), source as never),
+      );
+      const urls = shown!.rows.flat().flatMap((b) => (b.url ? [new URL(b.url)] : []));
+      const chosen = urls.map((u) => u.searchParams.get("plan")).filter(Boolean);
+      assert.deepEqual(chosen, ["p3", "local6", "p12"], "sorted by duration, unavailable hidden");
+      const { siteUrl } = await import("../src/lib/telegram-site");
+      const origin = new URL(siteUrl("/")).origin;
+      assert(urls.every((u) => u.origin === origin && u.pathname.startsWith("/fa/")));
+      assert.match(shown!.text, /۶ ماهه: ۲٬۵۰۰٬۰۰۰ تومان/);
+      assert.match(shown!.text, /۳ ماهه: استعلام قیمت/);
+      assert.match(shown!.text, /۱۲ ماهه/);
+      assert.match(shown!.text, /کد ورود/);
+      const data = shown!.rows.flat().flatMap((b) => (b.callback_data ? [b.callback_data] : []));
+      assert(data.includes("shop:menu"));
+      // No product: a support screen with a way back.
+      source.compare = async () => [];
+      await browse(ctx as never, "shop:premium", () => ({ text: "", rows: [] }), source as never);
+      assert.match(shown!.text, /پلن فعالی/);
+      assert(shown!.rows.flat().some((b) => b.callback_data === "shop:menu"));
+    }
+
     // 3d) Bot profile: store menu button for customers, admin scope, never throws.
     {
       const { configureProfile } = await import("../src/telegram/profile");

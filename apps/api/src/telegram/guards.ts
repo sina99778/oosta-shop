@@ -10,6 +10,7 @@ import { message } from "telegraf/filters";
 import { isMaintenance } from "../lib/maintenance";
 import { clearGuide, inGuide, type CatalogLookup } from "../lib/telegram-advisor";
 import { customerNotice, storeReply } from "../lib/telegram-store";
+import { clearFx, fxWaiting, readFxAmount } from "../lib/telegram-fx";
 import { isShortcut, mainMenu } from "./menus";
 
 const adminOnlyCommand = /^\/(?:orders|blu|today|lastimage|admin|panel|status)(?:@|\s|$)/i;
@@ -37,10 +38,15 @@ export function registerGuards(bot: Telegraf, adminId: number, lookup?: CatalogL
     const data = ctx.callbackQuery && "data" in ctx.callbackQuery ? ctx.callbackQuery.data : "";
     const text = ctx.has(message("text")) ? ctx.message.text.trim() : "";
     const admin = ctx.from.id === adminId;
-    if (text.startsWith("/") || isShortcut(text)) clearGuide(ctx.from.id);
+    if (text.startsWith("/") || isShortcut(text)) {
+      clearGuide(ctx.from.id);
+      clearFx(ctx.from.id);
+    }
     if (
       data.startsWith("guide:") ||
       data.startsWith("shop:") ||
+      data.startsWith("fx:") ||
+      (admin && !!fxWaiting(adminId) && readFxAmount(text) !== null) ||
       (admin && (/^\/guide\b/.test(text) || (inGuide(adminId) && !!text)))
     ) {
       await storeReply(ctx, data || text, admin, lookup);

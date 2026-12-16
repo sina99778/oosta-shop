@@ -5,7 +5,8 @@ import { searchProducts } from "../modules/catalog/catalog.search";
 import { listProductsQuery } from "../modules/catalog/catalog.schemas";
 import { siteUrl } from "./telegram-site";
 import { styled, type Screen } from "../telegram/ui";
-import { browse, catalogButton, defaultSource } from "./telegram-catalog";
+import { browse, catalogButton, defaultSource, premiumButton } from "./telegram-catalog";
+import { currency, fxButton } from "./telegram-fx";
 
 // Customer links carry utm tags (campaign = where in the bot they were tapped).
 const page = (path: string, campaign: string) => siteUrl("/fa" + path, campaign);
@@ -36,12 +37,9 @@ const welcomeText = [
 
 const menu = Markup.inlineKeyboard([
   [catalogButton],
-  [shop],
+  [premiumButton, fxButton],
   [styled(guide, "success")],
-  [
-    link("🔥 قیمت اشتراک‌ها", page("/ai-prices", "bot-menu")),
-    link("💱 پرداخت ارزی", page("/currency-payment", "bot-menu")),
-  ],
+  [shop, link("🔥 قیمت اشتراک‌ها", page("/ai-prices", "bot-menu"))],
   [
     link("📦 سفارش‌های من", page("/dashboard/orders", "bot-menu")),
     link("💬 پشتیبانی", page("/support", "bot-menu")),
@@ -120,6 +118,12 @@ export async function storeReply(
       return;
     }
   }
+  // Currency calculator buttons, or an amount typed right after choosing a currency.
+  if (text.startsWith("fx:")) {
+    await currency(ctx, text);
+    return;
+  }
+  if (!ctx.callbackQuery && (await currency(ctx, text))) return;
   if (text.startsWith("shop:")) {
     await browse(
       ctx,
@@ -160,13 +164,17 @@ export async function storeReply(
     else await ctx.reply(welcomeText, { ...menu, ...html });
     return;
   }
-  if (term === "پرداخت ارزی") {
-    await ctx.reply("💱 <b>پرداخت ارزی</b>\nمبلغ را حساب کن و درخواست پرداخت ارزی ثبت کن.", {
-      ...Markup.inlineKeyboard([
-        [link("محاسبهٔ مبلغ", page("/currency-payment", "bot-search"), "primary")],
-      ]),
-      ...html,
-    });
+  if (/^(?:پرداخت|محاسبه|محاسبه‌گر|محاسبه گر)? ?(?:ارزی|دلار|یورو)$/.test(term)) {
+    await currency(ctx, "fx:home");
+    return;
+  }
+  if (/^(?:تلگرام )?(?:پریمیوم|پرمیوم|premium|telegram premium)$/i.test(term)) {
+    await browse(
+      ctx,
+      "shop:premium",
+      welcome,
+      lookup ? { ...defaultSource, compare: lookup } : defaultSource,
+    );
     return;
   }
   const q = /^(جی\s*پی\s*تی|جیپیتی|چت\s*جیپیتی|gpt)$/i.test(term) ? "chatgpt" : term;

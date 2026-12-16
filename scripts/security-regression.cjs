@@ -300,7 +300,9 @@ async function main() {
   assert.equal(browseButton.style, "primary");
   assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/dashboard/orders"));
   assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/support"));
-  assert(welcomeButtons.every((b) => !b.callback_data || /^(?:guide|shop):/.test(b.callback_data)));
+  assert(welcomeButtons.every((b) => !b.callback_data || /^(?:guide|shop|fx):/.test(b.callback_data)));
+  assert(welcomeButtons.some((b) => b.callback_data === "shop:premium"));
+  assert(welcomeButtons.some((b) => b.callback_data === "fx:home"));
   assert.equal(welcome.parse_mode, "HTML");
   // Questions with punctuation and filler words still find the product.
   // Customers open a found product's plans inside the bot.

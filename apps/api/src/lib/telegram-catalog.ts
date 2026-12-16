@@ -6,6 +6,7 @@
 //
 // Callback data (all under 64 bytes, validated before use):
 //   shop:menu                    welcome screen
+//   shop:premium                 Telegram Premium plans
 //   shop:home                    categories
 //   shop:c:<category>:<page>     products of a category
 //   shop:p:<product>:<from>      plans of a product (from = category index or "s")
@@ -39,7 +40,7 @@ export type CatalogSource = {
 const pageSize = 8;
 const slug = /^[a-z0-9-]{1,50}$/;
 const pattern =
-  /^shop:(?:(menu|home)|c:([a-z0-9-]{1,40}):(\d{1,3})|p:([a-z0-9-]{1,50}):(\d{1,3}|s)|v:([a-z0-9-]{1,50}):(\d{1,3}|s):(\d{1,2}))$/;
+  /^shop:(?:(menu|home|premium)|c:([a-z0-9-]{1,40}):(\d{1,3})|p:([a-z0-9-]{1,50}):(\d{1,3}|s)|v:([a-z0-9-]{1,50}):(\d{1,3}|s):(\d{1,2}))$/;
 
 export const defaultSource: CatalogSource = {
   async categories() {
@@ -234,6 +235,88 @@ async function plan(source: CatalogSource, name: string, from: string, index: nu
   } satisfies Screen;
 }
 
+// Telegram Premium has its own section. Its plans are usually priced on
+// request, which the generic plan list hides, so every active plan is shown
+// with either its price or "inquiry" and links to the site with the plan chosen.
+export const premiumSlug = "telegram-premium";
+export const premiumButton = cb("⭐️ تلگرام پریمیوم", "shop:premium");
+
+function months(days: number | null) {
+  if (!days) return "";
+  const m = Math.round(days / 30);
+  return Math.abs(days - m * 30) <= 5 || days === 365
+    ? fmtAmount(days === 365 ? 12 : m) + " ماهه"
+    : fmtAmount(days) + " روزه";
+}
+
+async function premium(source: CatalogSource): Promise<Screen> {
+  const [product] = (await source.compare([premiumSlug])).filter((p) => p.slug === premiumSlug);
+  const now = Date.now();
+  const plans = (product?.plans ?? [])
+    .filter(
+      (plan) =>
+        plan.inStock &&
+        plan.availability !== "OUT_OF_STOCK" &&
+        /^[a-zA-Z0-9_-]{1,100}$/.test(plan.id),
+    )
+    .sort((a, b) => (a.durationDays ?? 0) - (b.durationDays ?? 0))
+    .slice(0, 8);
+  const intro = [
+    "⭐️ <b>تلگرام پریمیوم</b>",
+    "ارتقای همین حساب تلگرامت به پریمیوم، با ضمانت کامل در طول دوره.",
+    "",
+    "✨ بدون تبلیغ · آپلود فایل تا ۴ گیگابایت · دانلود سریع‌تر",
+    "✨ تبدیل ویس به متن · استیکر و ایموجی پریمیوم · پوشه و پین بیشتر",
+    "",
+  ];
+  if (!plans.length)
+    return {
+      text: [...intro, "فعلاً پلن فعالی برای فروش نیست. برای موجودی از پشتیبانی بپرس."].join("\n"),
+      rows: [
+        [url("💬 پشتیبانی", link("/support"), "primary")],
+        [cb("« بازگشت", "shop:menu"), menuButton],
+      ],
+    };
+  const priced = plans.map((plan) => {
+    const [x] = offer(product!, plan, now);
+    return { plan, price: x && !x.inquiry ? price(x) : null };
+  });
+  return {
+    text: [
+      ...intro,
+      "<b>پلن‌ها</b>",
+      ...priced.map(
+        ({ plan, price: p }) =>
+          "▫️ " +
+          (months(plan.durationDays) || esc(plan.label.slice(0, 40))) +
+          ": " +
+          (p ?? "استعلام قیمت"),
+      ),
+      "",
+      priced.some((x) => !x.price)
+        ? "📝 قیمت پلن‌های استعلامی در سایت ثبت و اعلام می‌شود؛ بعد از تأیید، پرداخت از درگاه‌های سایت انجام می‌شود."
+        : "🔒 خرید و پرداخت در سایت و از درگاه‌های امن آن انجام می‌شود.",
+      "⚠️ کد ورود یا رمز تلگرامت را به هیچ‌کس، حتی پشتیبانی، نده.",
+    ].join("\n"),
+    rows: [
+      ...priced.map(({ plan, price: p }, i) => [
+        url(
+          "⭐️ " +
+            (months(plan.durationDays) || plan.label.slice(0, 30)) +
+            (p ? " · " + p : " · استعلام و خرید"),
+          link("/products/" + premiumSlug + "?plan=" + encodeURIComponent(plan.id)),
+          i === 0 ? "success" : undefined,
+        ),
+      ]),
+      [
+        url("💬 پشتیبانی", link("/support")),
+        url("🌐 صفحهٔ محصول", link("/products/" + premiumSlug)),
+      ],
+      [cb("« بازگشت", "shop:menu"), menuButton],
+    ],
+  };
+}
+
 /** Handles a shop:* button. Returns false for data that is not a catalog action. */
 export async function browse(
   ctx: Context,
@@ -252,11 +335,13 @@ export async function browse(
         ? welcome()
         : top === "home"
           ? await home(source)
-          : cat
-            ? await category(source, cat, Math.max(1, Number(page)))
-            : prod
-              ? await product(source, prod, from!)
-              : await plan(source, planProduct!, planFrom!, Number(planIndex));
+          : top === "premium"
+            ? await premium(source)
+            : cat
+              ? await category(source, cat, Math.max(1, Number(page)))
+              : prod
+                ? await product(source, prod, from!)
+                : await plan(source, planProduct!, planFrom!, Number(planIndex));
     await show(ctx, screen);
   } catch {
     await show(ctx, {

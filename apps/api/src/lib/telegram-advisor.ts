@@ -693,7 +693,7 @@ export async function advise(
         ...choices(amount ?? undefined).reply_markup.inline_keyboard,
         [
           Markup.button.url("🗂 همهٔ محصولات", siteUrl("/fa/products", "bot-guide")),
-          Markup.button.url("💱 پرداخت ارزی", siteUrl("/fa/currency-payment", "bot-guide")),
+          Markup.button.callback("💱 پرداخت ارزی", "fx:home"),
         ],
         [home],
       ]),
