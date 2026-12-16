@@ -9,6 +9,7 @@ import {
   runAgent,
   type PendingImage,
 } from "../lib/agent";
+import { resolveBotActor } from "./actor";
 import { errorText } from "./format";
 import { mainMenu } from "./menus";
 
@@ -105,7 +106,13 @@ export function registerAgentChat(bot: Telegraf) {
   bot.action(/^agent_confirm_([a-f0-9]{24})$/, async (ctx) => {
     await ctx.answerCbQuery();
     try {
-      const { message: done, image } = await approveAgentAction(ctx.match[1]);
+      // Tools that write as a person (ticket replies, payment settings) need the
+      // configured active site admin; the others run without one.
+      const who = await resolveBotActor();
+      const { message: done, image } = await approveAgentAction(
+        ctx.match[1],
+        who.ok ? who.actor : undefined,
+      );
       if (!image) {
         await ctx.reply(done);
         return;

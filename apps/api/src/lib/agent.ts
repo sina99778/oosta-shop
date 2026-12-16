@@ -29,7 +29,7 @@ import {
 } from "../modules/admin/admin.schemas";
 import { getVisitStats } from "../modules/analytics/analytics.service";
 import { gatewayPatchSchema, getGatewayConfig, patchGatewayConfig } from "./gatewayConfig";
-import { prisma } from "./prisma";
+import type { AuditActor } from "./audit";
 import { createPostSchema, updatePostSchema } from "../modules/blog/blog.schemas";
 import { createPageSchema, updatePageSchema } from "../modules/pages/pages.schemas";
 import { settingsPatchSchema } from "../modules/settings/settings.schemas";
@@ -43,7 +43,13 @@ import {
 import { getAgentModels, parseModelHints } from "./agentPrefs";
 
 export type PendingImage = { buffer: Buffer; mimeType: string };
-type ToolCtx = { image?: PendingImage; imageModel?: string; approvals?: Set<string> };
+type ToolCtx = {
+  image?: PendingImage;
+  imageModel?: string;
+  approvals?: Set<string>;
+  /** Site admin the approved operation is performed and audited as. */
+  actor?: AuditActor & { actorId: string };
+};
 const pendingActions = new Map<
   string,
   { tool: string; args: Record<string, unknown>; ctx: ToolCtx; expires: number }
@@ -53,12 +59,15 @@ const pendingActions = new Map<
 // bound to one concrete operation and can only be consumed once by the admin bot.
 export async function approveAgentAction(
   id: string,
+  actor?: AuditActor & { actorId: string },
 ): Promise<{ message: string; image?: PendingImage }> {
   const action = pendingActions.get(id);
   pendingActions.delete(id);
   if (!action || action.expires < Date.now()) throw new Error("Action approval expired");
   const tool = TOOLS.find((item) => item.name === action.tool);
   if (!tool) throw new Error("Unknown action");
+  // Same ctx object: tools such as generate_image return their result through it.
+  action.ctx.actor = actor;
   await tool.run(action.args, action.ctx);
   return {
     message: `Completed: ${action.tool}`,
@@ -85,6 +94,9 @@ type Tool = {
 let lastProductId: string | null = null;
 let lastPostId: string | null = null;
 let lastPageId: string | null = null;
+
+const noActor =
+  "حساب مدیر سایت برای ربات تنظیم یا فعال نیست (SUPPLIER_TELEGRAM_ADMIN_USER_ID). این کار را از پنل سایت انجام بده.";
 
 const apiPublicBase = () => `${env.WEB_BASE_URL.replace(/\/$/, "")}/api`;
 
@@ -533,13 +545,10 @@ const TOOLS: Tool[] = [
     description:
       "Reply to a support ticket as the store (marks it ANSWERED). Write the reply in the customer's language, politely.",
     parameters: obj({ id: str(), body: str("the reply text") }, ["id", "body"]),
-    run: async (a) => {
-      const admin = await prisma.user.findFirst({
-        where: { role: "ADMIN" },
-        select: { id: true },
-      });
-      if (!admin) throw new Error("No admin user exists to reply as.");
-      return adminSvc.replyTicket(String(a.id), admin.id, ticketReplySchema.parse(a));
+    // Written as the bot's configured site admin, never an arbitrary admin account.
+    run: async (a, ctx) => {
+      if (!ctx.actor) throw new Error(noActor);
+      return adminSvc.replyTicket(String(a.id), ctx.actor.actorId, ticketReplySchema.parse(a));
     },
   },
   {
@@ -573,10 +582,11 @@ const TOOLS: Tool[] = [
       cardBank: str(),
     }),
     // PayStar credentials are entered only in the admin panel, never through chat.
-    run: (a) => {
+    run: (a, ctx) => {
       const { paystarGatewayId: _id, paystarSignKey: _key, ...patch } = gatewayPatchSchema.parse(a);
       if (!Object.keys(patch).length) throw new Error("No payment settings to update");
-      return patchGatewayConfig(patch);
+      if (!ctx.actor) throw new Error(noActor);
+      return patchGatewayConfig(patch, ctx.actor);
     },
   },
   {

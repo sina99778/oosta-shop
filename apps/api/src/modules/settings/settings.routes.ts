@@ -1,3 +1,4 @@
+import { auditActorFromReq } from "../../lib/audit";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { authenticate, requireRole } from "../../middleware/auth";
@@ -70,7 +71,9 @@ settingsAdminRouter.patch(
   "/payments",
   validate({ body: gatewayPatchSchema }),
   async (req: Request, res: Response) => {
-    res.json({ payments: await patchGatewayConfig(req.body as GatewayPatch) });
+    res.json({
+      payments: await patchGatewayConfig(req.body as GatewayPatch, auditActorFromReq(req)),
+    });
   },
 );
 settingsAdminRouter.post("/enamad", uploadProductImage, async (req: Request, res: Response) => {

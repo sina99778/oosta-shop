@@ -7,6 +7,7 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { env } from "../config/env";
 import { AppError } from "../utils/httpError";
+import { SYSTEM_ACTOR, writeAuditLog, type AuditActor } from "./audit";
 
 export type GatewayConfig = {
   provider: "mock" | "zarinpal" | "paystar";
@@ -174,7 +175,24 @@ export async function getGatewayConfig(): Promise<GatewayConfig> {
 
 const PLACEHOLDER_MERCHANT = "00000000-0000-0000-0000-000000000000";
 
-export async function patchGatewayConfig(patch: GatewayPatch): Promise<GatewayConfig> {
+// Audit view of a patch: secrets are never stored, card and merchant are masked.
+function auditValues(patch: GatewayPatch) {
+  return Object.fromEntries(
+    Object.entries(patch).map(([key, value]) => {
+      if (value === null || value === undefined) return [key, "[default]"];
+      if (key === "paystarGatewayId" || key === "paystarSignKey") return [key, "[set]"];
+      if (key === "cardNumber") return [key, maskCard(String(value))];
+      if (key === "zarinpalMerchantId") return [key, String(value).slice(0, 8) + "…"];
+      if (key === "cardHolder" || key === "cardBank") return [key, "[changed]"];
+      return [key, value as string | boolean];
+    }),
+  );
+}
+
+export async function patchGatewayConfig(
+  patch: GatewayPatch,
+  actor: AuditActor = SYSTEM_ACTOR,
+): Promise<GatewayConfig> {
   // Refuse a state where the REAL gateway is active with the placeholder merchant
   // (mirrors the env.ts production boot guard — one mis-tap in the bot would
   // otherwise break every online checkout).
@@ -229,17 +247,34 @@ export async function patchGatewayConfig(patch: GatewayPatch): Promise<GatewayCo
     throw new AppError(400, "MOCK_DISABLED", "Mock payments are disabled in production");
   }
 
-  const ops = Object.entries(patch).map(([key, value]) => {
-    const dbKey = KEY_PREFIX + key;
-    return value === null
-      ? prisma.siteSetting.deleteMany({ where: { key: dbKey } })
-      : prisma.siteSetting.upsert({
+  const changed = Object.keys(patch).filter(
+    (key) => patch[key as keyof GatewayPatch] !== undefined,
+  );
+  await prisma.$transaction(async (tx) => {
+    for (const [key, value] of Object.entries(patch)) {
+      const dbKey = KEY_PREFIX + key;
+      if (value === null) await tx.siteSetting.deleteMany({ where: { key: dbKey } });
+      else
+        await tx.siteSetting.upsert({
           where: { key: dbKey },
           create: { key: dbKey, value: String(value) },
           update: { value: String(value) },
         });
+    }
+    await writeAuditLog(tx, {
+      actor,
+      action: "payment_settings.update",
+      entityType: "PaymentSettings",
+      entityId: "gateway",
+      before: {
+        provider: current.provider,
+        zarinpalSandbox: current.zarinpalSandbox,
+        paystarEnabled: current.paystarEnabled,
+        cardEnabled: current.cardEnabled,
+      },
+      after: { changed, values: auditValues(patch) },
+    });
   });
-  await prisma.$transaction(ops);
   return getGatewayConfig();
 }
 

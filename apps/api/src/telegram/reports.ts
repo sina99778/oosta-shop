@@ -107,6 +107,9 @@ const orderStatus = {
   EXPIRED: "⌛ مهلت گذشته",
 };
 
+export const orderStatusLabel = (status: string) =>
+  orderStatus[status as keyof typeof orderStatus] ?? status;
+
 export async function ordersMessage(): Promise<string> {
   const orders = await prisma.order.findMany({
     take: 8,

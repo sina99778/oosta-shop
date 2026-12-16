@@ -184,6 +184,24 @@ async function main() {
     await bot.notifyAdmin("هشدار مسدود");
     assert.equal(sent.length, before + 1, "Forbidden alerts must not be retried or duplicated");
 
+    // 3b) Chat error text never carries the bot token or database internals.
+    {
+      const { errorText } = await import("../src/telegram/format");
+      const { AppError } = await import("../src/utils/httpError");
+      const leak = Object.assign(
+        new Error("request to https://api.telegram.org/bot1003:AAH-synthetic_secret_value/getFile failed"),
+        { name: "FetchError" },
+      );
+      assert.doesNotMatch(errorText(leak), /AAH-synthetic|api\.telegram\.org/);
+      const plain = new Error("upstream said bot1003:AAH-synthetic_secret_value is invalid");
+      assert.doesNotMatch(errorText(plain), /AAH-synthetic/);
+      const prismaError = Object.assign(new Error('Invalid `prisma.order.findMany()` at "db:5432"'), {
+        name: "PrismaClientKnownRequestError",
+      });
+      assert.doesNotMatch(errorText(prismaError), /prisma|5432/);
+      assert.equal(errorText(new AppError(409, "ALREADY_REVIEWED", "This receipt was already reviewed")), "This receipt was already reviewed");
+    }
+
     // 4) Stop ends polling and in-flight work without throwing.
     await bot.stopBot();
     assert.equal(bot.telegramStatus().state, "stopped");

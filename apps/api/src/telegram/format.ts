@@ -1,4 +1,5 @@
 // Shared Persian formatting for bot messages.
+import { AppError } from "../utils/httpError";
 
 export const fmtAmount = (n: number) => new Intl.NumberFormat("fa-IR").format(Math.round(n));
 
@@ -29,4 +30,24 @@ export function countryFlag(cc: string): string {
   return String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0)));
 }
 
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+// Bot API URLs embed the token (".../bot<id>:<secret>/method"); network errors quote them.
+const tokenPattern = /bot\d+:[\w-]+|\b\d{6,}:[\w-]{20,}\b/gi;
+export const redactSecrets = (text: string) => text.replace(tokenPattern, "bot[redacted]");
+
+/**
+ * Text safe to show in the admin chat. Application errors keep their message;
+ * database, network and Telegram errors are replaced by a generic note (they can
+ * contain queries, internal hosts or the bot token) and only their type is logged.
+ */
+export function errorText(error: unknown): string {
+  const name = (error as { name?: unknown } | null)?.name;
+  if (error instanceof AppError) return redactSecrets(error.message).slice(0, 500);
+  if (
+    typeof name === "string" &&
+    (/^Prisma/.test(name) || ["FetchError", "TelegramError", "TypeError", "AbortError"].includes(name))
+  ) {
+    console.error("[telegram] action failed: " + name);
+    return "خطای داخلی رخ داد. کمی بعد دوباره تلاش کن یا از پنل سایت اقدام کن.";
+  }
+  return redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500);
+}

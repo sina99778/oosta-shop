@@ -6,9 +6,13 @@ import {
   listReceipts,
   rejectReceipt,
 } from "../modules/admin/admin.service";
-import { errorText, fmtAmount } from "./format";
+import { prisma } from "../lib/prisma";
+import { resolveBotActor } from "./actor";
+import { createConfirmations, expiredText, tokenPattern } from "./confirmations";
+import { displayMoney, errorText, fmtAmount } from "./format";
 import { mainMenu } from "./menus";
 import { orderAlertDetails } from "./notifications";
+import { orderStatusLabel } from "./reports";
 
 function receiptCaption(r: {
   id: string;
@@ -58,8 +62,8 @@ export async function sendReceipts(
       r.status === "PENDING"
         ? Markup.inlineKeyboard([
             [
-              Markup.button.callback("✅ Approve", `rcp_ok_${r.id}`),
-              Markup.button.callback("❌ Reject", `rcp_no_${r.id}`),
+              Markup.button.callback("✅ تأیید", `rcp_ok_${r.id}`),
+              Markup.button.callback("❌ رد", `rcp_no_${r.id}`),
             ],
           ])
         : undefined;
@@ -83,6 +87,9 @@ export async function sendReceipts(
   }
 }
 
+type PendingReview = { action: "approve" | "reject"; receiptId: string; actorId: string };
+const confirmations = createConfirmations<PendingReview>();
+
 export function registerReceipts(bot: Telegraf, adminId: number) {
   bot.action("receipts", async (ctx) => {
     await ctx.answerCbQuery("Loading…");
@@ -93,40 +100,83 @@ export function registerReceipts(bot: Telegraf, adminId: number) {
     await sendReceipts(ctx.telegram, ctx.chat?.id ?? adminId, undefined);
   });
 
-  bot.action(/^rcp_ok_([a-z0-9]{1,100})$/, async (ctx) => {
-    const id = ctx.match[1];
-    try {
-      const receipt = await approveReceipt(
-        id,
-        {},
-        false,
-        process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID,
-      );
-      await ctx.answerCbQuery("✅ Approved");
-      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
-      await ctx.reply(
-        `✅ Approved — order #${receipt.order.id.slice(-8)}: ${receipt.order.paymentStatus}.`,
-        mainMenu(),
-      );
-    } catch (error) {
-      await ctx.answerCbQuery("Failed");
-      await ctx.reply(`❌ Could not approve: ${errorText(error)}`, mainMenu());
+  // First tap: show what will happen and ask once more. Nothing changes yet.
+  bot.action(/^rcp_(ok|no)_([a-z0-9]{1,100})$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const action = ctx.match[1] === "ok" ? "approve" : "reject";
+    const receiptId = ctx.match[2]!;
+    const who = await resolveBotActor();
+    if (!who.ok) {
+      await ctx.reply(who.reason, mainMenu());
+      return;
     }
+    const receipt = await prisma.receipt.findUnique({
+      where: { id: receiptId },
+      select: {
+        status: true,
+        order: { select: { id: true, totalAmount: true, currency: true } },
+      },
+    });
+    if (!receipt || receipt.status !== "PENDING") {
+      await ctx.reply("این رسید پیدا نشد یا قبلاً بررسی شده است.", mainMenu());
+      return;
+    }
+    const total = displayMoney(Number(receipt.order.totalAmount), receipt.order.currency);
+    const token = confirmations.issue({ action, receiptId, actorId: who.actor.actorId });
+    await ctx.reply(
+      [
+        action === "approve" ? "تأیید رسید و تحویل سفارش؟" : "رد رسید؟",
+        `سفارش #${receipt.order.id.slice(-8)} · ${fmtAmount(total.amount)} ${total.currency}`,
+        action === "approve"
+          ? "پس از تأیید، سفارش پرداخت‌شده ثبت و تحویل داده می‌شود."
+          : "پس از رد، رسید در تاریخچه می‌ماند و سفارش پرداخت‌نشده می‌ماند.",
+        "این دکمه تا ۲ دقیقه و فقط یک بار کار می‌کند.",
+      ].join("\n"),
+      Markup.inlineKeyboard([
+        [
+          Markup.button.callback(action === "approve" ? "✅ تأیید نهایی" : "❌ رد نهایی", "rcpc_" + token),
+          Markup.button.callback("انصراف", "rcpx_" + token),
+        ],
+      ]),
+    );
   });
 
-  bot.action(/^rcp_no_([a-z0-9]{1,100})$/, async (ctx) => {
-    const id = ctx.match[1];
+  bot.action(new RegExp("^rcpx_(" + tokenPattern + ")$"), async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    confirmations.take(ctx.match[1]!);
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+    await ctx.reply("لغو شد. رسید بدون تغییر ماند.", mainMenu());
+  });
+
+  // Second tap: re-check the admin account, then run the operation once.
+  bot.action(new RegExp("^rcpc_(" + tokenPattern + ")$"), async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const pending = confirmations.take(ctx.match[1]!);
+    if (!pending) {
+      await ctx.reply(expiredText, mainMenu());
+      return;
+    }
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+    const who = await resolveBotActor();
+    if (!who.ok || who.actor.actorId !== pending.actorId) {
+      await ctx.reply(who.ok ? expiredText : who.reason, mainMenu());
+      return;
+    }
     try {
-      const receipt = await rejectReceipt(id, {}, process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID);
-      await ctx.answerCbQuery("❌ Rejected");
-      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+      const receipt =
+        pending.action === "approve"
+          ? await approveReceipt(pending.receiptId, {}, false, who.actor.actorId, who.actor)
+          : await rejectReceipt(pending.receiptId, {}, who.actor.actorId, who.actor);
       await ctx.reply(
-        `❌ Rejected — order #${receipt.order.id.slice(-8)} marked ${receipt.order.paymentStatus}. The receipt is kept in history.`,
+        (pending.action === "approve" ? "✅ رسید تأیید شد" : "❌ رسید رد شد") +
+          ` — سفارش #${receipt.order.id.slice(-8)}: ${orderStatusLabel(receipt.order.paymentStatus)}`,
         mainMenu(),
       );
     } catch (error) {
-      await ctx.answerCbQuery("Failed");
-      await ctx.reply(`❌ Could not reject: ${errorText(error)}`, mainMenu());
+      await ctx.reply(
+        (pending.action === "approve" ? "❌ تأیید انجام نشد: " : "❌ رد انجام نشد: ") + errorText(error),
+        mainMenu(),
+      );
     }
   });
 }

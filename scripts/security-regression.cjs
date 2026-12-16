@@ -332,14 +332,22 @@ async function main() {
     settings.set(create.key, create.value);
     return create;
   };
-  prisma.$transaction = async (operations) => Promise.all(operations);
+  const audits = [];
+  const originalTransaction = prisma.$transaction;
+  prisma.$transaction = async (operations) =>
+    typeof operations === "function"
+      ? operations({
+          siteSetting: prisma.siteSetting,
+          auditLog: { create: async ({ data }) => (audits.push(data), data) },
+        })
+      : Promise.all(operations);
   let step = 0;
   global.fetch = async () =>
     Response.json({
       choices: [
         {
           message:
-            step++ === 0
+            step++ % 2 === 0
               ? {
                   role: "assistant",
                   content: null,
@@ -366,14 +374,23 @@ async function main() {
   const approvals = new Set();
   await runAgent("Summarize only; do not change settings", { approvals });
   assert.equal(settings.has("pay.cardHolder"), false);
-  const [action] = pendingAgentActions(approvals);
-  assert(action.description.includes("UNAPPROVED"));
-  await approveAgentAction(action.id);
+  const [unattributed] = pendingAgentActions(approvals);
+  assert(unattributed.description.includes("UNAPPROVED"));
+  // Payment settings change only as the configured site admin, never anonymously.
+  await assert.rejects(approveAgentAction(unattributed.id), /SUPPLIER_TELEGRAM_ADMIN_USER_ID/);
+  assert.equal(settings.has("pay.cardHolder"), false);
+  const attributed = new Set();
+  await runAgent("Summarize only; do not change settings", { approvals: attributed });
+  const [action] = pendingAgentActions(attributed);
+  await approveAgentAction(action.id, { actorId: "fixture-admin", actorType: "ADMIN", ip: null });
   assert.equal(settings.get("pay.cardHolder"), "UNAPPROVED");
+  assert.equal(audits.at(-1)?.actorId, "fixture-admin");
+  assert.doesNotMatch(JSON.stringify(audits), /UNAPPROVED/);
   await assert.rejects(approveAgentAction(action.id));
   await assert.rejects(
     require("../apps/api/src/lib/gatewayConfig.ts").patchGatewayConfig({ zarinpalSandbox: true }),
   );
+  prisma.$transaction = originalTransaction;
   console.log("PASS: model mutations require single-use approval; runtime sandbox blocked");
   const { inject } = require("light-my-request");
   const { createApp } = require("../apps/api/src/app.ts");
