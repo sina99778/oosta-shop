@@ -54,7 +54,7 @@ export function registerAdminCommands(bot: Telegraf) {
     await ctx.reply(await ordersMessage(), mainMenu());
   });
   bot.action("tickets", async (ctx) => {
-    await ctx.answerCbQuery("Loading…");
+    await ctx.answerCbQuery("در حال دریافت…");
     try {
       await ctx.reply(await ticketsMessage(), mainMenu());
     } catch (error) {
@@ -62,7 +62,7 @@ export function registerAdminCommands(bot: Telegraf) {
     }
   });
   bot.action("visits", async (ctx) => {
-    await ctx.answerCbQuery("Loading…");
+    await ctx.answerCbQuery("در حال دریافت…");
     try {
       await ctx.reply(await visitsMessage(), mainMenu());
     } catch (error) {

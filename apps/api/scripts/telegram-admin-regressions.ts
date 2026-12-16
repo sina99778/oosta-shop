@@ -119,11 +119,12 @@ async function main() {
     const count = replies.length;
     await command("💳 وضعیت بلو", admin + 1);
     await command("💳 وضعیت بلو", admin, true);
+    // The customer is told it is admin-only; the group gets no message at all.
     for (const denial of replies.slice(count)) {
-      assert.match(denial, /Unauthorized/);
+      assert.match(denial, /فقط برای مدیر/);
       assert(!denial.includes("ورود مجدد به بلو"));
     }
-    assert.equal(replies.length, count + 2);
+    assert.equal(replies.length, count + 1);
     const app = createApp();
     const signup = (password = "Synthetic-signup-pass1") =>
       inject(app, {

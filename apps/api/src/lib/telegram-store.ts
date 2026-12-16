@@ -3,8 +3,9 @@ import { advise, guide, type CatalogLookup } from "./telegram-advisor";
 import { prisma } from "./prisma";
 import { searchProducts } from "../modules/catalog/catalog.search";
 import { listProductsQuery } from "../modules/catalog/catalog.schemas";
+import { siteUrl } from "./telegram-site";
 
-const root = "https://oostaai.store/fa";
+const root = siteUrl("/fa");
 const link = Markup.button.url;
 const catalog = link("همهٔ محصولات", root + "/products");
 const links = Markup.inlineKeyboard([
@@ -15,21 +16,56 @@ const links = Markup.inlineKeyboard([
 
 const menu = Markup.inlineKeyboard([[guide], ...links.reply_markup.inline_keyboard]);
 
+// Per-customer and global limits per minute. A customer over the limit is told
+// once per window, then ignored until the window resets.
 const limits = new Map<number, number>();
+const noticed = new Set<number>();
 let windowStart = 0;
 let requests = 0;
-function allowed(id: number) {
+function admit(id: number): "ok" | "notice" | "silent" {
   const now = Date.now();
   if (now - windowStart >= 60000) {
     limits.clear();
+    noticed.clear();
     windowStart = now;
     requests = 0;
   }
   const count = limits.get(id) ?? 0;
-  if (count >= 12 || requests >= 180) return false;
-  limits.set(id, count + 1);
-  requests++;
-  return true;
+  if (count < 12 && requests < 180) {
+    limits.set(id, count + 1);
+    requests++;
+    return "ok";
+  }
+  if (noticed.has(id) || noticed.size >= 500) return "silent";
+  noticed.add(id);
+  return "notice";
+}
+
+const busyText = "پیام‌ها زیاد شد. چند لحظه صبر کن و دوباره بفرست.";
+
+/** Sends a short customer notice with site links only, within the same limits. */
+export async function customerNotice(ctx: Context, text: string) {
+  if (!ctx.from || admit(ctx.from.id) !== "ok") return;
+  await ctx.reply(text, links);
+}
+
+// Words around a product name that are not part of it ("قیمت اکانت جمنای چنده؟").
+const filler =
+  /^(?:لطفا|لطفاً|سلام|خرید|قیمت|اکانت|اشتراک|پلن|حساب|میخوام|می‌خوام|میخواستم|دارید|دارین|buy|price)$/;
+const tail =
+  /^(?:چنده|چند|چقدره|چقدر|هست|است|دارید|دارین|میخوام|می‌خوام|میخواستم|لطفا|لطفاً|رو|را)$/;
+
+/** The product name a customer message is about, or "" when there is none. */
+export function searchTerm(text: string): string {
+  const words = text
+    .trim()
+    .replace(/^\/(?:start|shop|link|search)(?:@\w+)?(?:\s+|$)/i, "")
+    .replace(/[?!؟.,،؛:«»"']+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  while (words.length && filler.test(words[0]!)) words.shift();
+  while (words.length && tail.test(words[words.length - 1]!)) words.pop();
+  return words.join(" ");
 }
 
 export async function storeReply(
@@ -38,7 +74,16 @@ export async function storeReply(
   manager = false,
   lookup?: CatalogLookup,
 ) {
-  if (!manager && (!ctx.from || !allowed(ctx.from.id))) return;
+  if (!manager) {
+    const admitted = ctx.from ? admit(ctx.from.id) : "silent";
+    if (admitted !== "ok") {
+      if (admitted === "notice") {
+        if (ctx.callbackQuery) await ctx.answerCbQuery(busyText).catch(() => {});
+        else await ctx.reply(busyText);
+      }
+      return;
+    }
+  }
   const callback = !!ctx.callbackQuery;
   if (callback) await ctx.answerCbQuery().catch(() => {});
   if (text.length > 180) {
@@ -58,18 +103,13 @@ export async function storeReply(
       return;
     }
   }
-  const term = text
-    .trim()
-    .replace(/^\/(?:start|shop|link|search)(?:@\w+)?(?:\s+|$)/i, "")
-    .replace(/^(خرید|قیمت)\s+/, "")
-    .replace(/^(اکانت|اشتراک)\s+/, "")
-    .trim();
+  const term = searchTerm(text);
   if (
     !term ||
     term.startsWith("/") ||
     term.length < 2 ||
     term.length > 64 ||
-    !/^[\p{L}\d +._‌-]+$/u.test(term)
+    !/^[\p{L}\p{N} +._‌-]+$/u.test(term)
   ) {
     await ctx.reply(
       manager

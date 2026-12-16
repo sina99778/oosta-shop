@@ -43,9 +43,9 @@ const MAX_ITEMS = 50;
 const MAX_JSON = 60_000;
 
 const digits = (value: string) =>
-  value.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) =>
-    String(d.charCodeAt(0) - 0x0660),
-  );
+  value
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const IBAN = /\bIR\s?\d{2}(?:[\s-]?\d){22}\b/gi;

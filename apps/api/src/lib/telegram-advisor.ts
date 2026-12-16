@@ -1,3 +1,4 @@
+import { siteUrl } from "./telegram-site";
 import { Markup, type Context } from "telegraf";
 import type { getCompareProducts } from "../modules/catalog/catalog.service";
 
@@ -28,7 +29,7 @@ type Plan = Product["plans"][number];
 const num = (n: number) => n.toLocaleString("fa-IR");
 const button = (label: string, value: string) => Markup.button.callback(label, "guide:" + value);
 export const guide = button("راهنمای خرید با بودجه", "menu");
-const root = "https://oostaai.store/fa/products/";
+const root = siteUrl("/fa/products/");
 const slugPattern = /^[a-z0-9-]{1,38}$/;
 type Preferences = {
   fulfillment?: "ACCOUNT" | "CODE";
@@ -507,7 +508,7 @@ async function show(
         .join("\n\n"),
       Markup.inlineKeyboard([
         [button("تغییر بودجه", key), guide],
-        [Markup.button.url("پشتیبانی", "https://oostaai.store/fa/p/contact")],
+        [Markup.button.url("پشتیبانی", siteUrl("/fa/p/contact"))],
       ]),
     );
     return;
@@ -639,7 +640,7 @@ export async function advise(
         ...choices(amount ?? undefined).reply_markup.inline_keyboard,
         [
           Markup.button.url("همهٔ محصولات", root.slice(0, -1)),
-          Markup.button.url("پرداخت ارزی", "https://oostaai.store/fa/currency-payment"),
+          Markup.button.url("پرداخت ارزی", siteUrl("/fa/currency-payment")),
         ],
       ]),
     );

@@ -64,9 +64,10 @@ export async function approveAgentAction(
 ): Promise<{ message: string; image?: PendingImage }> {
   const action = pendingActions.get(id);
   pendingActions.delete(id);
-  if (!action || action.expires < Date.now()) throw new Error("Action approval expired");
+  if (!action || action.expires < Date.now())
+    throw new Error("این تأیید منقضی شده یا قبلاً استفاده شده است. دوباره درخواست بده.");
   const tool = TOOLS.find((item) => item.name === action.tool);
-  if (!tool) throw new Error("Unknown action");
+  if (!tool) throw new Error("عملیات ناشناخته است.");
   // Same ctx object: tools such as generate_image return their result through it.
   action.ctx.actor = actor;
   await tool.run(action.args, action.ctx);

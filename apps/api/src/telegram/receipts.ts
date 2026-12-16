@@ -92,11 +92,11 @@ const confirmations = createConfirmations<PendingReview>();
 
 export function registerReceipts(bot: Telegraf, adminId: number) {
   bot.action("receipts", async (ctx) => {
-    await ctx.answerCbQuery("Loading…");
+    await ctx.answerCbQuery("در حال دریافت…");
     await sendReceipts(ctx.telegram, ctx.chat?.id ?? adminId, "PENDING");
   });
   bot.action("receipts_history", async (ctx) => {
-    await ctx.answerCbQuery("Loading…");
+    await ctx.answerCbQuery("در حال دریافت…");
     await sendReceipts(ctx.telegram, ctx.chat?.id ?? adminId, undefined);
   });
 

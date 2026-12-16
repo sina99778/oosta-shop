@@ -64,7 +64,8 @@ async function main() {
       message: { message_id: 1, date: 1, chat: { id: -100123, type: "supergroup", title: "Test" } },
     },
   });
-  assert(calls.some((c) => c.method === "sendMessage" && c.payload.text.includes("Unauthorized")));
+  assert(!calls.some((c) => c.method === "sendMessage"), "no reply in groups");
+  assert(!calls.some((c) => JSON.stringify(c.payload).includes("Unauthorized")));
   const chat = async (id, text) => {
     const start = calls.length;
     await bot.handleUpdate({ update_id: 501, message: {
@@ -96,8 +97,13 @@ async function main() {
   const menu = (await chat(12345,"/admin"))[0];
   assert(menu?.reply_markup?.inline_keyboard, "admin workspace missing");
   assert.match(JSON.stringify(menu), /desk:sales/);
-  assert.match(JSON.stringify(await chat(321,"/admin")),/Unauthorized/);
-  assert.match(await tap(321,"desk:sales"),/Unauthorized/);
+  // Customers get a Persian explanation, never the admin workspace.
+  const denied = JSON.stringify(await chat(321,"/admin"));
+  assert.match(denied,/فقط برای مدیر/);
+  assert.doesNotMatch(denied,/Unauthorized|desk:/);
+  const deniedTap = await tap(321,"desk:sales");
+  assert.match(deniedTap,/فقط برای مدیر/);
+  assert.doesNotMatch(deniedTap,/Unauthorized|desk:/);
   assert.doesNotMatch(await tap(12345,"desk:../settings"), /web_app|shop.example/);
   const links = new Set();
   for (const section of ["sales","store","growth","system"]) {
@@ -250,14 +256,41 @@ async function main() {
     assert.equal(where.isActive, true);
     return [{ name: "ChatGPT", slug: "chatgpt", id: "p" }];
   };
-  assert.match(JSON.stringify(await chat(222, "/start")), /oostaai.store\/fa\/products/);
+  // Customer links follow WEB_BASE_URL instead of a hard-coded domain.
+  const started = JSON.stringify(await chat(222, "/start"));
+  assert.match(started, /shop.example\/fa\/products/);
+  assert.doesNotMatch(started, /oostaai.store/);
+  // Questions with punctuation and filler words still find the product.
+  assert.match(JSON.stringify(await chat(226, "قیمت اکانت جیپیتی چنده؟")), /products\/chatgpt/);
+  const { searchTerm } = require("../apps/api/src/lib/telegram-store.ts");
+  assert.equal(searchTerm("قیمت اکانت جمنای چنده؟"), "جمنای");
+  assert.equal(searchTerm("/search مایکروسافت ۳۶۵"), "مایکروسافت ۳۶۵");
+  assert.equal(searchTerm("لطفا اشتراک کلود میخوام"), "کلود");
   assert.match(JSON.stringify(await chat(223, "خرید جیپیتی")), /products\/chatgpt/);
   assert.match(JSON.stringify(await chat(12345, "/link ChatGPT")), /products\/chatgpt/);
   assert.doesNotMatch(JSON.stringify(await chat(224, "/orders")), /callback_data|سفارش‌های اخیر/);
   prisma.$queryRaw = async () => { throw new Error("PRIVATE-ERROR"); };
   const failed = JSON.stringify(await chat(225, "Gemini"));
-  assert.match(failed, /oostaai.store/);
+  assert.match(failed, /shop.example/);
   assert.doesNotMatch(failed, /PRIVATE-ERROR|callback_data/);
+  // A rate-limited customer is told once per window instead of being ignored.
+  for (let i = 0; i < 12; i++) assert.equal((await chat(777, "/start")).length, 1);
+  assert.match(JSON.stringify(await chat(777, "/start")), /چند لحظه/);
+  assert.equal((await chat(777, "/start")).length, 0, "one notice per window");
+  // During a restore customers hear why, once; the admin gets Persian text.
+  const maintenance = require("../apps/api/src/lib/maintenance.ts");
+  await maintenance.beginMaintenance();
+  try {
+    assert.match(JSON.stringify(await chat(778, "جیپیتی")), /به‌روزرسانی/);
+    assert.equal((await chat(778, "جیپیتی")).length, 0, "one maintenance notice per window");
+    assert.match(JSON.stringify(await tap(779, "guide:menu")), /به‌روزرسانی/);
+    const adminDuringRestore = JSON.stringify(await chat(12345, "/status"));
+    assert.match(adminDuringRestore, /بازیابی/);
+    assert.doesNotMatch(adminDuringRestore, /retry shortly/);
+  } finally {
+    maintenance.endMaintenance();
+  }
+  console.log("PASS: customer bot uses WEB_BASE_URL links, Persian denials, rate-limit and maintenance notices and tolerant search terms");
   const tickets = prisma.ticket.count;
   const queues = [prisma.order, prisma.customInvoice, prisma.walletTopup, prisma.review, prisma.supplierFulfillment];
   const savedCounts = queues.map(m=>m.count);

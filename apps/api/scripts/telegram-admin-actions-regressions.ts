@@ -160,7 +160,9 @@ async function main() {
     const beforeCustomer = replies().length;
     await tap(approve, admin + 1);
     assert.equal(await receiptStatus(first.receiptId), "PENDING");
-    assert.match(String(replies().at(beforeCustomer)?.payload.text), /Unauthorized/);
+    assert.equal(replies().length, beforeCustomer, "customer tap sends no message");
+    const toast = sent.filter((s) => s.method === "answerCallbackQuery").at(-1);
+    assert.match(String(toast?.payload.text), /فقط برای مدیر/);
     await tap(approve);
     assert.equal(await receiptStatus(first.receiptId), "APPROVED");
     const [approvedAudit, ...extra] = await audits("receipt.approve", first.receiptId);

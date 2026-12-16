@@ -52,7 +52,7 @@ export function registerModels(bot: Telegraf) {
     const list = kind === "t" ? TEXT_MODELS : IMAGE_MODELS;
     const model = list[Number(ctx.match[2])];
     if (!model) {
-      await ctx.answerCbQuery("Unknown model");
+      await ctx.answerCbQuery("این مدل در فهرست نیست.");
       return;
     }
     try {
@@ -67,7 +67,7 @@ export function registerModels(bot: Telegraf) {
         )
         .catch(() => {});
     } catch (error) {
-      await ctx.answerCbQuery("Failed");
+      await ctx.answerCbQuery("انجام نشد.");
       await ctx.reply(`❌ ${errorText(error)}`, mainMenu());
     }
   });

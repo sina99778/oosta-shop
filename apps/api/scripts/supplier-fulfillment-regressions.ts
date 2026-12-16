@@ -1211,7 +1211,9 @@ async function main() {
     };
   };
   const messages: TelegramMessage[] = [];
+  const toasts: string[] = [];
   mock.method(Telegram.prototype, "callApi", async (method: string, payload: unknown) => {
+    if (method === "answerCallbackQuery") toasts.push(String((payload as { text?: string }).text ?? ""));
     if (method === "sendDocument") documents.push(payload as (typeof documents)[number]);
     if (method === "sendMessage" || method === "editMessageText")
       messages.push(payload as TelegramMessage);
@@ -1324,8 +1326,10 @@ async function main() {
   assert(messages.at(-1)?.text.includes(orderId.slice(-8)));
   const refresh = button("supplier_refresh_");
   assert(refresh);
+  const beforeCustomer = messages.length;
   await tap(refresh, chatId + 1);
-  assert.match(messages.at(-1)?.text ?? "", /Unauthorized/);
+  assert.equal(messages.length, beforeCustomer, "customer tap sends no message");
+  assert.match(toasts.at(-1) ?? "", /فقط برای مدیر/);
   await tap(refresh);
   const buy = button("supplier_buy_");
   assert(buy);
