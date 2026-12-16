@@ -183,12 +183,18 @@ async function main() {
   assert.doesNotMatch(await tap(340,"shop:v:chatgpt:s:0:x"),/plan=/);
   assert.match(await tap(340,"shop:menu"),/به اوستا خوش آمدی/);
   // The premium emoji studio is admin-only.
-  for (const data of ["emo:home", "emo:clearok", "emo:s:0"]) {
+  for (const data of ["emo:home", "emo:clearok", "emo:s:0", "emo:pack", "emo:pr"]) {
     const studio = await tap(341, data);
     assert.match(studio, /فقط برای مدیر/);
     assert.doesNotMatch(studio, /ایموجی‌های پریمیوم ربات|emo:/);
   }
   assert.doesNotMatch(JSON.stringify(await chat(341, "/emoji")), /emo:|ایموجی‌های پریمیوم ربات/);
+  // A customer's pack link is never read as an emoji pack.
+  for (const text of ["https://t.me/addemoji/OostaPack", "/emoji t.me/addemoji/OostaPack"]) {
+    const before = calls.length;
+    assert.doesNotMatch(JSON.stringify(await chat(341, text)), /emo:|ایموجی ربات پریمیوم شد/);
+    assert(!calls.slice(before).some((c) => /StickerSet|CustomEmojiStickers/.test(c.method)), "customer pack link is not read");
+  }
   assert.doesNotMatch(await tap(321,"guide:p-../orders"),/plan=|سفارش‌های اخیر/);
   assert.match(JSON.stringify(await chat(322,"برنامه نویسی تا ۸۰۰ هزار تومان")),/پیدا نکردم/);
   assert.doesNotMatch(JSON.stringify(await chat(324,"برنامه نویسی -۹۰۰۰۰۰ تومان")),/plan=/);

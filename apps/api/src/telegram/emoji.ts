@@ -91,6 +91,7 @@ export const botEmojis = [
   "🗑",
   "⚡",
   "ℹ",
+  "♻",
 ] as const;
 
 const KEY = "telegram.emoji";

@@ -2,11 +2,13 @@
 //   one by one  pick an emoji, send its premium version, the next one follows
 //   bulk        send one message full of premium emoji; each replaces the emoji
 //               it is based on (the emoji Telegram shows without Premium)
+//   pack        send a pack link (t.me/addemoji/NAME) or any emoji from a pack;
+//               the bot reads the whole pack and takes every emoji it uses
 // Assignments are stored in site_settings and applied by emoji.ts to every
 // outgoing message and inline button.
 import type { Context, Telegraf } from "telegraf";
 import { message } from "telegraf/filters";
-import type { MessageEntity } from "telegraf/types";
+import type { MessageEntity, StickerSet } from "telegraf/types";
 import {
   botEmojis,
   clearEmojis,
@@ -24,11 +26,26 @@ const back: [string, string] = ["سیستم", "desk:system"];
 const strip = (emoji: string) => emoji.replace(/️/g, "");
 
 // What the next admin message is for, for ten minutes.
-let waiting: { slot?: number; until: number } | undefined;
+let waiting: { slot?: number; pack?: boolean; until: number } | undefined;
 const pending = () => (waiting && waiting.until > Date.now() ? waiting : undefined);
-const wait = (slot?: number) => {
-  waiting = { slot, until: Date.now() + 600_000 };
+const wait = (slot?: number, pack?: boolean) => {
+  waiting = { slot, pack, until: Date.now() + 600_000 };
 };
+
+const maxPacks = 5;
+const packName = /^[A-Za-z0-9_]{1,64}$/;
+const packLink =
+  /(?:https?:\/\/)?(?:t|telegram)\.me\/(?:addemoji|addstickers)\/([A-Za-z0-9_]{1,64})/gi;
+/** Pack names in pack links of a message. */
+export function packLinks(text: string): string[] {
+  return [...new Set([...text.matchAll(packLink)].map((m) => m[1]!))];
+}
+/** A message that is nothing but pack links is handled even when the studio is closed. */
+const onlyLinks = (text: string) => !text.replace(packLink, "").trim();
+
+// Emoji a pack had for bot emoji that already had a premium version, kept
+// until the admin chooses to replace them too.
+let lastConflicts: Record<string, string> = {};
 
 function home(note?: string): Screen {
   const { enabled, map } = emojiState();
@@ -44,13 +61,15 @@ function home(note?: string): Screen {
         " · وضعیت: " +
         (enabled ? "روشن" : "خاموش"),
       "",
+      "📦 <b>از پک:</b> لینک پک ایموجی (t.me/addemoji/…) یا یک ایموجی از پک را بفرست؛ ربات همهٔ پک را می‌خواند و ایموجی‌های خودش را برمی‌دارد.",
       "🎯 <b>تک‌به‌تک:</b> ایموجی را انتخاب کن و نسخهٔ پریمیومش را بفرست؛ بعدی خودش می‌آید.",
       "⚡ <b>گروهی:</b> یک پیام پر از ایموجی پریمیوم بفرست؛ هر کدام جای ایموجی پایهٔ خودش می‌نشیند.",
       "",
       "ℹ️ تلگرام فقط وقتی ایموجی پریمیوم را نشان می‌دهد که صاحب ربات (سازندهٔ آن در BotFather) تلگرام پریمیوم داشته باشد. اگر نپذیرد، ربات خودکار همان ایموجی معمولی را می‌فرستد.",
     ].join("\n"),
     rows: [
-      [cb("🎯 تک‌به‌تک", "emo:list:0", "primary"), cb("⚡ گروهی", "emo:bulk")],
+      [cb("📦 از پک ایموجی", "emo:pack", "primary")],
+      [cb("🎯 تک‌به‌تک", "emo:list:0"), cb("⚡ گروهی", "emo:bulk")],
       [
         cb("👁 پیش‌نمایش", "emo:test"),
         enabled ? cb("⏸ خاموش کردن", "emo:off") : cb("▶ روشن کردن", "emo:on", "success"),
@@ -128,6 +147,97 @@ const bulk: Screen = {
   rows: [[cb("« بازگشت", "emo:home")]],
 };
 
+const packScreen: Screen = {
+  text: [
+    "📦 <b>از پک ایموجی</b>",
+    "یکی از این‌ها را بفرست (چند پک هم با هم می‌شود):",
+    "• لینک پک، مثل <code>https://t.me/addemoji/NAME</code>",
+    "• یک ایموجی از هر پک؛ ربات خودش پکش را پیدا می‌کند.",
+    "",
+    "ربات همهٔ ایموجی‌های پک را می‌خواند و هر کدام را جای ایموجی پایهٔ خودش در ربات می‌گذارد. ایموجی‌هایی که از قبل پریمیوم شده‌اند عوض نمی‌شوند مگر خودت بخواهی.",
+  ].join("\n"),
+  rows: [[cb("« بازگشت", "emo:home")]],
+};
+
+type Telegram = Context["telegram"];
+type PackResult = { title: string; size: number } | { name: string; error: string };
+
+/** Pack names of premium emoji, looked up by their ids. */
+async function packsOf(telegram: Telegram, ids: string[]): Promise<string[]> {
+  const stickers = await telegram.getCustomEmojiStickers([...new Set(ids)].slice(0, 200));
+  return [...new Set(stickers.flatMap((s) => (s.set_name ? [s.set_name] : [])))];
+}
+
+/** Reads packs and returns base emoji -> premium id for every bot emoji found. */
+async function readPacks(telegram: Telegram, names: string[]) {
+  const found = new Map<string, string>();
+  const results: PackResult[] = [];
+  for (const name of names.slice(0, maxPacks)) {
+    if (!packName.test(name)) continue;
+    let set: StickerSet;
+    try {
+      set = await telegram.getStickerSet(name);
+    } catch {
+      results.push({ name, error: "پیدا نشد" });
+      continue;
+    }
+    if (set.sticker_type !== "custom_emoji") {
+      results.push({ name, error: "پک استیکر است، نه پک ایموجی" });
+      continue;
+    }
+    for (const sticker of set.stickers) {
+      const base = sticker.emoji ? strip(sticker.emoji) : "";
+      if (sticker.custom_emoji_id && isKnownEmoji(base) && !found.has(base))
+        found.set(base, sticker.custom_emoji_id);
+    }
+    results.push({ title: set.title, size: set.stickers.length });
+  }
+  return { found, results, extra: Math.max(0, names.length - maxPacks) };
+}
+
+/** Imports packs: fills bot emoji without a premium version, keeps the rest for "replace". */
+async function importPacks(telegram: Telegram, names: string[]) {
+  const { found, results, extra } = await readPacks(telegram, names);
+  const { map } = emojiState();
+  const added: string[] = [];
+  const kept: Record<string, string> = {};
+  for (const [base, id] of found) {
+    if (!map[base]) added.push(base);
+    else if (map[base] !== id) kept[base] = id;
+  }
+  if (added.length) await setEmojis(Object.fromEntries(added.map((b) => [b, found.get(b)!])));
+  lastConflicts = kept;
+  const lines = results.map((r) =>
+    "title" in r
+      ? "📦 " + esc(r.title) + " · " + r.size.toLocaleString("fa-IR") + " ایموجی"
+      : "⚠️ <code>" + esc(r.name) + "</code>: " + r.error,
+  );
+  if (extra)
+    lines.push("فقط " + maxPacks.toLocaleString("fa-IR") + " پک اول خوانده شد؛ بقیه را جدا بفرست.");
+  const keptCount = Object.keys(kept).length;
+  lines.push(
+    "✅ " +
+      added.length.toLocaleString("fa-IR") +
+      " ایموجی ربات پریمیوم شد" +
+      (added.length ? ": " + added.join(" ") : "."),
+  );
+  if (keptCount)
+    lines.push(
+      "↩ " +
+        keptCount.toLocaleString("fa-IR") +
+        " ایموجی از قبل پریمیوم بودند و دست نخوردند: " +
+        Object.keys(kept).join(" "),
+    );
+  const missing = botEmojis.filter((e) => !emojiState().map[e]).length;
+  if (missing)
+    lines.push(
+      "▫ هنوز " +
+        missing.toLocaleString("fa-IR") +
+        " ایموجی ربات معمولی است؛ پک دیگری بفرست یا با «تک‌به‌تک» کاملش کن.",
+    );
+  return { text: lines.join("\n"), added: added.length, kept: keptCount };
+}
+
 /** Premium emoji in a message: [base emoji, custom emoji id]. */
 function customEmoji(text: string, entities: MessageEntity[] = []) {
   return entities.flatMap((entity) =>
@@ -156,7 +266,48 @@ export function registerEmojiStudio(bot: Telegraf) {
     waiting = undefined;
     await show(ctx, home());
   };
-  bot.command("emoji", open);
+  const packReply = async (ctx: Context, names: string[]) => {
+    try {
+      const result = await importPacks(ctx.telegram, names);
+      wait(undefined, true);
+      const screen = home(result.text);
+      const rows = result.kept
+        ? [[cb("♻ جایگزینی آن‌ها هم با این پک", "emo:pr")], ...screen.rows]
+        : screen.rows;
+      const sent = await ctx.reply(screen.text, {
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: rows },
+      });
+      if (result.added) await confirmShown(ctx, sent);
+    } catch (error) {
+      await ctx.reply("⚠️ پک خوانده نشد: " + errorText(error));
+    }
+  };
+  bot.command("emoji", async (ctx) => {
+    const names = packLinks(ctx.payload ?? "");
+    if (names.length) return packReply(ctx, names);
+    await open(ctx);
+  });
+  bot.action("emo:pack", async (ctx) => {
+    await toast(ctx);
+    wait(undefined, true);
+    await show(ctx, packScreen);
+  });
+  bot.action("emo:pr", async (ctx) => {
+    const changes = lastConflicts;
+    if (!Object.keys(changes).length) return toast(ctx, "چیزی برای جایگزینی نمانده.");
+    try {
+      await setEmojis(changes);
+      lastConflicts = {};
+      await toast(ctx, "جایگزین شد");
+      await show(
+        ctx,
+        home("♻ " + Object.keys(changes).join(" ") + " با ایموجی‌های پک جایگزین شدند."),
+      );
+    } catch (error) {
+      await toast(ctx, errorText(error), true);
+    }
+  });
   bot.action("emo:home", async (ctx) => {
     await toast(ctx);
     await open(ctx);
@@ -243,6 +394,10 @@ export function registerEmojiStudio(bot: Telegraf) {
   // Premium emoji sent while the studio waits for them. Other text passes on.
   bot.on(message("text"), async (ctx, next) => {
     const state = pending();
+    const text = ctx.message.text;
+    // A pack link is read whenever it is sent; inside the studio it may come with other text.
+    const links = text.startsWith("/") ? [] : packLinks(text);
+    if (links.length && (state || onlyLinks(text))) return packReply(ctx, links);
     const found = customEmoji(ctx.message.text, ctx.message.entities);
     if (!state || ctx.message.text.startsWith("/") || isShortcut(ctx.message.text)) {
       if (state && !found.length) waiting = undefined;
@@ -253,6 +408,22 @@ export function registerEmojiStudio(bot: Telegraf) {
         "ایموجی پریمیومی در پیام نبود. ایموجی را از بخش ایموجی‌های پریمیوم کیبورد تلگرام بفرست، یا با /menu خارج شو.",
       );
       return;
+    }
+    if (state.pack) {
+      try {
+        const names = await packsOf(
+          ctx.telegram,
+          found.map(([, id]) => id),
+        );
+        if (!names.length) {
+          await ctx.reply("این ایموجی‌ها پک عمومی ندارند. لینک پک را بفرست.");
+          return;
+        }
+        return packReply(ctx, names);
+      } catch (error) {
+        await ctx.reply("⚠️ پک پیدا نشد: " + errorText(error));
+        return;
+      }
     }
     try {
       if (state.slot !== undefined) {

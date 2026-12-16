@@ -659,7 +659,7 @@ async function main() {
 
       // Studio flow through a bot: one by one with auto-advance, bulk, exits.
       const { Telegraf, Telegram } = await import("telegraf");
-      const { registerEmojiStudio } = await import("../src/telegram/emoji-studio");
+      const { registerEmojiStudio, packLinks } = await import("../src/telegram/emoji-studio");
       await emoji.clearEmojis();
       const original = Telegram.prototype.callApi;
       const sent: { method: string; payload: Record<string, unknown> }[] = [];
@@ -669,6 +669,30 @@ async function main() {
       ) {
         sent.push({ method, payload });
         const text = String(payload.text ?? "");
+        // Synthetic packs: an emoji pack, a sticker pack, and an unknown name.
+        if (method === "getStickerSet") {
+          if (payload.name === "OostaPack")
+            return {
+              name: "OostaPack",
+              title: "Oosta <Pack>",
+              sticker_type: "custom_emoji",
+              stickers: [
+                { emoji: "🛍", custom_emoji_id: "901" },
+                { emoji: "🛍", custom_emoji_id: "902" },
+                { emoji: "⚠️", custom_emoji_id: "903" },
+                { emoji: "😀", custom_emoji_id: "904" },
+                { emoji: "✅", custom_emoji_id: "905" },
+              ],
+            } as never;
+          if (payload.name === "Stickers")
+            return { name: "Stickers", title: "S", sticker_type: "regular", stickers: [] } as never;
+          throw Object.assign(new Error("400: Bad Request: STICKERSET_INVALID"), { code: 400 });
+        }
+        if (method === "getCustomEmojiStickers")
+          return (payload.custom_emoji_ids as string[]).map((id) => ({
+            custom_emoji_id: id,
+            ...(id === "777" ? { set_name: "OostaPack" } : {}),
+          })) as never;
         return (
           method === "sendMessage"
             ? {
@@ -757,6 +781,53 @@ async function main() {
         assert.equal(Object.keys(emoji.emojiState().map).length, 2, "clear asks first");
         await tap("emo:clearok");
         assert.deepEqual(emoji.emojiState().map, {});
+        // Pack import by link: fills unset bot emoji from the whole pack, first id per base.
+        await tap("emo:s:0");
+        await say("😀", [{ type: "custom_emoji", offset: 0, length: 2, custom_emoji_id: "555" }]);
+        assert.equal(emoji.emojiState().map["✅"], "555");
+        await tap("emo:pack");
+        await say("https://t.me/addemoji/OostaPack");
+        assert.equal(emoji.emojiState().map["🛍"], "901");
+        assert.equal(emoji.emojiState().map["⚠"], "903");
+        assert.equal(emoji.emojiState().map["✅"], "555", "already set emoji are kept");
+        assert.equal(Object.values(emoji.emojiState().map).includes("904"), false);
+        assert.match(lastText(), /Oosta &lt;Pack&gt;/, "pack title is escaped");
+        assert.match(lastText(), /دست نخوردند/);
+        // Replace on request, once.
+        await tap("emo:pr");
+        assert.equal(emoji.emojiState().map["✅"], "905");
+        // An emoji from a pack finds the pack; one without a public pack gets a hint.
+        await emoji.clearEmojis();
+        await tap("emo:pack");
+        await say("😀", [{ type: "custom_emoji", offset: 0, length: 2, custom_emoji_id: "777" }]);
+        assert.equal(emoji.emojiState().map["🛍"], "901");
+        await say("😀", [{ type: "custom_emoji", offset: 0, length: 2, custom_emoji_id: "778" }]);
+        assert.match(lastText(), /پک عمومی ندارند/);
+        // Sticker packs and unknown names are reported, nothing changes.
+        await emoji.clearEmojis();
+        await say("t.me/addstickers/Stickers t.me/addemoji/Nope");
+        assert.deepEqual(emoji.emojiState().map, {});
+        assert.match(lastText(), /پک استیکر است/);
+        assert.match(lastText(), /پیدا نشد/);
+        // Outside the studio a message that is only a link is still imported,
+        // and /emoji takes a link too; other text with a link passes on.
+        await say("/menu", [{ type: "bot_command", offset: 0, length: 5 }]);
+        const before = passed;
+        await say("https://t.me/addemoji/OostaPack");
+        assert.equal(emoji.emojiState().map["🛍"], "901");
+        assert.equal(passed, before);
+        await emoji.clearEmojis();
+        await say("/emoji t.me/addemoji/OostaPack", [
+          { type: "bot_command", offset: 0, length: 6 },
+        ]);
+        assert.equal(emoji.emojiState().map["🛍"], "901");
+        await say("/menu", [{ type: "bot_command", offset: 0, length: 5 }]);
+        await say("ببین t.me/addemoji/OostaPack رو");
+        assert.equal(passed, before + 2, "a link inside other text goes to the agent");
+        assert.deepEqual(packLinks("x t.me/addemoji/A_1 https://telegram.me/addemoji/A_1"), [
+          "A_1",
+        ]);
+        await emoji.clearEmojis();
         // Out-of-range slot does nothing.
         const count = sent.length;
         await tap("emo:s:999");
