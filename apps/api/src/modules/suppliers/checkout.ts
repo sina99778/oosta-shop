@@ -347,6 +347,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       }
       await assertNoWelcomeCheckout(tx, userId);
       let customerEmail: string | null = null;
+      let appliedCode: string | undefined;
       if (cart) {
         const line = await lockCartLine(tx, userId, cart.lineId);
         if (
@@ -359,6 +360,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           throw cartChanged();
         customerEmail = line.customerEmail?.trim() || null;
         const invoice = await checkedCartTotal(tx, userId, q.amount, cart);
+        appliedCode = invoice.appliedCode;
         if (invoice.discount.gt(0)) {
           await tx.supplierCheckoutQuote.update({
             where: { id: q.id },
@@ -449,7 +451,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       const order = await tx.order.create({
         data: {
           userId,
-          welcomeGift: isWelcomeCode(cart?.code),
+          welcomeGift: isWelcomeCode(appliedCode),
           totalAmount: amount,
           currency: "IRR",
           paymentStatus: "PENDING",
@@ -495,8 +497,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         },
         include: { items: { select: { id: true } } },
       });
-      if (cart?.code && !isWelcomeCode(cart.code))
-        await claimDbDiscountCode(tx, { code: cart.code, userId, orderId: order.id });
+      if (appliedCode && !isWelcomeCode(appliedCode))
+        await claimDbDiscountCode(tx, { code: appliedCode, userId, orderId: order.id });
       const orderItemId = order.items[0].id;
       const job = await tx.supplierFulfillment.create({
         data: {
@@ -869,7 +871,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       const order = await tx.order.create({
         data: {
           userId,
-          welcomeGift: isWelcomeCode(payment.code),
+          welcomeGift: isWelcomeCode(invoice.appliedCode),
           totalAmount: amount,
           currency: "IRR",
           paymentStatus: "PENDING",
@@ -983,8 +985,8 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
         }
       }
 
-      if (payment.code && !isWelcomeCode(payment.code))
-        await claimDbDiscountCode(tx, { code: payment.code, userId, orderId: order.id });
+      if (invoice.appliedCode && !isWelcomeCode(invoice.appliedCode))
+        await claimDbDiscountCode(tx, { code: invoice.appliedCode, userId, orderId: order.id });
       await tx.cartLine.updateMany({ where: { id: { in: ids } }, data: { orderId: order.id } });
       if (!manual && createdJobs.length === 1) {
         const adapter = registry.get(createdJobs[0].supplier as (typeof supplierIds)[number]);

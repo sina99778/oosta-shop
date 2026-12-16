@@ -254,7 +254,7 @@ export async function createInternalCartOrder(
     const order = await tx.order.create({
       data: {
         userId,
-        welcomeGift: isWelcomeCode(payment.code),
+        welcomeGift: isWelcomeCode(invoice.appliedCode),
         totalAmount: amount,
         currency,
         paymentStatus: "PENDING",
@@ -308,8 +308,8 @@ export async function createInternalCartOrder(
       },
       include: { items: { select: { id: true, planId: true } } },
     });
-    if (payment.code && !isWelcomeCode(payment.code)) {
-      await claimDbDiscountCode(tx, { code: payment.code, userId, orderId: order.id });
+    if (invoice.appliedCode && !isWelcomeCode(invoice.appliedCode)) {
+      await claimDbDiscountCode(tx, { code: invoice.appliedCode, userId, orderId: order.id });
     }
     for (const item of order.items) {
       const source = items.find(({ plan }) => plan.id === item.planId)!;

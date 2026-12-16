@@ -12,6 +12,7 @@ import { readVariant } from "../suppliers/variant";
 import { getPaymentConfig } from "./orders.service";
 import { checkSnappPayEligibility, isSnappPayEnabled } from "../payments/snapppay";
 import { recordStorefrontStep } from "../analytics/analytics.service";
+import { getWelcomeGift } from "./welcome-gift";
 import { cartPlanPrice, createInternalCartOrder } from "./cart-checkout";
 import { assertRenewalCartPlan } from "./renewals";
 import {
@@ -23,7 +24,7 @@ import {
   cartRevision,
   cartSignature,
   discountPercentFor,
-  effectiveCartDiscount,
+  cartDiscountDecision,
   isCartPlanAvailable,
   lockCartLine,
   releaseCartLine,
@@ -190,9 +191,9 @@ cartRouter.get("/", async (req, res) => {
     include: cartInclude,
     orderBy: { expiresAt: "asc" },
   });
+  res.setHeader("Cache-Control", "private, no-store");
   const available = await availablePlans(lines);
-  res.json({
-    lines: await Promise.all(
+  const items = await Promise.all(
       lines.map(async (line) => ({
         id: line.id,
         planId: line.planId,
@@ -217,7 +218,42 @@ cartRouter.get("/", async (req, res) => {
         label: line.plan.label,
         ...(await preview(line, available)),
       })),
-    ),
+  );
+  // Preview only purchasable rows. The invoice obtains fresh quotes before payment.
+  const priced = items.flatMap((item, index) =>
+    item.amount === null ? [] : [{ line: lines[index], amount: new Prisma.Decimal(item.amount) }],
+  );
+  if (!priced.length) {
+    res.json({ lines: items, summary: null });
+    return;
+  }
+  const currency = resolveCartCurrency(
+    priced.map(({ line }) => ({ currency: line.currency, source: line.plan.source })),
+  );
+  let subtotal = new Prisma.Decimal(0);
+  let baseSubtotal = new Prisma.Decimal(0);
+  for (const { line, amount } of priced) {
+    const extended = (unit: Prisma.Decimal) =>
+      (currency === "IRR" ? toIrr(unit, line.currency) : unit).mul(line.quantity);
+    subtotal = subtotal.add(extended(amount));
+    baseSubtotal = baseSubtotal.add(extended(line.plan.source === "SUPPLIER" ? amount : line.plan.price));
+  }
+  const [account, gift] = await Promise.all([
+    resellerDiscountForUser(prisma, req.user!.id),
+    getWelcomeGift(req.user!.id),
+  ]);
+  const { discount, codeApplied } = cartDiscountDecision({
+    subtotal, baseSubtotal, currency, resellerPercent: account.discountPercent,
+    codePercent: gift?.state === "AVAILABLE" ? gift.percent : 0,
+  });
+  res.json({
+    lines: items,
+    summary: {
+      currency, subtotal: subtotal.toString(), discount: discount.toString(),
+      total: subtotal.sub(discount).toString(),
+      discountSource: codeApplied ? "welcome" : discount.gt(0) ? "account" : null,
+      resellerDiscountPercent: account.discountPercent,
+    },
   });
 });
 cartRouter.post(
@@ -480,7 +516,7 @@ cartRouter.post(
     );
     if (subtotal.gte("10000000000"))
       throw new AppError(409, "INVOICE_LIMIT", "Split the invoice into smaller orders");
-    const discount = effectiveCartDiscount({
+    const { discount, codeApplied } = cartDiscountDecision({
       subtotal,
       baseSubtotal,
       codePercent,
@@ -541,6 +577,7 @@ cartRouter.post(
           };
         }),
         subtotal: subtotal.toString(),
+        codeApplied,
         discount: discount.toString(),
         total: grandTotal.toString(),
         resellerDiscountPercent: reseller.discountPercent,

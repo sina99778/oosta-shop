@@ -738,12 +738,16 @@ async function main() {
     quantity: 2,
   });
   assert.equal(increased.json().quantity, 2, increased.body);
+  const tie = await prisma.discountCode.create({ data: { code: "MIXTIE", percent: 10 } });
+  await prisma.user.update({ where: { id: buyer.id }, data: { resellerDiscountOverride: 10 } });
   const finalMixedInv = (
-    await call("POST", `/cart/items/${intLine.id}/review`, { extraIds: [canvaLine2.id] })
+    await call("POST", `/cart/items/${intLine.id}/review`, { extraIds: [canvaLine2.id], code: tie.code })
   ).json().invoice;
+  assert.equal(finalMixedInv.codeApplied, false);
   const finalMixedPay = await call("POST", `/cart/items/${intLine.id}/pay`, {
     method: "card_to_card",
     extraIds: [canvaLine2.id],
+    code: tie.code,
     subtotal: finalMixedInv.subtotal,
     total: finalMixedInv.total,
     revision: finalMixedInv.revision,
@@ -751,6 +755,9 @@ async function main() {
   });
   assert.equal(finalMixedPay.statusCode, 201, finalMixedPay.body);
   const mixedOrderId = finalMixedPay.json().order.id as string;
+  assert.equal((await prisma.discountCode.findUniqueOrThrow({ where: { id: tie.id } })).usedCount, 0);
+  assert.equal(await prisma.discountRedemption.count({ where: { orderId: mixedOrderId } }), 0);
+  await prisma.user.update({ where: { id: buyer.id }, data: { resellerDiscountOverride: null } });
   const mixedReceipt = await uploadReceipt(buyer.id, mixedOrderId, proof, "99001122");
   await approveReceipt(mixedReceipt.receiptId, {}, false, admin.id);
 
