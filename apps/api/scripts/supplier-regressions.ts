@@ -64,7 +64,7 @@ async function main() {
         products: [
           {
             productId: "same-id",
-            name: "Fixture subscription",
+            name: "Fixture subscription 30 days warranty 24H",
             description: "Fixture source",
             price: { amount: second ? 3 : 2, currency: "USD" },
             availability: { available: 10 },
@@ -255,6 +255,8 @@ async function main() {
     assert.equal(pricedProduct.priceFrom, null);
     assert.equal(pricedProduct.supplierStockUnconfirmed, false);
     assert.equal(pricedPlan.price, 0);
+    assert.equal(pricedPlan.sellerTerms.hours,24);
+    assert.equal(pricedPlan.durationDays,30);
     assert(!priced.body.includes(offer1.fingerprint));
     assert(!priced.body.includes("canboso"));
     const pricedCatalog = await call("GET", "/products?category=supplier-fixtures", undefined, null);

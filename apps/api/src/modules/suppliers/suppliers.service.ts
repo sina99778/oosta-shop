@@ -769,7 +769,7 @@ export type SourcePlan = {
   supplierMappings: unknown;
   durationDays: number | null;
 };
-export function supplierStockState(plan: SourcePlan, all: Map<SupplierId, Catalog>, now: number) {
+export function supplierStockState(plan: SourcePlan, all: Map<SupplierId, Catalog>, now: number, reviewed?: Offer[]) {
   const offers: Array<{ offer: Offer; expiresAt: number }> = [];
   let stockUnconfirmed = false;
   const variant = readVariant(plan.variant);
@@ -790,6 +790,7 @@ export function supplierStockState(plan: SourcePlan, all: Map<SupplierId, Catalo
       stockUnconfirmed ||= (offer.stock ?? 0) > 0 || offer.onRequest;
       continue;
     }
+    reviewed?.push(offer);
     if (
       !warrantyMatches(offer, variant) ||
       !deliveryMatches(offer, variant, mapping.automaticVerified) ||
@@ -892,6 +893,8 @@ const staticCapabilities: ReadonlyMap<SupplierId, SupplierCapabilityLike> = new 
   ],
 ]);
 
+import { sellerTerms } from "./seller-terms";
+
 export async function sourceStates(plans: SourcePlan[], includeIndicativePrice = false) {
   const result = new Map<
     string,
@@ -903,6 +906,7 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
       stockUnconfirmed: boolean;
       checkoutEligible: boolean;
       emailRequired: boolean;
+      terms: ReturnType<typeof sellerTerms>;
     }
   >();
   if (!plans.some((p) => p.source === "SUPPLIER")) return result;
@@ -914,7 +918,8 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
   const now = new Date();
   const stockedOffers = new Map<string, ReturnType<typeof matchingOffers>>();
   for (const p of plans.filter((p) => p.source === "SUPPLIER")) {
-    const { offers, stockUnconfirmed } = supplierStockState(p, all, now.getTime());
+    const reviewed: Offer[] = [];
+    const { offers, stockUnconfirmed } = supplierStockState(p, all, now.getTime(), reviewed);
     const variant = !p.supplierInquiryOnly && offers.length > 0 ? readVariant(p.variant) : null;
     const eligible = Boolean(
       variant &&
@@ -927,6 +932,7 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
       if (stocked.length) stockedOffers.set(p.id, stocked);
     }
     result.set(p.id, {
+      terms: sellerTerms(offers.length ? offers.map(({ offer }) => offer) : reviewed),
       inStock: offers.length > 0,
       availableStock: Math.max(0, ...offers.map((x) => x.offer.stock ?? 0)),
       quoteRequired: true,

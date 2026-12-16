@@ -70,10 +70,10 @@ function values(p: PlanDetail): Record<Facet, string> {
   const v = p.variant;
   return {
     plan: v?.plan ?? p.label,
-    duration: requiresDurationCheck(p) ? "confirm" : String(p.durationDays ?? (p.quoteRequired ? "unspecified" : "perpetual")),
+    duration: p.sellerTerms ? "seller:"+JSON.stringify(p.sellerTerms.duration) : requiresDurationCheck(p) ? "confirm" : String(p.durationDays ?? (p.quoteRequired ? "unspecified" : "perpetual")),
     fulfillment: v?.fulfillment ?? "LEGACY",
     access: v?.access ?? "LEGACY",
-    warranty:
+    warranty: p.sellerTerms ? "seller:"+JSON.stringify(p.sellerTerms.warranty) :
       v?.warranty.kind === "WARRANTED" ? `${v.warranty.coverage}:${v.warranty.days}` : "NONE",
     delivery: p.supplierInquiryOnly || p.supplierCheckoutEligible === false
       ? "INQUIRY" : v?.delivery ?? "AUTOMATIC",
@@ -156,6 +156,10 @@ export function VariantSelector({
     );
   }
   function label(f: Facet, val: string) {
+    if ((f === "duration" || f === "warranty") && val.startsWith("seller:")) {
+      const term = JSON.parse(val.slice(7));
+      return term?.[locale] ?? (fa ? "نیاز به تأیید" : "Confirm with support");
+    }
     if (val === "LEGACY") return fa ? "مشخص نشده" : "Unspecified";
     if (f === "plan" && /th\s*ng/i.test(val)) return planDisplayLabel(val, fa);
     if (f === "duration" && val === "confirm") return fa ? "تأیید با پشتیبانی" : "Confirm with support";
@@ -328,7 +332,7 @@ export function VariantSelector({
                   </span>
                   {p.variant && (
                     <span className="mt-2 block text-xs leading-6 text-muted">
-                      {variantDescription(p.variant, fa, p.label)}
+                      {p.sellerTerms ? [planTrustSummary(p,locale).access,planTrustSummary(p,locale).warranty,planTrustSummary(p,locale).delivery].join(" · ") : variantDescription(p.variant, fa, p.label)}
                     </span>
                   )}
                   <span className="mt-2 flex flex-wrap items-center gap-2 text-xs">

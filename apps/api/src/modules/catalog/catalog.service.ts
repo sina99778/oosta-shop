@@ -277,7 +277,7 @@ function toSummary(
       : !pricePlan ? null : delivery ?? (pricePlan.source === "INTERNAL" ? "AUTOMATIC" : null),
     priceNeedsCard,
     pricePlanId: pricePlan?.id ?? null,
-    priceDurationDays: pricePlan?.durationDays ?? null,
+    priceDurationDays: pricePlan?.source === "SUPPLIER" ? supplierStates.get(pricePlan.id)?.terms?.duration?.days ?? null : pricePlan?.durationDays ?? null,
     originalPriceFrom: cheapest?.onSale ? cheapest.price : null,
     discountPercent: cheapest?.discountPercent ?? 0,
     currency: cheapest?.plan.currency ?? "IRR",
@@ -742,6 +742,8 @@ export async function getPublicCartPlans(planIds: string[]) {
   });
 }
 
+import { activationCopy } from "../suppliers/seller-terms";
+
 function serializePlans(
   product: { slug: string; plans: PlanRow[] },
   planAvail: Map<string, number> | undefined,
@@ -756,9 +758,10 @@ function serializePlans(
     return {
       id: plan.id,
       label: plan.label,
-      durationDays: plan.durationDays,
+      sellerTerms: source?.terms,
+      durationDays: source?.terms ? source.terms.duration?.days ?? null : plan.durationDays,
       sortOrder: plan.sortOrder,
-      activationTerms: plan.activationTerms,
+      activationTerms: activationCopy(plan.activationTerms, source?.terms),
       variant: readVariant(plan.variant),
       source: plan.source,
       quoteRequired: plan.source === "SUPPLIER",

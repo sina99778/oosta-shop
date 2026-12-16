@@ -111,6 +111,14 @@ function matches(x: Offer, pref: Preferences) {
   if (pref.fulfillment && v?.fulfillment !== pref.fulfillment) return false;
   if (pref.access && v?.access !== pref.access) return false;
   if (pref.automatic && (x.inquiry || v?.delivery !== "AUTOMATIC")) return false;
+  if (pref.warranty && x.plan.sellerTerms) {
+    const t = x.plan.sellerTerms;
+    return (
+      !!t.hours &&
+      t.hours >= (pref.minWarrantyDays ?? 0) * 24 &&
+      (pref.warranty !== "FULL" || t.full)
+    );
+  }
   if (pref.warranty) {
     const w = v?.warranty;
     if (
@@ -236,6 +244,7 @@ function offer(p: Product, plan: Plan, now: number) {
 
 type Offer = ReturnType<typeof offer>[number];
 function duration(plan: Plan) {
+  if (plan.sellerTerms) return plan.sellerTerms.duration?.days ?? null;
   return /\d+\s+th\s*ng\s+warranty|\d+\s*-\s*\d+\s*days/i.test(plan.label)
     ? null
     : plan.durationDays;
@@ -269,6 +278,8 @@ function planName({ p, plan }: Offer) {
     )
     .replace(/\bminimax\b/gi, "MiniMax")
     .replace(noWarranty, "")
+    .replace(/\bwarr(?:anty|naty)\s*\d+\s*(?:days?|d|hours?|h|months?|years?)\b/gi, "")
+    .replace(/\b(?:(?:w|bh)\d+[hd]|\d+[hd]w)\b/gi, "")
     .replace(warrantyTime, "")
     .replace(fullWarranty, "")
     .replace(/\blink\b/gi, "لینک فعال‌سازی")
@@ -315,7 +326,8 @@ function detail(x: Offer, index: number) {
   const { plan, total, card, inquiry } = x;
   const v = plan.variant;
   const days = duration(plan);
-  const facts = [days ? num(days) + " روز" : "مدت نیاز به تأیید دارد"];
+  const seller = plan.sellerTerms;
+  const facts = [seller?.duration?.fa ?? (days ? num(days) + " روز" : "مدت نیاز به تأیید دارد")];
   if (v) {
     facts.push({ PERSONAL: "اختصاصی", TEAM: "تیمی", SHARED: "اشتراکی" }[v.access]);
     facts.push(
@@ -323,7 +335,7 @@ function detail(x: Offer, index: number) {
         v.fulfillment
       ],
     );
-    if (v.warranty.kind === "WARRANTED" && !noWarranty.test(plan.label))
+    if (!seller && v.warranty.kind === "WARRANTED" && !noWarranty.test(plan.label))
       facts.push(
         "ضمانت " +
           (v.warranty.coverage === "LOGIN" ? "ورود " : "") +
@@ -333,7 +345,10 @@ function detail(x: Offer, index: number) {
   }
   const cover = plan.label.match(warrantyTime);
   if (/\bslot\b/i.test(plan.label)) facts.push("عضویت در فضای تیمی");
-  if (noWarranty.test(plan.label)) facts.push("بدون ضمانت");
+  if (seller) {
+    facts.push(seller.warranty.fa);
+    if (seller.note) facts.push(seller.note.fa);
+  } else if (noWarranty.test(plan.label)) facts.push("بدون ضمانت");
   else if (v?.warranty.kind !== "WARRANTED") {
     if (cover)
       facts.push(
@@ -498,7 +513,7 @@ async function show(
           cap +
           "، فعلاً پلنی پیدا نکردم که همهٔ شرایطت را داشته باشد.",
         requestedFeatures(preferences).join(" · "),
-        preferences.warranty ? "فقط ضمانتی را حساب کردم که مدت و نوع پوشش آن مشخص باشد." : "",
+        preferences.warranty ? "فقط ضمانت‌هایی با مدت مشخص را در نظر گرفتم." : "",
         preferences.warranty
           ? "اگر ضمانت برایت ضروری است، می‌توانی بودجه را تغییر بدهی یا از پشتیبانی بپرسی. اگر نه، بنویس «ضمانت لازم نیست»."
           : "می‌توانی بودجه را تغییر بدهی یا برای بررسی موجودی از پشتیبانی بپرسی.",
