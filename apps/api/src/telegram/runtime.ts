@@ -1,6 +1,7 @@
 // Process-wide Telegram runtime: the bot instance, the supervised poller and the
 // alert outbox. The HTTP standby replica only sends (initAdminSender); the
 // primary process also polls (startPolling).
+import { installPremiumEmojiBot, loadEmojis } from "./emoji";
 import { Telegraf } from "telegraf";
 import type { Update } from "telegraf/types";
 import { env } from "../config/env";
@@ -31,6 +32,9 @@ let outbox: Outbox = createOutbox();
 
 export function createBot(token: string): Telegraf {
   bot = new Telegraf(token, { handlerTimeout: HANDLER_TIMEOUT_MS });
+  // Every outgoing message and button goes through the premium emoji rewrite.
+  installPremiumEmojiBot(bot);
+  void loadEmojis();
   return bot;
 }
 

@@ -13,6 +13,7 @@
 //   notifications.ts  alerts used by the rest of the API
 import type { CatalogLookup } from "../lib/telegram-advisor";
 import { configureProfile } from "./profile";
+import { registerEmojiStudio } from "./emoji-studio";
 import { env } from "../config/env";
 import type { SupplierRegistry } from "../modules/suppliers/fulfillment";
 import { liveSupplierRegistry } from "../modules/suppliers/live-adapters";
@@ -74,6 +75,7 @@ export function startBot(
   registerModels(bot);
   registerReceipts(bot, adminId);
   setPaidSupplierSender(registerSupplierTelegram(bot, adminId, registry));
+  registerEmojiStudio(bot);
   registerAgentChat(bot);
 
   stopBackups = scheduleBackups(bot, adminId);

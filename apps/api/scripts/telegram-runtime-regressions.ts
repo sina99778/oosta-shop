@@ -508,6 +508,264 @@ async function main() {
       assert(shown!.rows.flat().some((b) => b.callback_data === "shop:menu"));
     }
 
+    // 3e) Premium emoji: every bot emoji is assignable, rewrite and safe fallback.
+    {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const emoji = await import("../src/telegram/emoji");
+      // Every emoji in bot sources must be in the studio list.
+      const files = [
+        ...fs
+          .readdirSync("apps/api/src/telegram")
+          .map((f) => path.join("apps/api/src/telegram", f)),
+        ...fs
+          .readdirSync("apps/api/src/lib")
+          .filter((f) => f.startsWith("telegram-"))
+          .map((f) => path.join("apps/api/src/lib", f)),
+        "apps/api/src/lib/agent.ts",
+      ].filter((f) => f.endsWith(".ts") && !f.endsWith("emoji.ts"));
+      const used = new Set<string>();
+      for (const file of files)
+        for (const match of fs
+          .readFileSync(file, "utf8")
+          .matchAll(/(?:[\u{1F1E6}-\u{1F1FF}]{2}|[\u{1F300}-\u{1FAFF}☀-➿⬀-⯿⌀-⏿←-⇿■-◿ℹ])/gu))
+          used.add(match[0]);
+      for (const ignored of ["→", "✓"]) used.delete(ignored);
+      const listed = new Set<string>(emoji.botEmojis);
+      const missing = [...used].filter((e) => !listed.has(e));
+      assert.deepEqual(missing, [], "add new bot emoji to botEmojis");
+
+      let saved = "";
+      emoji.useEmojiStore({
+        load: async () => saved || undefined,
+        save: async (v) => void (saved = v),
+      });
+      await emoji.loadEmojis();
+      assert.equal(emoji.premiumPayload("sendMessage", { chat_id: 1, text: "🛍 x" }), undefined);
+      await emoji.setEmojis({
+        "🛍": "5368324170671202286",
+        "⭐️": "5368324170671202287",
+        "😀": "1",
+        "🔥": "bad",
+      });
+      assert.deepEqual(emoji.emojiState().map, {
+        "🛍": "5368324170671202286",
+        "⭐": "5368324170671202287",
+      });
+      assert.equal(JSON.parse(saved).map["🛍"], "5368324170671202286");
+      const html = emoji.premiumHtml(
+        '<b>🛍 فروشگاه</b> ⭐️ <code>🛍</code> <a href="https://x/🛍">🛍</a>',
+      );
+      assert.equal(
+        html,
+        '<b><tg-emoji emoji-id="5368324170671202286">🛍</tg-emoji> فروشگاه</b> <tg-emoji emoji-id="5368324170671202287">⭐️</tg-emoji> <code>🛍</code> <a href="https://x/🛍"><tg-emoji emoji-id="5368324170671202286">🛍</tg-emoji></a>',
+      );
+      // Plain text is escaped and switched to HTML only when something changes.
+      const plain = emoji.premiumPayload("sendMessage", { chat_id: 1, text: "a<b> 🛍" })!;
+      assert.equal(plain.parse_mode, "HTML");
+      assert.equal(plain.text, 'a&lt;b&gt; <tg-emoji emoji-id="5368324170671202286">🛍</tg-emoji>');
+      assert.equal(emoji.premiumPayload("sendMessage", { chat_id: 1, text: "plain" }), undefined);
+      assert.equal(
+        emoji.premiumPayload("sendMessage", { chat_id: 1, text: "🛍", parse_mode: "MarkdownV2" }),
+        undefined,
+      );
+      assert.equal(emoji.premiumPayload("answerCallbackQuery", { text: "🛍" }), undefined);
+      // Inline buttons get the icon and lose the leading emoji; reply keyboards stay as typed.
+      const buttons = emoji.premiumPayload("editMessageReplyMarkup", {
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "🛍 محصولات", callback_data: "shop:home" },
+              { text: "⭐️ پریمیوم", callback_data: "shop:premium" },
+              { text: "🛍", callback_data: "x" },
+              { text: "منو 🛍", callback_data: "y" },
+            ],
+          ],
+        },
+      })!;
+      const row = (buttons.reply_markup as { inline_keyboard: Record<string, string>[][] })
+        .inline_keyboard[0]!;
+      assert.deepEqual(row[0], {
+        text: "محصولات",
+        callback_data: "shop:home",
+        icon_custom_emoji_id: "5368324170671202286",
+      });
+      assert.equal(row[1]!.icon_custom_emoji_id, "5368324170671202287");
+      assert.equal(row[2]!.text, "🛍", "a label that is only an emoji is kept");
+      assert.equal(row[3]!.icon_custom_emoji_id, undefined);
+      assert.equal(
+        emoji.premiumPayload("sendMessage", {
+          chat_id: 1,
+          text: "x",
+          reply_markup: { keyboard: [[{ text: "🛍 منو" }]] },
+        }),
+        undefined,
+      );
+
+      // The client wrapper: rewritten call first, unchanged call when Telegram rejects it.
+      const calls: { method: string; payload: Record<string, unknown> }[] = [];
+      let reject = true;
+      const proto = {
+        async callApi(method: string, payload: Record<string, unknown>) {
+          calls.push({ method, payload });
+          if (reject && JSON.stringify(payload).includes("tg-emoji"))
+            throw Object.assign(new Error("Bad Request: DOCUMENT_INVALID"), {
+              code: 400,
+              description: "Bad Request: DOCUMENT_INVALID",
+            });
+          if (JSON.stringify(payload).includes("not-modified"))
+            throw Object.assign(new Error("not modified"), {
+              code: 400,
+              description: "Bad Request: message is not modified",
+            });
+          return { ok: method };
+        },
+      };
+      const client = Object.create(proto) as import("telegraf").Telegram;
+      emoji.installPremiumEmoji(client);
+      emoji.installPremiumEmoji(client);
+      assert.deepEqual(await client.callApi("sendMessage", { chat_id: 1, text: "🛍" } as never), {
+        ok: "sendMessage",
+      });
+      assert.equal(calls.length, 2, "rejected rewrite is retried once unchanged");
+      assert.equal(calls[1]!.payload.text, "🛍");
+      // Paused after a rejection: no rewrite until resumed.
+      await client.callApi("sendMessage", { chat_id: 1, text: "🛍" } as never);
+      assert.equal(calls.length, 3);
+      emoji.resumePremiumEmoji();
+      reject = false;
+      await client.callApi("sendMessage", { chat_id: 1, text: "🛍" } as never);
+      assert.match(String(calls.at(-1)!.payload.text), /tg-emoji/);
+      // Errors unrelated to emoji are thrown, not retried, and do not pause.
+      await assert.rejects(
+        client.callApi("editMessageText", {
+          chat_id: 1,
+          message_id: 1,
+          text: "🛍 not-modified",
+        } as never),
+        /not modified/,
+      );
+      await client.callApi("sendMessage", { chat_id: 1, text: "🛍" } as never);
+      assert.match(String(calls.at(-1)!.payload.text), /tg-emoji/);
+      await assert.rejects(
+        client.callApi("getUpdates", { offset: 1 } as never).then(() => assert.fail("x")),
+        /x/,
+      );
+      assert.deepEqual(calls.at(-1)!.payload, { offset: 1 });
+      // Turned off: payloads pass unchanged.
+      await emoji.setEmojiEnabled(false);
+      assert.equal(emoji.premiumPayload("sendMessage", { chat_id: 1, text: "🛍" }), undefined);
+      await emoji.setEmojiEnabled(true);
+
+      // Studio flow through a bot: one by one with auto-advance, bulk, exits.
+      const { Telegraf, Telegram } = await import("telegraf");
+      const { registerEmojiStudio } = await import("../src/telegram/emoji-studio");
+      await emoji.clearEmojis();
+      const original = Telegram.prototype.callApi;
+      const sent: { method: string; payload: Record<string, unknown> }[] = [];
+      Telegram.prototype.callApi = async function (
+        method: string,
+        payload: Record<string, unknown>,
+      ) {
+        sent.push({ method, payload });
+        const text = String(payload.text ?? "");
+        return (
+          method === "sendMessage"
+            ? {
+                message_id: sent.length,
+                date: 1,
+                chat: { id: 77, type: "private" },
+                text,
+                entities: text.includes("tg-emoji")
+                  ? [{ type: "custom_emoji", offset: 0, length: 1, custom_emoji_id: "1" }]
+                  : [],
+              }
+            : true
+        ) as never;
+      } as typeof Telegram.prototype.callApi;
+      try {
+        const bot = new Telegraf("1:test");
+        bot.botInfo = { id: 1, is_bot: true, first_name: "b", username: "b" } as never;
+        emoji.installPremiumEmojiBot(bot);
+        registerEmojiStudio(bot);
+        let passed = 0;
+        bot.on("message", () => void passed++);
+        const from = { id: 77, is_bot: false, first_name: "a" };
+        let update = 900;
+        const say = (text: string, entities: unknown[] = []) =>
+          bot.handleUpdate({
+            update_id: ++update,
+            message: {
+              message_id: update,
+              date: 1,
+              chat: { id: 77, type: "private" },
+              from,
+              text,
+              entities,
+            },
+          } as never);
+        const tap = (data: string) =>
+          bot.handleUpdate({
+            update_id: ++update,
+            callback_query: {
+              id: "q",
+              chat_instance: "c",
+              from,
+              data,
+              message: { message_id: 5, date: 1, chat: { id: 77, type: "private" }, text: "old" },
+            },
+          } as never);
+        const lastText = () =>
+          String([...sent].reverse().find((c) => c.payload.text)?.payload.text ?? "");
+        await say("/emoji", [{ type: "bot_command", offset: 0, length: 6 }]);
+        assert.match(lastText(), /ایموجی‌های پریمیوم ربات/);
+        await tap("emo:s:0");
+        assert.match(lastText(), /✅/);
+        // Premium ✅ arrives; the next emoji (⚠) is asked for right away.
+        await say("😀", [{ type: "custom_emoji", offset: 0, length: 2, custom_emoji_id: "111" }]);
+        assert.equal(emoji.emojiState().map["✅"], "111");
+        assert.match(lastText(), /<b>⚠<\/b>/);
+        assert.match(lastText(), /tg-emoji emoji-id="111"/, "the reply already uses it");
+        assert(
+          !sent.some((c) => /ذخیره شد، ولی/.test(String(c.payload.text))),
+          "shown, no warning",
+        );
+        // Text without premium emoji while waiting gets a hint and is not passed on.
+        await say("سلام");
+        assert.match(lastText(), /ایموجی پریمیومی در پیام نبود/);
+        assert.equal(passed, 0);
+        // Bulk: known bases are assigned, unknown ones reported.
+        await tap("emo:bulk");
+        await say("🛍🔥😀", [
+          { type: "custom_emoji", offset: 0, length: 2, custom_emoji_id: "222" },
+          { type: "custom_emoji", offset: 2, length: 2, custom_emoji_id: "333" },
+          { type: "custom_emoji", offset: 4, length: 2, custom_emoji_id: "444" },
+        ]);
+        assert.equal(emoji.emojiState().map["🛍"], "222");
+        assert.equal(emoji.emojiState().map["🔥"], "333");
+        assert.equal(Object.values(emoji.emojiState().map).includes("444"), false);
+        assert.match(lastText(), /استفاده نمی‌شوند/);
+        // A command leaves the studio and is handled normally.
+        await say("/menu", [{ type: "bot_command", offset: 0, length: 5 }]);
+        assert.equal(passed, 1);
+        await say("سلام");
+        assert.equal(passed, 2, "studio no longer waiting");
+        // Remove one, then clear all after confirming.
+        await tap("emo:d:0");
+        assert.equal(emoji.emojiState().map["✅"], undefined);
+        await tap("emo:clear");
+        assert.equal(Object.keys(emoji.emojiState().map).length, 2, "clear asks first");
+        await tap("emo:clearok");
+        assert.deepEqual(emoji.emojiState().map, {});
+        // Out-of-range slot does nothing.
+        const count = sent.length;
+        await tap("emo:s:999");
+        assert(sent.slice(count).every((c) => c.method === "answerCallbackQuery"));
+      } finally {
+        Telegram.prototype.callApi = original;
+      }
+    }
+
     // 3d) Bot profile: store menu button for customers, admin scope, never throws.
     {
       const { configureProfile } = await import("../src/telegram/profile");

@@ -163,6 +163,7 @@ const quick: Record<Group, Row[]> = {
   system: [
     [cb("🩺 وضعیت ربات", "bot_status"), cb("🧠 مدل‌های هوش مصنوعی", "models")],
     [cb("💾 بکاپ", "backup_menu"), cb("🏦 درگاه‌های پرداخت", "gateways")],
+    [cb("✨ ایموجی‌های پریمیوم", "emo:home")],
   ],
 };
 

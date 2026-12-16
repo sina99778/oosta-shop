@@ -6,13 +6,14 @@ import type { Telegram } from "telegraf";
 import { env } from "../config/env";
 import { siteUrl } from "../lib/telegram-site";
 
-const description = () => [
-  "🛍 فروشگاه اوستا: اشتراک ChatGPT، Gemini، Claude و ابزارهای هوش مصنوعی",
-  "",
-  "🔎 اسم محصول را بفرست تا قیمت روز و لینک خرید را بگیری",
-  "🧭 با راهنمای خرید، بر اساس نیاز و بودجه انتخاب کن",
-  "📦 سفارش‌ها و پشتیبانی در سایت " + new URL(siteUrl("/")).host,
-].join("\n");
+const description = () =>
+  [
+    "🛍 فروشگاه اوستا: اشتراک ChatGPT، Gemini، Claude و ابزارهای هوش مصنوعی",
+    "",
+    "🔎 اسم محصول را بفرست تا قیمت روز و لینک خرید را بگیری",
+    "🧭 با راهنمای خرید، بر اساس نیاز و بودجه انتخاب کن",
+    "📦 سفارش‌ها و پشتیبانی در سایت " + new URL(siteUrl("/")).host,
+  ].join("\n");
 
 export async function configureProfile(telegram: Telegram, adminId: number): Promise<void> {
   const admin = new URL("/fa/admin", env.WEB_BASE_URL);
@@ -40,6 +41,7 @@ export async function configureProfile(telegram: Telegram, adminId: number): Pro
             { command: "today", description: "کارهای باز" },
             { command: "status", description: "وضعیت ربات" },
             { command: "link", description: "لینک محصول برای مشتری" },
+            { command: "emoji", description: "ایموجی‌های پریمیوم ربات" },
             { command: "panel", description: "پنل در مرورگر" },
             { command: "start", description: "نمایش دوبارهٔ میان‌برها" },
           ],
