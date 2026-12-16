@@ -684,6 +684,18 @@ async function main() {
                 { emoji: "✅", custom_emoji_id: "905" },
               ],
             } as never;
+          if (payload.name === "ClosePack")
+            return {
+              name: "ClosePack",
+              title: "Close",
+              sticker_type: "custom_emoji",
+              stickers: [
+                { emoji: "🔍", custom_emoji_id: "811" },
+                { emoji: "🔧", custom_emoji_id: "812" },
+                { emoji: "❌", custom_emoji_id: "813" },
+                { emoji: "🔄", custom_emoji_id: "814" },
+              ],
+            } as never;
           if (payload.name === "Stickers")
             return { name: "Stickers", title: "S", sticker_type: "regular", stickers: [] } as never;
           throw Object.assign(new Error("400: Bad Request: STICKERSET_INVALID"), { code: 400 });
@@ -803,6 +815,31 @@ async function main() {
         assert.equal(emoji.emojiState().map["🛍"], "901");
         await say("😀", [{ type: "custom_emoji", offset: 0, length: 2, custom_emoji_id: "778" }]);
         assert.match(lastText(), /پک عمومی ندارند/);
+        // A bot emoji the pack lacks takes the closest one, from the pack or
+        // from a bot emoji already premium; exact matches still win.
+        await emoji.clearEmojis();
+        await emoji.setEmojis({ "⚙": "700" });
+        await say("t.me/addemoji/ClosePack");
+        const closeMap = emoji.emojiState().map;
+        assert.equal(closeMap["🔎"], "811", "🔎 from a premium 🔍");
+        assert.equal(closeMap["❌"], "813", "exact match");
+        assert.equal(closeMap["✖"], "813", "✖ from ❌");
+        assert.equal(closeMap["🔄"], "814");
+        assert.equal(closeMap["🔁"], "814", "🔁 from 🔄");
+        assert.equal(closeMap["⚙"], "700", "already set is kept");
+        assert.equal(closeMap["🛠"], "700", "🛠 from the already set ⚙");
+        assert.equal(closeMap["🛍"], undefined, "no close match stays plain");
+        assert.match(lastText(), /نزدیک‌ترین/);
+        assert.match(lastText(), /هنوز .* معمولی است: .*🛍/s);
+        // Without a pack, "fill the rest" uses bot emoji that are already premium.
+        await emoji.clearEmojis();
+        await emoji.setEmojis({ "🔄": "600", "❌": "601" });
+        await tap("emo:fill");
+        assert.equal(emoji.emojiState().map["🔁"], "600");
+        assert.equal(emoji.emojiState().map["✖"], "601");
+        assert.equal(emoji.emojiState().map["⛔"], "601");
+        assert.equal(emoji.emojiState().map["🛍"], undefined);
+        assert.match(lastText(), /هنوز معمولی/);
         // Sticker packs and unknown names are reported, nothing changes.
         await emoji.clearEmojis();
         await say("t.me/addstickers/Stickers t.me/addemoji/Nope");
@@ -828,6 +865,8 @@ async function main() {
           "A_1",
         ]);
         await emoji.clearEmojis();
+        for (const [key, list] of Object.entries(emoji.similarEmoji))
+          assert(!list!.includes(key), key + " is not its own substitute");
         // Out-of-range slot does nothing.
         const count = sent.length;
         await tap("emo:s:999");

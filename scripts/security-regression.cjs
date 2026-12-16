@@ -183,7 +183,7 @@ async function main() {
   assert.doesNotMatch(await tap(340,"shop:v:chatgpt:s:0:x"),/plan=/);
   assert.match(await tap(340,"shop:menu"),/به اوستا خوش آمدی/);
   // The premium emoji studio is admin-only.
-  for (const data of ["emo:home", "emo:clearok", "emo:s:0", "emo:pack", "emo:pr"]) {
+  for (const data of ["emo:home", "emo:clearok", "emo:s:0", "emo:pack", "emo:pr", "emo:fill"]) {
     const studio = await tap(341, data);
     assert.match(studio, /فقط برای مدیر/);
     assert.doesNotMatch(studio, /ایموجی‌های پریمیوم ربات|emo:/);

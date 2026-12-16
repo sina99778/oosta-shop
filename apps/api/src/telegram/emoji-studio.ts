@@ -16,6 +16,7 @@ import {
   isKnownEmoji,
   setEmojiEnabled,
   setEmojis,
+  similarEmoji,
 } from "./emoji";
 import { errorText } from "./format";
 import { isShortcut } from "./menus";
@@ -74,6 +75,9 @@ function home(note?: string): Screen {
         cb("👁 پیش‌نمایش", "emo:test"),
         enabled ? cb("⏸ خاموش کردن", "emo:off") : cb("▶ روشن کردن", "emo:on", "success"),
       ],
+      ...(done && done < botEmojis.length
+        ? [[cb("🪄 پر کردن بقیه با ایموجی‌های مشابه", "emo:fill")]]
+        : []),
       ...(done ? [[cb("🗑 حذف همه", "emo:clear", "danger")]] : []),
       nav(back),
     ],
@@ -168,7 +172,7 @@ async function packsOf(telegram: Telegram, ids: string[]): Promise<string[]> {
   return [...new Set(stickers.flatMap((s) => (s.set_name ? [s.set_name] : [])))];
 }
 
-/** Reads packs and returns base emoji -> premium id for every bot emoji found. */
+/** Reads packs: base emoji -> premium id for every emoji in them (first one wins). */
 async function readPacks(telegram: Telegram, names: string[]) {
   const found = new Map<string, string>();
   const results: PackResult[] = [];
@@ -187,7 +191,7 @@ async function readPacks(telegram: Telegram, names: string[]) {
     }
     for (const sticker of set.stickers) {
       const base = sticker.emoji ? strip(sticker.emoji) : "";
-      if (sticker.custom_emoji_id && isKnownEmoji(base) && !found.has(base))
+      if (sticker.custom_emoji_id && base && !found.has(base))
         found.set(base, sticker.custom_emoji_id);
     }
     results.push({ title: set.title, size: set.stickers.length });
@@ -195,17 +199,45 @@ async function readPacks(telegram: Telegram, names: string[]) {
   return { found, results, extra: Math.max(0, names.length - maxPacks) };
 }
 
+/**
+ * A bot emoji without a premium version takes the closest substitute
+ * (similarEmoji order), from the packs or from a bot emoji already premium.
+ * Adds them to changes and returns which emoji were filled.
+ */
+function closeMatches(
+  found: Map<string, string>,
+  assigned: Record<string, string>,
+  changes: Record<string, string>,
+) {
+  const close: string[] = [];
+  for (const emoji of botEmojis) {
+    if (assigned[emoji]) continue;
+    const alternatives = similarEmoji[emoji] ?? [];
+    const pick = alternatives.map((a) => found.get(a) ?? assigned[a]).find(Boolean);
+    if (pick) {
+      changes[emoji] = assigned[emoji] = pick;
+      close.push(emoji);
+    }
+  }
+  return close;
+}
+
 /** Imports packs: fills bot emoji without a premium version, keeps the rest for "replace". */
 async function importPacks(telegram: Telegram, names: string[]) {
   const { found, results, extra } = await readPacks(telegram, names);
   const { map } = emojiState();
+  const changes: Record<string, string> = {};
   const added: string[] = [];
   const kept: Record<string, string> = {};
   for (const [base, id] of found) {
-    if (!map[base]) added.push(base);
-    else if (map[base] !== id) kept[base] = id;
+    if (!isKnownEmoji(base)) continue;
+    if (!map[base]) {
+      added.push(base);
+      changes[base] = id;
+    } else if (map[base] !== id) kept[base] = id;
   }
-  if (added.length) await setEmojis(Object.fromEntries(added.map((b) => [b, found.get(b)!])));
+  const close = closeMatches(found, { ...map, ...changes }, changes);
+  if (Object.keys(changes).length) await setEmojis(changes);
   lastConflicts = kept;
   const lines = results.map((r) =>
     "title" in r
@@ -221,6 +253,13 @@ async function importPacks(telegram: Telegram, names: string[]) {
       " ایموجی ربات پریمیوم شد" +
       (added.length ? ": " + added.join(" ") : "."),
   );
+  if (close.length)
+    lines.push(
+      "🪄 " +
+        close.length.toLocaleString("fa-IR") +
+        " ایموجی که در پک نبود با نزدیک‌ترین ایموجی پریمیوم پر شد: " +
+        close.join(" "),
+    );
   if (keptCount)
     lines.push(
       "↩ " +
@@ -228,14 +267,16 @@ async function importPacks(telegram: Telegram, names: string[]) {
         " ایموجی از قبل پریمیوم بودند و دست نخوردند: " +
         Object.keys(kept).join(" "),
     );
-  const missing = botEmojis.filter((e) => !emojiState().map[e]).length;
-  if (missing)
+  const missing = botEmojis.filter((e) => !emojiState().map[e]);
+  if (missing.length)
     lines.push(
       "▫ هنوز " +
-        missing.toLocaleString("fa-IR") +
-        " ایموجی ربات معمولی است؛ پک دیگری بفرست یا با «تک‌به‌تک» کاملش کن.",
+        missing.length.toLocaleString("fa-IR") +
+        " ایموجی ربات معمولی است: " +
+        missing.join(" ") +
+        "\nپک دیگری بفرست یا با «تک‌به‌تک» کاملش کن.",
     );
-  return { text: lines.join("\n"), added: added.length, kept: keptCount };
+  return { text: lines.join("\n"), added: added.length + close.length, kept: keptCount };
 }
 
 /** Premium emoji in a message: [base emoji, custom emoji id]. */
@@ -292,6 +333,28 @@ export function registerEmojiStudio(bot: Telegraf) {
     await toast(ctx);
     wait(undefined, true);
     await show(ctx, packScreen);
+  });
+  bot.action("emo:fill", async (ctx) => {
+    const changes: Record<string, string> = {};
+    const close = closeMatches(new Map(), { ...emojiState().map }, changes);
+    if (!close.length) return toast(ctx, "ایموجی مشابهی برای بقیه پیدا نشد.");
+    try {
+      await setEmojis(changes);
+      await toast(ctx, "پر شد");
+      const missing = botEmojis.filter((e) => !emojiState().map[e]);
+      await show(
+        ctx,
+        home(
+          "🪄 " +
+            close.length.toLocaleString("fa-IR") +
+            " ایموجی با نزدیک‌ترین ایموجی پریمیوم پر شد: " +
+            close.join(" ") +
+            (missing.length ? "\nهنوز معمولی: " + missing.join(" ") : ""),
+        ),
+      );
+    } catch (error) {
+      await toast(ctx, errorText(error), true);
+    }
   });
   bot.action("emo:pr", async (ctx) => {
     const changes = lastConflicts;
