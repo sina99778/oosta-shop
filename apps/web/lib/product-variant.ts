@@ -187,7 +187,7 @@ function warrantyLabel(
 }
 
 export function oostaLoginWarrantyLabel(fa: boolean): string {
-  return fa ? "ضمانت لاگین اوستا" : "Oosta initial sign-in guarantee";
+  return fa ? "ضمانت لاگین اوستا ای آی" : "Oosta AI initial sign-in guarantee";
 }
 
 /** Build scannable warranty, delivery, and access rows for the buy box. */

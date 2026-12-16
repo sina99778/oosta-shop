@@ -70,6 +70,12 @@ export function subscription(name: string) {
     return { fa: "دائمی", en: "Lifetime", days: null, hours: null };
   return null;
 }
+// Store coverage is limited to delivery and initial sign-in/activation.
+export const loginGuarantee = {
+  fa: "ضمانت لاگین اوستا ای آی",
+  en: "Oosta AI initial sign-in guarantee",
+} as const;
+
 function facts(o: Input) {
   const { coverage, name, ambiguous } = split(o.name);
   const desc = normalize(o.description);
@@ -109,7 +115,7 @@ function facts(o: Input) {
   const text = conflict
     ? null
     : denied
-      ? { fa: "بدون ضمانت", en: "No warranty" }
+      ? loginGuarantee
       : term
         ? { fa: "ضمانت " + term.fa, en: "Warranty " + term.en }
         : fw && !excluded
@@ -147,7 +153,9 @@ function facts(o: Input) {
   };
 }
 export function activationCopy(copy: string | null, t?: ReturnType<typeof sellerTerms>) {
-  if (!t || !copy?.startsWith("### فعال‌سازی")) return copy;
+  if (!copy) return copy;
+  if (!t || !copy.startsWith("### فعال‌سازی"))
+    return copy.replace(/ضمانت لاگین اوستا(?! ای آی)/g, loginGuarantee.fa);
   return copy
     .replace(
       /مدت این گزینه: [^·\n]+ ·/,
@@ -155,7 +163,9 @@ export function activationCopy(copy: string | null, t?: ReturnType<typeof seller
     )
     .replace(
       /(### ضمانت و پیگیری\s+)(?:برای دورهٔ استفاده ضمانت ثبت نشده است|[۰-۹0-9]+ روز ضمانت (?:برای مشکل ورود|با پوشش کامل))\./,
-      "$1" + t.warranty.fa + "." + (t.note ? " " + t.note.fa + "." : ""),
+      "$1" + t.warranty.fa +
+        (t.warranty.fa === loginGuarantee.fa ? " فقط تحویل سالم و اولین ورود یا فعال‌سازی را پوشش می‌دهد" : "") +
+        "." + (t.note ? " " + t.note.fa + "." : ""),
     );
 }
 
@@ -174,10 +184,7 @@ export function sellerTerms(offers: Input[]) {
       : null;
   return {
     duration: duration ?? null,
-    warranty: agreed?.text ?? {
-      fa: "شرایط ضمانت مشخص نشده است",
-      en: "Warranty terms unspecified",
-    },
+    warranty: agreed?.text ?? loginGuarantee,
     hours: agreed?.hours ?? null,
     full: agreed?.full ?? false,
     note: agreed?.note ?? null,

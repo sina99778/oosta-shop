@@ -1,3 +1,4 @@
+import { loginGuarantee } from "../modules/suppliers/seller-terms";
 import { siteUrl } from "./telegram-site";
 import { Markup, type Context } from "telegraf";
 import type { getCompareProducts } from "../modules/catalog/catalog.service";
@@ -349,7 +350,7 @@ function detail(x: Offer, index: number) {
   if (seller) {
     facts.push(seller.warranty.fa);
     if (seller.note) facts.push(seller.note.fa);
-  } else if (noWarranty.test(plan.label)) facts.push("بدون ضمانت");
+  } else if (noWarranty.test(plan.label)) facts.push(loginGuarantee.fa);
   else if (v?.warranty.kind !== "WARRANTED") {
     if (cover)
       facts.push(
@@ -358,6 +359,7 @@ function detail(x: Offer, index: number) {
           (/^h/i.test(cover[2] ?? cover[4]!) ? " ساعته" : " روزه"),
       );
     else if (fullWarranty.test(plan.label)) facts.push("ضمانت طبق شرایط پلن");
+    else facts.push(loginGuarantee.fa);
   }
   if (card) facts.push("نیازمند کارت");
   if (inquiry) facts.push("فقط استعلام");

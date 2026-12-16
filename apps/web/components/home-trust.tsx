@@ -81,7 +81,7 @@ export function trustItems(locale: Locale, payment: TrustPayment): TrustItem[] {
           },
           {
             icon: "shield",
-            title: "ضمانت ورود اوستا",
+            title: "ضمانت لاگین اوستا ای آی",
             body: "همه پلن‌ها حداقل ضمانت تحویل سالم و اولین ورود رو دارن.",
           },
           {
@@ -108,7 +108,7 @@ export function trustItems(locale: Locale, payment: TrustPayment): TrustItem[] {
           },
           {
             icon: "shield",
-            title: "Oosta sign-in guarantee",
+            title: "Oosta AI initial sign-in guarantee",
             body: "Every plan covers at least working delivery and the first sign-in.",
           },
           {

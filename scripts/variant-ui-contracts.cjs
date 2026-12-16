@@ -369,7 +369,7 @@ assert.equal(
     },
     "en",
   ).warranty,
-  "Oosta initial sign-in guarantee",
+  "Oosta AI initial sign-in guarantee",
 );
 assert.equal(
   planTrustSummary(
@@ -389,12 +389,12 @@ assert.equal(
     },
     "fa",
   ).warranty,
-  "ضمانت لاگین اوستا",
+  "ضمانت لاگین اوستا ای آی",
 );
 assert.deepEqual(
   planTrustSummary({ durationDays: 90, quoteRequired: false, variant: null }, "fa"),
   {
-    warranty: "ضمانت لاگین اوستا",
+    warranty: "ضمانت لاگین اوستا ای آی",
     delivery: "تحویل طبق مشخصات پلن",
     access: "۹۰ روز · نوع دسترسی مشخص نشده",
   },
@@ -589,7 +589,7 @@ assert.match(similarCards, /Manual delivery/);
 assert.doesNotMatch(similarList, /value="expensive"/);
 assert.match(similarList, /value="cheap"/);
 assert.match(quick, /(?:Individual|Team|Shared)/);
-assert.match(quick, /(?:Oosta initial sign-in guarantee|days warranty)/);
+assert.match(quick, /(?:Oosta AI initial sign-in guarantee|days warranty)/);
 assert.doesNotMatch(complete, /text-3xl/);
 hydrated = true;
 const staleSelector = renderSelector([
@@ -1194,7 +1194,7 @@ function checkWarrantyDedupePreservation() {
     assert.equal(statedWarrantyLabel(raw, true), null, raw);
     assert.equal(
       trustFor({ label: raw, durationDays: 30, variant: v }, "fa").warranty,
-      "ضمانت لاگین اوستا",
+      "ضمانت لاگین اوستا ای آی",
       raw,
     );
   }
