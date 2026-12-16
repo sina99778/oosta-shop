@@ -1,5 +1,6 @@
 // Only public product navigation is available outside the private admin chat.
 import { clearGuide, inGuide, guide, type CatalogLookup } from "./lib/telegram-advisor";
+import { registerAdminDesk, adminInbox, workspace } from "./lib/telegram-admin";
 import { storeReply } from "./lib/telegram-store";
 // Features: stats, recent orders, and on-demand + scheduled encrypted backups.
 
@@ -55,6 +56,7 @@ let backupTimer: ReturnType<typeof setInterval> | undefined;
 let backupInProgress = false;
 
 const shortcuts = {
+  desk: "🏪 مدیریت سایت",
   today: "📋 کارهای باز",
   shop: "🔗 لینک محصول",
   orders: "🧾 سفارش‌های اخیر",
@@ -64,6 +66,7 @@ const shortcuts = {
 };
 
 const quickKeyboard = Markup.keyboard([
+  [shortcuts.desk],
   [shortcuts.today, shortcuts.shop],
   [shortcuts.orders, shortcuts.blu],
   [shortcuts.receipts, shortcuts.tools],
@@ -73,7 +76,7 @@ const quickKeyboard = Markup.keyboard([
 
 function mainMenu() {
   return Markup.inlineKeyboard([
-    [guide],
+    [Markup.button.callback("🏪 پنل کامل مدیریت", "desk:home"), guide],
     [
       Markup.button.callback("📊 آمار فروش", "stats"),
       Markup.button.callback(shortcuts.orders, "orders"),
@@ -633,7 +636,7 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
     if (ctx.from?.id !== adminId || ctx.chat?.type !== "private" || ctx.chat.id !== adminId) {
       const text = ctx.has(message("text")) ? ctx.message.text : "";
       if (ctx.callbackQuery || Object.values(shortcuts).includes(text) ||
-          /^\/(?:orders|blu|today|lastimage)(?:@|\s|$)/i.test(text)) {
+          /^\/(?:orders|blu|today|lastimage|admin|panel)(?:@|\s|$)/i.test(text)) {
         await ctx.reply("⛔ Unauthorized.");
       } else if (text && ctx.chat?.type === "private" && ctx.from?.id === ctx.chat.id) {
         if (!isMaintenance()) await storeReply(ctx, text, false, lookup);
@@ -659,19 +662,12 @@ export function startBot(registry: () => SupplierRegistry = liveSupplierRegistry
 
   // Register keyboard labels before the generic AI text handler.
   bot.command(["start", "menu"], (ctx) =>
-    ctx.reply("پنل مدیریت اوستا\nیکی از دکمه‌های پایین را انتخاب کن.", quickKeyboard),
+    ctx.reply("پنل مدیریت اوستا\n/admin همه بخش‌های سایت\n/today کارهای باز\n/panel نسخه مرورگر\nیکی از دکمه‌های پایین را انتخاب کن.", quickKeyboard),
   );
-  const inbox = async (ctx: Context) => {
-    const [tickets, receipts] = await Promise.all([
-      prisma.ticket.count({ where: { status: "OPEN" } }),
-      prisma.receipt.count({ where: { status: "PENDING" } }),
-    ]);
-    await ctx.reply(`پیگیری‌های اوستا\nتیکت باز: ${fmtAmount(tickets)}\nرسید در انتظار: ${fmtAmount(receipts)}`,
-      Markup.inlineKeyboard([[Markup.button.callback("مشاهدهٔ تیکت‌ها", "tickets"),
-        Markup.button.callback("بررسی رسیدها", "receipts")]]));
-  };
-  bot.command("today", inbox);
-  bot.hears(shortcuts.today, inbox);
+  registerAdminDesk(bot, mainMenu);
+  bot.hears(shortcuts.desk, workspace);
+  bot.command("today", adminInbox);
+  bot.hears(shortcuts.today, adminInbox);
   bot.command(["link", "shop"], ctx => storeReply(ctx, ctx.message.text, true));
   bot.hears(shortcuts.shop, ctx => storeReply(ctx, "", true));
   bot.command("blu", async (ctx) => ctx.reply(await bluStatusMessage(), mainMenu()));

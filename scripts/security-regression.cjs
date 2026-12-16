@@ -10,6 +10,7 @@ Object.assign(process.env, {
   PAYMENT_PROVIDER: "zarinpal",
   ZARINPAL_MERCHANT_ID: "11111111-1111-4111-8111-111111111111",
   ZARINPAL_SANDBOX: "false",
+  WEB_BASE_URL: "https://shop.example",
   TELEGRAM_ADMIN_ID: "12345",
   TELEGRAM_BOT_TOKEN: "12345:SYNTHETIC",
   BACKUP_INTERVAL_HOURS: "0",
@@ -95,6 +96,50 @@ async function main() {
       from:{...from,id},message:{date:1,message_id:7,chat:{id,type:"private"}}}});
     return JSON.stringify(calls.slice(start).map(c=>c.payload));
   };
+  const menu = (await chat(12345,"/admin"))[0];
+  assert(menu?.reply_markup?.inline_keyboard, "admin workspace missing");
+  assert.match(JSON.stringify(menu), /desk:sales/);
+  assert.match(JSON.stringify(await chat(321,"/admin")),/Unauthorized/);
+  assert.match(await tap(321,"desk:sales"),/Unauthorized/);
+  assert.doesNotMatch(await tap(12345,"desk:../settings"), /web_app|shop.example/);
+  const links = new Set();
+  for (const section of ["sales","store","growth","system"]) {
+    const pages = JSON.parse(await tap(12345,"desk:"+section));
+    for (const b of pages.flatMap(p=>p.reply_markup?.inline_keyboard.flat()??[])) {
+      if(!b.web_app) continue;
+      const link = new URL(b.web_app.url);
+      assert.equal(link.origin,"https://shop.example");
+      assert(!link.search);
+      links.add(link.pathname);
+    }
+  }
+  const root = path.resolve("apps/web/app/[locale]/admin");
+  for(const entry of fs.readdirSync(root)) {
+    if(fs.existsSync(path.join(root,entry,"page.tsx"))) assert(links.has("/fa/admin/"+entry),entry);
+  }
+  assert(links.has("/fa/admin/products/new") && links.has("/fa/admin/blog/new"));
+  const browser = JSON.stringify(await chat(12345,"/panel"));
+  assert.match(browser,/shop.example/);
+  assert.doesNotMatch(browser,/web_app/);
+  const previous = prisma.order.findMany;
+  let reads = 0;
+  prisma.order.findMany = async args => {
+    reads++;
+    assert.equal(args.take,7);
+    assert.deepEqual(args.select,{id:true,paymentStatus:true});
+    return Array.from({length:7},(_,i)=>({id:"order"+i,paymentStatus:"PAID",secret:"NEVER_ECHO"}));
+  };
+  await tap(321,"desk:orders:0");
+  await tap(12345,"desk:orders:99999999");
+  assert.equal(reads,0);
+  const recent = await tap(12345,"desk:orders:0");
+  assert.match(recent,/orders\/order0/);
+  assert.match(recent,/desk:orders:1/);
+  assert.doesNotMatch(recent,/order6|NEVER_ECHO/);
+  prisma.order.findMany = previous;
+  const deskFailure = await tap(12345,"desk:orders:1");
+  assert.doesNotMatch(deskFailure,/Group must/);
+  assert.match(deskFailure,/انجام نشد|دریافت نشد/);
   assert.match(JSON.stringify(await chat(321, "/start")), /guide:menu/);
   assert.match(await tap(321,"guide:code"), /بودجه/);
   const choice = JSON.stringify(await chat(321,"۸۵۰٬۰۰۰"));
@@ -217,13 +262,20 @@ async function main() {
   assert.match(failed, /oostaai.store/);
   assert.doesNotMatch(failed, /PRIVATE-ERROR|callback_data/);
   const tickets = prisma.ticket.count;
-  const receipts = prisma.receipt.count;
+  const queues = [prisma.order, prisma.customInvoice, prisma.walletTopup, prisma.review, prisma.supplierFulfillment];
+  const savedCounts = queues.map(m=>m.count);
+  queues.forEach((m,i)=>{m.count = async ()=> i+1;});
   prisma.ticket.count = async () => 3;
-  prisma.receipt.count = async () => 4;
+  const inbox = await tap(12345,"desk:queue");
+  assert.match(inbox, /فاکتور نیازمند اقدام: ۲/);
+  assert.match(inbox, /orders#supplier-orders/);
+  assert.match(inbox, /شارژ در انتظار بررسی: ۳/);
+  assert.match(inbox, /نظر در انتظار تأیید: ۴/);
+  assert.match(inbox, /پیگیری تأمین‌کننده: ۵/);
   assert.match(JSON.stringify(await chat(12345, "/today")), /تیکت باز: ۳/);
   assert.doesNotMatch(JSON.stringify(await chat(226, "/today")), /تیکت باز|callback_data/);
   prisma.ticket.count = tickets;
-  prisma.receipt.count = receipts;
+  queues.forEach((m,i)=>{m.count=savedCounts[i];});
   prisma.$queryRaw = raw;
   prisma.product.findMany = find;
   for (const [index, caption] of ["do not restore", "restore"].entries()) {
