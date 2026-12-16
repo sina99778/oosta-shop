@@ -1,3 +1,5 @@
+type LocalTerm = {fa:string; en:string};
+export type SellerTerms = { duration:LocalTerm|null; warranty:LocalTerm; note:LocalTerm|null };
 export type ProductVariant = {
   plan: string;
   access: "PERSONAL" | "SHARED" | "TEAM";
@@ -119,6 +121,7 @@ export function planDisplayLabel(label: string, fa: boolean): string {
       .replace(/\s*·(?:\s*·)+\s*/g, " · ")
       .replace(/\s+/g, " ")
       .replace(/^[\s·,–-]+|[\s·,–-]+$/g, "");
+  label = label.replace(/\b(?:w|bh)\d+h\b|\b\d+\s*[dh]w\b/gi,"");
   const neutral = warrantyTerms.reduce(
     (text, [pattern, value]) => text.replace(pattern, value),
     label,
@@ -196,6 +199,7 @@ export function purchaseTrustSummary(...args: Parameters<typeof planTrustSummary
 export function planTrustSummary(
   plan: {
     label?: string;
+    sellerTerms?: SellerTerms;
     durationDays?: number | null;
     quoteRequired?: boolean;
     variant?: ProductVariant | null;
@@ -207,7 +211,8 @@ export function planTrustSummary(
   const lang = fa ? "fa" : "en";
   const variant = plan.variant ?? null;
 
-  const warranty = variant
+  const seller = plan.sellerTerms;
+  const warranty = seller ? [seller.warranty[lang],seller.note?.[lang]].filter(Boolean).join(" · ") : variant
     ? (variant.warranty.kind === "NONE" ? statedWarrantyLabel(plan.label, fa) : null) ??
       warrantyLabel(variant.warranty, fa, { fa: "فقط مشکل ورود", en: "Login issues only" })
     : oostaLoginWarrantyLabel(fa);
@@ -221,7 +226,7 @@ export function planTrustSummary(
     ? `${baseDelivery}${fa ? " (کارت‌به‌کارت پس از تأیید رسید)" : " (card transfer after receipt approval)"}`
     : baseDelivery;
 
-  const duration = options?.confirmDuration
+  const duration = seller ? (seller.duration?.[lang] ?? (fa ? "مدت نیاز به تأیید دارد" : "Confirm duration")) : options?.confirmDuration
     ? (fa ? "تأیید مدت با پشتیبانی پیش از خرید" : "Confirm duration with support before purchase")
     : plan.durationDays == null
       ? plan.quoteRequired
@@ -267,8 +272,10 @@ export function variantDescription(v: ProductVariant, fa: boolean, label?: strin
 const persianWarrantyDurationPattern =
   /ضمانت\s*(?:کامل\s*)?([۰-۹\d]+)\s*(روزه|روز|ساعته|ساعت|ماهه|ماه)/;
 const englishWarrantyPatterns: RegExp[] = [
-  /\b(?:with\s+)?(\d+)\s*[- ]?\s*(days?|d|hours?|hrs?|h|months?|mos?|m)\s+(?:full\s+)?warr(?:anty|naty)\b/i,
   /\bwarr(?:anty|naty)\s+(\d+)\s*(days?|d|hours?|hrs?|h|months?|mos?|m)\b/i,
+  /\b(?:w|bh)(\d+)([hd])\b/i,
+  /\b(\d+)\s*([hd])w\b/i,
+  /\b(?:with\s+)?(\d+)\s*[- ]?\s*(days?|d|hours?|hrs?|h|months?|mos?|m)\s+(?:full\s+)?warr(?:anty|naty)\b/i,
   /\bw(\d+)(d)\b/i,
   /\bbh(\d+)(h)\b/i,
 ];
@@ -321,6 +328,7 @@ export function statedWarrantyLabel(label: string | undefined, fa: boolean): str
 }
 
 export function planDedupeKey(plan: {
+  sellerTerms?: SellerTerms;
   id: string;
   label: string;
   durationDays?: number | null;
@@ -335,6 +343,7 @@ export function planDedupeKey(plan: {
     .toLowerCase();
   return JSON.stringify([
     normalizedLabel,
+    plan.sellerTerms ?? null,
     statedWarrantyLabel(plan.label, false) ?? "",
     plan.durationDays ?? null,
     plan.variant.plan.toLowerCase(),

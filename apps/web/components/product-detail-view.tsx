@@ -603,6 +603,12 @@ export function ProductDetailView({
                         : "Order through support"
                       : availabilityLabel(plan, locale)}
                   </Badge>
+                  {plan.sellerTerms && (
+                    <span className="text-sm leading-6 wrap-anywhere">
+                      {plan.sellerTerms.duration?.[locale] ?? (localeFa ? "مدت نیاز به تأیید دارد" : "Confirm duration")}
+                      {" · "}{plan.sellerTerms.warranty[locale]}
+                    </span>
+                  )}
                   {plan.onSale && !plan.quoteRequired && (
                     <span className={layout.oldPrice}>
                       {formatPrice(plan.price, plan.currency, locale)}

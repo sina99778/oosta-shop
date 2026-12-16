@@ -47,6 +47,7 @@ export type ProductSummary = {
 };
 
 export type PlanDetail = {
+  sellerTerms?: import("./product-variant").SellerTerms;
   id: string;
   label: string;
   durationDays: number | null;

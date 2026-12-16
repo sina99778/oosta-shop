@@ -1,3 +1,4 @@
+import { sellerTerms } from "../src/modules/suppliers/seller-terms";
 import assert from "node:assert/strict";
 import { inject } from "light-my-request";
 import { prisma } from "../src/lib/prisma";
@@ -51,6 +52,21 @@ function rules() {
   assert.equal(parseOfferDuration("Claude Pro Official Upgrade 1 Month - 7 Days Warranty").days, 30);
   assert.equal(parseOfferDuration("CAPCUT PRO PERSONAL 30 Days full warranty").days, 30);
   assert.equal(parseOfferDuration("Heygen Creater Plan (25DW)").certain, false);
+  const timed = offer("ChatGPT Plus 30 Days warranty 24H");
+  assert.equal(sellerTerms([timed]).hours,24);
+  assert.equal(sellerTerms([timed]).duration?.days,30);
+  assert.equal(sellerTerms([offer("Veo (W25D)")]).duration,null);
+  assert.equal(sellerTerms([offer("1M 12HW")]).hours,12);
+  assert.equal(sellerTerms([offer("12M FW")]).hours,null);
+  assert.equal(sellerTerms([timed,offer("1M NW")]).hours,null);
+  assert.equal(sellerTerms([offer("30D (NW)")]).warranty.en,"No seller warranty");
+  assert.equal(sellerTerms([offer("Grok 14-24 days 24-hour warranty")]).duration?.en,"14–24 days");
+  assert.equal(sellerTerms([offer("1M 24H warranty",{description:"Warranty 7 days"})]).hours,null);
+  assert.equal(sellerTerms([]).duration,null);
+  assert.equal(parseOfferDuration("Plus 1 tháng warranty 15D").days, 30);
+  assert.equal(parseOfferDuration("Plus 24-hour warranty").days, null);
+  assert.equal(parseOfferDuration("Plus 7-day warranty").days, null);
+  assert.equal(parseOfferDuration("Plus 30 Days warranty 24H").days, 30);
   assert.equal(parseOfferDuration("Notion Plus 12M").days, 365);
   assert.equal(parseOfferDuration("Grok Plus 1-3 months (24H warranty)").certain, false);
   assert.equal(kind("Grok Plus 1-3 months").kind, "QUEUE");

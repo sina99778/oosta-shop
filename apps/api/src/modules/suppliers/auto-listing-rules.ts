@@ -1,5 +1,6 @@
 // Pure rules that decide whether a supplier offer can be listed on the storefront without a human.
 // They read only the offer's own data; prices still come from cost + markup at quote time.
+import { subscription, sellerTerms } from "./seller-terms";
 import { z } from "zod";
 import type { Offer } from "./catalog";
 import type { Variant } from "./variant";
@@ -155,52 +156,15 @@ export function cleanOfferName(name: string): string {
     .slice(0, 100);
 }
 
-function parseDays(text: string): { days: number | null; certain: boolean } | null {
-  if (/lifetime|permanent|oem key/i.test(text)) return { days: null, certain: true };
-  if (/\b\d+\s*[-–]\s*\d+\s*(?:m|months?)\b/i.test(text)) return { days: null, certain: false };
-  const month =
-    text.match(/\b(\d+)\s*[- ]?\s*(?:m|months?|mo)\b(?!\s*tokens?)/i) ??
-    text.match(/users(\d+)m\b/i);
-  if (month) {
-    const n = Number(month[1]);
-    return { days: n === 12 ? 365 : n * 30, certain: true };
-  }
-  const year = text.match(/\b(\d+)\s*[- ]?(?:y|yrs?|years?)\b/i);
-  if (year) return { days: Number(year[1]) * 365, certain: true };
-  const day = text.match(/\b(\d+)\s*[- ]?(?:d|days?)\b/i);
-  if (day) return { days: Number(day[1]), certain: true };
-  if (/\[1m\]/i.test(text)) return { days: 30, certain: true };
-  return null;
-}
-
-/**
- * Subscription length stated in a supplier name, ignoring warranty lengths such as
- * "7-day warranty", "(25DW)" or "W10D". `certain` is false when nothing or a range is stated.
- */
 export function parseOfferDuration(name: string): { days: number | null; certain: boolean } {
-  const noShortWarranty = name.replace(/\(?\b(?:w\d+d|\d+\s*d\s*w|\d+\s*h\s*w)\b\)?/gi, "");
-  const noWarranty = noShortWarranty
-    .replace(
-      /(?:warranty|warrnaty)\s*\d+\s*(?:days?|d|h|hours?)\b|\d+\s*[- ]?\s*(?:days?|d|h|hours?)\s*(?:full\s+)?warr\w*/gi,
-      "",
-    )
-    .replace(/\d+\s*years? warranty/gi, "");
-  return parseDays(noWarranty) ?? parseDays(name) ?? { days: null, certain: false };
+  const d = subscription(name);
+  return { days: d?.days ?? null, certain: !!d && (d.days !== null || d.en === "Lifetime") };
 }
 
 /** Normalized supplier warranty claim, used to keep plans with different claims apart. */
 export function statedWarrantyKey(label: string): string {
-  const l = label.toLowerCase();
-  if (/\bno\b|without|\bnw\b|non war|not war|not guaranteed/.test(l)) return "none";
-  const m = l.match(
-    /(\d+)\s*[- ]?(d|day|days|h|hour|hours)\b[^a-z]*(?:full\s+)?warr|warr\w*\s*(\d+)\s*(d|day|days|h)|\bw(\d+)d|\(?(\d+)\s*([dh])w/,
-  );
-  if (m) {
-    const parts = m.slice(1).filter(Boolean);
-    return parts[0] + (parts[1]?.[0] ?? "d");
-  }
-  if (/\bfw\b|full/.test(l)) return "full";
-  return "none";
+  const t = sellerTerms([{name:label,description:"",warranty:{days:0}}]);
+  return t.warranty.en;
 }
 
 /** Storefront terms read from the supplier's own offer data. */
