@@ -4,19 +4,35 @@ import { Markup, type Context, type Telegraf, type Telegram } from "telegraf";
 import { message } from "telegraf/filters";
 import {
   approveAgentAction,
+  discardAgentAction,
   isAgentEnabled,
   pendingAgentActions,
   runAgent,
+  toolLabel,
   type PendingImage,
 } from "../lib/agent";
 import { resolveBotActor } from "./actor";
 import { errorText } from "./format";
 import { mainMenu } from "./menus";
+import { cb, esc, toast } from "./ui";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 const PHOTO_TIMEOUT_MS = 20_000;
 
-// Run the agent for a chat message (optionally with an attached photo) and reply.
+// The model writes light Markdown; Telegram gets escaped HTML with the common
+// marks converted (bold, inline code, headings, bullets).
+export function markdownToHtml(text: string): string {
+  return esc(text)
+    .replace(/^#{1,6}\s+(.+)$/gm, "<b>$1</b>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/^\s*[-*]\s+/gm, "• ");
+}
+
+const footer = "<i>فقط همین عملیات اجرا می‌شود. دکمه تا ۲ دقیقه و یک بار کار می‌کند.</i>";
+
+// Run the agent for a chat message (optionally with an attached photo). One
+// status message is edited with progress and then replaced by the answer.
 async function runAgentForChat(
   telegram: Telegram,
   chatId: number,
@@ -26,47 +42,95 @@ async function runAgentForChat(
   if (!isAgentEnabled()) {
     await telegram.sendMessage(
       chatId,
-      "🤖 AI is not configured (set OPENROUTER_API_KEY or GEMINI_API_KEY).",
+      "🤖 دستیار هوش مصنوعی تنظیم نشده است (OPENROUTER_API_KEY یا GEMINI_API_KEY).",
       mainMenu(),
     );
     return;
   }
   await telegram.sendChatAction(chatId, "typing").catch(() => {});
-  const thinking = await telegram.sendMessage(chatId, "🤖 در حال انجام…").catch(() => null);
+  const status = await telegram.sendMessage(chatId, "🤖 در حال کار…").catch(() => null);
+  const steps: string[] = [];
+  let lastEdit = 0;
+  const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
+  const finish = async (text: string, extra: object = mainMenu()) => {
+    const body = text.slice(0, 4000);
+    if (status) {
+      try {
+        await telegram.editMessageText(chatId, status.message_id, undefined, body, {
+          ...html,
+          ...extra,
+        });
+        return;
+      } catch {
+        await telegram.deleteMessage(chatId, status.message_id).catch(() => {});
+      }
+    }
+    await telegram.sendMessage(chatId, body, { ...html, ...extra });
+  };
   try {
     const approvals = new Set<string>();
     const result = await runAgent(instruction, {
       approvals,
       image,
       onStep: (note) => {
-        void telegram.sendChatAction(chatId, "typing").catch(() => {});
         console.log(`[agent] tool: ${note}`);
+        void telegram.sendChatAction(chatId, "typing").catch(() => {});
+        const label = toolLabel(note);
+        if (steps.at(-1) !== label) steps.push(label);
+        // Progress edits are throttled to stay inside Telegram's edit limits.
+        if (!status || Date.now() - lastEdit < 1500) return;
+        lastEdit = Date.now();
+        void telegram
+          .editMessageText(
+            chatId,
+            status.message_id,
+            undefined,
+            "🤖 در حال کار…\n" +
+              steps
+                .slice(-5)
+                .map((step) => "• " + step)
+                .join("\n"),
+          )
+          .catch(() => {});
       },
     });
-    if (thinking) await telegram.deleteMessage(chatId, thinking.message_id).catch(() => {});
-    await telegram.sendMessage(
-      chatId,
-      approvals.size
-        ? "تغییرات پیشنهادی آماده‌اند و فقط پس از تأیید عملیات مشخص توسط شما اجرا می‌شوند."
-        : result.slice(0, 3800),
-      mainMenu(),
+    const actions = pendingAgentActions(approvals);
+    await finish(
+      markdownToHtml(result) +
+        (actions.length
+          ? "\n\n👇 " +
+            actions.length.toLocaleString("fa-IR") +
+            " عملیات منتظر تأیید توست. تا تأیید نکنی چیزی تغییر نمی‌کند."
+          : ""),
     );
-    for (const action of pendingAgentActions(approvals)) {
-      const chunks = Array.from(action.description);
-      for (let offset = 0; offset < chunks.length; offset += 1800) {
-        await telegram.sendMessage(chatId, chunks.slice(offset, offset + 1800).join(""));
-      }
+    for (const action of actions) {
       await telegram.sendMessage(
         chatId,
-        "فقط عملیات بالا اجرا می‌شود. این دکمه تا ۲ دقیقه و یک بار کار می‌کند.",
-        Markup.inlineKeyboard([
-          [Markup.button.callback("✅ تأیید همین عملیات", `agent_confirm_${action.id}`)],
-        ]),
+        ("🔸 <b>نیاز به تأیید</b>\n\n" + esc(action.description)).slice(0, 3800) + "\n\n" + footer,
+        {
+          ...html,
+          ...Markup.inlineKeyboard([
+            [
+              cb("✅ تأیید", `agent_confirm_${action.id}`),
+              cb("✖️ رد", `agent_reject_${action.id}`),
+            ],
+          ]),
+        },
       );
     }
   } catch (error) {
-    await telegram.sendMessage(chatId, `❌ ${errorText(error)}`, mainMenu());
+    await finish("⚠️ " + esc(errorText(error)));
   }
+}
+
+// Replaces the approval message's footer with the outcome.
+async function settle(ctx: Context, outcome: string) {
+  const message = ctx.callbackQuery?.message;
+  const text = message && "text" in message ? message.text : "";
+  const body = text.replace(/\n*فقط همین عملیات اجرا می‌شود[^\n]*$/, "");
+  await ctx
+    .editMessageText(esc(body) + "\n\n" + outcome, { parse_mode: "HTML" })
+    .catch(() => ctx.reply(outcome, { parse_mode: "HTML" }));
 }
 
 async function downloadPhoto(ctx: Context, fileId: string, size?: number): Promise<Buffer> {
@@ -104,7 +168,8 @@ export function registerAgentChat(bot: Telegraf) {
 
   bot.command("lastimage", sendLastGenerated);
   bot.action(/^agent_confirm_([a-f0-9]{24})$/, async (ctx) => {
-    await ctx.answerCbQuery();
+    await toast(ctx, "در حال اجرا…");
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
     try {
       // Tools that write as a person (ticket replies, payment settings) need the
       // configured active site admin; the others run without one.
@@ -113,10 +178,8 @@ export function registerAgentChat(bot: Telegraf) {
         ctx.match[1],
         who.ok ? who.actor : undefined,
       );
-      if (!image) {
-        await ctx.reply(done);
-        return;
-      }
+      await settle(ctx, esc(done));
+      if (!image) return;
       lastGenerated = { image };
       clearTimeout(forgetGenerated);
       forgetGenerated = setTimeout(
@@ -127,8 +190,15 @@ export function registerAgentChat(bot: Telegraf) {
       ).unref();
       await sendLastGenerated(ctx);
     } catch (error) {
-      await ctx.reply(errorText(error));
+      await settle(ctx, "⚠️ " + esc(errorText(error)));
     }
+  });
+
+  bot.action(/^agent_reject_([a-f0-9]{24})$/, async (ctx) => {
+    discardAgentAction(ctx.match[1]);
+    await toast(ctx, "رد شد");
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+    await settle(ctx, "✖️ رد شد. چیزی تغییر نکرد.");
   });
 
   // Any plain text message (not a command) is an instruction.
@@ -149,7 +219,7 @@ export function registerAgentChat(bot: Telegraf) {
       const buffer = await downloadPhoto(ctx, largest.file_id, largest.file_size);
       await runAgentForChat(ctx.telegram, ctx.chat.id, caption, { buffer, mimeType: "image/jpeg" });
     } catch (error) {
-      await ctx.reply(`❌ ${errorText(error)}`, mainMenu());
+      await ctx.reply(`⚠️ ${errorText(error)}`, mainMenu());
     }
   });
 }

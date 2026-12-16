@@ -25,4 +25,5 @@ export function createConfirmations<T>(ttlMs = 120_000, max = 100) {
   };
 }
 
-export const expiredText = "این تأیید منقضی شده یا قبلاً استفاده شده است. دوباره از ابتدا اقدام کن.";
+export const expiredText =
+  "این تأیید منقضی شده یا قبلاً استفاده شده است. دوباره از ابتدا اقدام کن.";

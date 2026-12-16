@@ -120,6 +120,32 @@ export function describeAction(tool: string, args: Record<string, unknown>): str
   return [actionLabels[tool] ?? tool, ...lines].join("\n");
 }
 
+const readLabels: Record<string, string> = {
+  list_categories: "خواندن دسته‌بندی‌ها",
+  list_products: "خواندن محصولات",
+  get_product: "خواندن محصول",
+  get_stats: "خواندن آمار فروش",
+  list_blog_posts: "خواندن مقاله‌ها",
+  list_pages: "خواندن صفحه‌ها",
+  get_site_settings: "خواندن تنظیمات سایت",
+  list_inventory: "خواندن موجودی",
+  list_orders: "خواندن سفارش‌ها",
+  get_order: "خواندن سفارش",
+  list_reviews: "خواندن نظرها",
+  list_tickets: "خواندن تیکت‌ها",
+  get_ticket: "خواندن تیکت",
+  get_payment_settings: "خواندن تنظیمات پرداخت",
+  get_visit_stats: "خواندن آمار بازدید",
+};
+
+/** Persian name of a tool, for progress and approval messages. */
+export const toolLabel = (name: string) => readLabels[name] ?? actionLabels[name] ?? name;
+
+/** Drops a proposed operation without running it. */
+export function discardAgentAction(id: string): boolean {
+  return pendingActions.delete(id);
+}
+
 export function pendingAgentActions(ids: Set<string>) {
   return [...ids].flatMap((id) => {
     const action = pendingActions.get(id);

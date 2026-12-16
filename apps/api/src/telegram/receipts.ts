@@ -1,5 +1,5 @@
 // Card-to-card receipt review from the admin chat.
-import { Markup, type Telegraf, type Telegram } from "telegraf";
+import { Markup, type Context, type Telegraf, type Telegram } from "telegraf";
 import {
   approveReceipt,
   getReceiptImage,
@@ -9,10 +9,11 @@ import {
 import { prisma } from "../lib/prisma";
 import { resolveBotActor } from "./actor";
 import { createConfirmations, expiredText, tokenPattern } from "./confirmations";
-import { displayMoney, errorText, fmtAmount } from "./format";
+import { displayMoney, errorText, fmtAmount, tehranDateTime } from "./format";
 import { mainMenu } from "./menus";
 import { orderAlertDetails } from "./notifications";
 import { orderStatusLabel } from "./reports";
+import { toast } from "./ui";
 
 function receiptCaption(r: {
   id: string;
@@ -21,14 +22,19 @@ function receiptCaption(r: {
   createdAt: Date;
   order: { id: string; totalAmount: number; currency: string };
 }): string {
-  const when = new Date(r.createdAt).toISOString().replace("T", " ").slice(0, 16);
-  const statusIcon = r.status === "APPROVED" ? "✅" : r.status === "REJECTED" ? "❌" : "🕒";
+  const status =
+    r.status === "APPROVED"
+      ? "✅ تأیید شده"
+      : r.status === "REJECTED"
+        ? "❌ رد شده"
+        : "🕒 منتظر بررسی";
+  const total = displayMoney(Number(r.order.totalAmount), r.order.currency);
   return [
-    `🧾 Receipt — order #${r.order.id.slice(-8)}`,
-    `💰 ${r.order.totalAmount} ${r.order.currency}`,
-    `🏷 Note: ${r.reference ?? "—"}`,
-    `${statusIcon} Status: ${r.status}`,
-    `🕒 ${when}`,
+    `🧾 رسید سفارش #${r.order.id.slice(-8)}`,
+    `💰 ${fmtAmount(Math.round(total.amount))} ${total.currency}`,
+    `🏷 توضیح مشتری: ${r.reference ?? "—"}`,
+    status,
+    `🕒 ${tehranDateTime.format(new Date(r.createdAt))}`,
   ].join("\n");
 }
 
@@ -50,7 +56,9 @@ export async function sendReceipts(
   await telegram.sendMessage(
     chatId,
     status === "PENDING"
-      ? `🧾 ${fmtAmount(pendingCount)} رسید در انتظار بررسی`
+      ? `📥 ${fmtAmount(pendingCount)} رسید منتظر بررسی` +
+          (pendingCount > items.length ? ` · ${fmtAmount(items.length)} مورد اول` : "") +
+          "\nروی هر رسید «تأیید» یا «رد» را بزن؛ هر کار یک تأیید دوم هم می‌خواهد."
       : `🗂 ${fmtAmount(items.length)} رسید اخیر`,
   );
   for (const r of items) {
@@ -58,15 +66,7 @@ export async function sendReceipts(
     const caption = details
       ? ["🧾 رسید سفارش", ...details].join("\n").slice(0, 1000)
       : receiptCaption(r);
-    const buttons =
-      r.status === "PENDING"
-        ? Markup.inlineKeyboard([
-            [
-              Markup.button.callback("✅ تأیید", `rcp_ok_${r.id}`),
-              Markup.button.callback("❌ رد", `rcp_no_${r.id}`),
-            ],
-          ])
-        : undefined;
+    const buttons = r.status === "PENDING" ? reviewButtons(r.id) : undefined;
     try {
       // Loading the image is inside the try so one unreadable receipt is skipped
       // (text-only fallback) instead of aborting the whole queue.
@@ -90,91 +90,129 @@ export async function sendReceipts(
 type PendingReview = { action: "approve" | "reject"; receiptId: string; actorId: string };
 const confirmations = createConfirmations<PendingReview>();
 
+/** First-step buttons on a pending receipt card. */
+export const reviewButtons = (receiptId: string) =>
+  Markup.inlineKeyboard([
+    [
+      Markup.button.callback("✅ تأیید", `rcp_ok_${receiptId}`),
+      Markup.button.callback("❌ رد", `rcp_no_${receiptId}`),
+    ],
+  ]);
+
+// Writes the outcome under the card (photo caption or text) and removes its buttons.
+async function annotate(ctx: Context, line: string) {
+  const message = ctx.callbackQuery?.message;
+  if (!message) return;
+  const base =
+    "caption" in message && message.caption !== undefined
+      ? message.caption
+      : "text" in message
+        ? message.text
+        : "";
+  const text = (base + "\n\n" + line).slice(0, "caption" in message ? 1024 : 4000);
+  const edited =
+    "caption" in message || "photo" in message || "document" in message
+      ? ctx.editMessageCaption(text)
+      : ctx.editMessageText(text);
+  await edited.catch(async () => {
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+    await ctx.reply(line, mainMenu());
+  });
+}
+
 export function registerReceipts(bot: Telegraf, adminId: number) {
   bot.action("receipts", async (ctx) => {
-    await ctx.answerCbQuery("در حال دریافت…");
+    await toast(ctx, "در حال دریافت…");
     await sendReceipts(ctx.telegram, ctx.chat?.id ?? adminId, "PENDING");
   });
   bot.action("receipts_history", async (ctx) => {
-    await ctx.answerCbQuery("در حال دریافت…");
+    await toast(ctx, "در حال دریافت…");
     await sendReceipts(ctx.telegram, ctx.chat?.id ?? adminId, undefined);
   });
 
-  // First tap: show what will happen and ask once more. Nothing changes yet.
+  // First tap: the card's own buttons turn into a final confirmation. Nothing changes yet.
   bot.action(/^rcp_(ok|no)_([a-z0-9]{1,100})$/, async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
     const action = ctx.match[1] === "ok" ? "approve" : "reject";
     const receiptId = ctx.match[2]!;
     const who = await resolveBotActor();
     if (!who.ok) {
-      await ctx.reply(who.reason, mainMenu());
+      await toast(ctx, who.reason, true);
       return;
     }
     const receipt = await prisma.receipt.findUnique({
       where: { id: receiptId },
-      select: {
-        status: true,
-        order: { select: { id: true, totalAmount: true, currency: true } },
-      },
+      select: { status: true },
     });
     if (!receipt || receipt.status !== "PENDING") {
-      await ctx.reply("این رسید پیدا نشد یا قبلاً بررسی شده است.", mainMenu());
+      await toast(ctx, "این رسید پیدا نشد یا قبلاً بررسی شده است.", true);
+      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
       return;
     }
-    const total = displayMoney(Number(receipt.order.totalAmount), receipt.order.currency);
     const token = confirmations.issue({ action, receiptId, actorId: who.actor.actorId });
-    await ctx.reply(
-      [
-        action === "approve" ? "تأیید رسید و تحویل سفارش؟" : "رد رسید؟",
-        `سفارش #${receipt.order.id.slice(-8)} · ${fmtAmount(total.amount)} ${total.currency}`,
-        action === "approve"
-          ? "پس از تأیید، سفارش پرداخت‌شده ثبت و تحویل داده می‌شود."
-          : "پس از رد، رسید در تاریخچه می‌ماند و سفارش پرداخت‌نشده می‌ماند.",
-        "این دکمه تا ۲ دقیقه و فقط یک بار کار می‌کند.",
-      ].join("\n"),
+    await toast(
+      ctx,
+      action === "approve"
+        ? "برای ثبت پرداخت و تحویل سفارش، «تأیید نهایی» را بزن."
+        : "برای رد رسید، «رد نهایی» را بزن.",
+    );
+    await ctx.editMessageReplyMarkup(
       Markup.inlineKeyboard([
         [
-          Markup.button.callback(action === "approve" ? "✅ تأیید نهایی" : "❌ رد نهایی", "rcpc_" + token),
-          Markup.button.callback("انصراف", "rcpx_" + token),
+          Markup.button.callback(
+            action === "approve" ? "✅ تأیید نهایی و تحویل" : "❌ رد نهایی",
+            "rcpc_" + token,
+          ),
+          Markup.button.callback("↩️ انصراف", "rcpx_" + token),
         ],
-      ]),
+      ]).reply_markup,
     );
   });
 
   bot.action(new RegExp("^rcpx_(" + tokenPattern + ")$"), async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
-    confirmations.take(ctx.match[1]!);
-    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
-    await ctx.reply("لغو شد. رسید بدون تغییر ماند.", mainMenu());
+    const pending = confirmations.take(ctx.match[1]!);
+    await toast(ctx, "لغو شد. رسید بدون تغییر ماند.");
+    await ctx
+      .editMessageReplyMarkup(pending ? reviewButtons(pending.receiptId).reply_markup : undefined)
+      .catch(() => {});
   });
 
   // Second tap: re-check the admin account, then run the operation once.
   bot.action(new RegExp("^rcpc_(" + tokenPattern + ")$"), async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
     const pending = confirmations.take(ctx.match[1]!);
     if (!pending) {
-      await ctx.reply(expiredText, mainMenu());
+      await toast(ctx, expiredText, true);
+      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
       return;
     }
-    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
     const who = await resolveBotActor();
     if (!who.ok || who.actor.actorId !== pending.actorId) {
-      await ctx.reply(who.ok ? expiredText : who.reason, mainMenu());
+      await toast(ctx, who.ok ? expiredText : who.reason, true);
+      await ctx
+        .editMessageReplyMarkup(reviewButtons(pending.receiptId).reply_markup)
+        .catch(() => {});
       return;
     }
+    await toast(ctx, "در حال ثبت…");
     try {
       const receipt =
         pending.action === "approve"
           ? await approveReceipt(pending.receiptId, {}, false, who.actor.actorId, who.actor)
           : await rejectReceipt(pending.receiptId, {}, who.actor.actorId, who.actor);
-      await ctx.reply(
-        (pending.action === "approve" ? "✅ رسید تأیید شد" : "❌ رسید رد شد") +
-          ` — سفارش #${receipt.order.id.slice(-8)}: ${orderStatusLabel(receipt.order.paymentStatus)}`,
-        mainMenu(),
+      await annotate(
+        ctx,
+        (pending.action === "approve" ? "✅ تأیید شد" : "❌ رد شد") +
+          " · " +
+          orderStatusLabel(receipt.order.paymentStatus) +
+          " · " +
+          tehranDateTime.format(new Date()),
       );
     } catch (error) {
+      await ctx
+        .editMessageReplyMarkup(reviewButtons(pending.receiptId).reply_markup)
+        .catch(() => {});
       await ctx.reply(
-        (pending.action === "approve" ? "❌ تأیید انجام نشد: " : "❌ رد انجام نشد: ") + errorText(error),
+        (pending.action === "approve" ? "⚠️ تأیید انجام نشد: " : "⚠️ رد انجام نشد: ") +
+          errorText(error),
         mainMenu(),
       );
     }

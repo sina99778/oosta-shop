@@ -1,6 +1,6 @@
 // Payment gateway status and toggles. Every change needs a second, single-use
 // confirmation from the configured site admin and is audited as that admin.
-import { Markup, type Telegraf } from "telegraf";
+import type { Telegraf } from "telegraf";
 import {
   getGatewayConfig,
   maskCard,
@@ -10,13 +10,11 @@ import {
 import { resolveBotActor } from "./actor";
 import { createConfirmations, expiredText, tokenPattern } from "./confirmations";
 import { errorText } from "./format";
-import { mainMenu } from "./menus";
+import { cb, esc, nav, show, toast, type Row, type Screen } from "./ui";
 
-async function gatewaysView() {
+async function gatewaysView(note?: string): Promise<Screen> {
   const gw = await getGatewayConfig();
-  const text = [
-    "💳 درگاه‌های پرداخت",
-    "",
+  const lines = [
     `درگاه آنلاین: ${
       gw.provider === "zarinpal"
         ? "زرین‌پال ✅"
@@ -40,13 +38,15 @@ async function gatewaysView() {
       ? [`  کارت: ${maskCard(gw.cardNumber)}`, `  ${gw.cardHolder || "—"} · ${gw.cardBank || "—"}`]
       : []),
     "",
-    "برای تغییر شماره کارت/مرچنت، همین‌جا به دستیار بگو — مثلاً:",
+    "💬 برای تغییر شماره کارت یا مرچنت به دستیار بنویس، مثلاً:",
     "«شماره کارت کارت‌به‌کارت را به ۶۲۱۹۸۶۱۰۱۲۳۴۵۶۷۸ تغییر بده»",
-  ].join("\n");
+  ];
+  const text =
+    (note ? note + "\n\n" : "") + "<b>💳 درگاه‌های پرداخت</b>\n\n" + esc(lines.join("\n"));
 
-  const keyboard = Markup.inlineKeyboard([
+  const rows: Row[] = [
     [
-      Markup.button.callback(
+      cb(
         gw.provider === "zarinpal" ? "🔁 برو روی حالت تستی" : "🔁 برو روی زرین‌پال",
         "gw_provider",
       ),
@@ -54,33 +54,24 @@ async function gatewaysView() {
     ...(gw.provider !== "paystar" && gw.paystarGatewayIdSet && gw.paystarSignKeySet
       ? [
           [
-            Markup.button.callback(
+            cb(
               gw.paystarEnabled ? "❌ برداشتن پی‌استار از پرداخت" : "✅ افزودن پی‌استار به پرداخت",
               "gw_paystar_toggle",
             ),
           ],
-          [Markup.button.callback("🔁 پی‌استار درگاه اصلی شود", "gw_paystar")],
+          [cb("🔁 پی‌استار درگاه اصلی شود", "gw_paystar")],
         ]
       : []),
-    [
-      Markup.button.callback(
-        gw.cardEnabled ? "❌ غیرفعال‌کردن کارت‌به‌کارت" : "✅ فعال‌کردن کارت‌به‌کارت",
-        "gw_card",
-      ),
-    ],
+    [cb(gw.cardEnabled ? "❌ غیرفعال‌کردن کارت‌به‌کارت" : "✅ فعال‌کردن کارت‌به‌کارت", "gw_card")],
     ...(gw.provider === "zarinpal"
-      ? [
-          [
-            Markup.button.callback(
-              gw.zarinpalSandbox ? "🔌 خاموش‌کردن سندباکس" : "🧪 روشن‌کردن سندباکس",
-              "gw_sandbox",
-            ),
-          ],
-        ]
+      ? [[cb(gw.zarinpalSandbox ? "🔌 خاموش‌کردن سندباکس" : "🧪 روشن‌کردن سندباکس", "gw_sandbox")]]
       : []),
-  ]);
-  return { text, keyboard };
+    nav(back, [cb("🔄", "gateways")]),
+  ];
+  return { text, rows };
 }
+
+const back: [string, string] = ["سفارش و پرداخت", "desk:sales"];
 
 type GatewayConfig = Awaited<ReturnType<typeof getGatewayConfig>>;
 type Toggle = "provider" | "paystar" | "paystarToggle" | "card" | "sandbox";
@@ -143,55 +134,51 @@ const actions: Record<string, Toggle> = {
 
 export function registerGateways(bot: Telegraf) {
   bot.action("gateways", async (ctx) => {
-    await ctx.answerCbQuery();
-    const view = await gatewaysView();
-    await ctx.reply(view.text, view.keyboard);
+    await toast(ctx);
+    await show(ctx, await gatewaysView());
   });
 
-  // First tap: describe the change and ask once more. Nothing changes yet.
+  // First tap: the screen turns into a description of the change. Nothing changes yet.
   bot.action(Object.keys(actions), async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
     const data = "data" in ctx.callbackQuery ? ctx.callbackQuery.data : "";
     const who = await resolveBotActor();
     if (!who.ok) {
-      await ctx.reply(who.reason, mainMenu());
+      await toast(ctx, who.reason, true);
       return;
     }
+    await toast(ctx);
     const change = plan(actions[data]!, await getGatewayConfig());
     const token = confirmations.issue({
       patch: change.patch,
       expect: change.expect,
       actorId: who.actor.actorId,
     });
-    await ctx.reply(
-      change.text + "\nاین دکمه تا ۲ دقیقه و فقط یک بار کار می‌کند.",
-      Markup.inlineKeyboard([
-        [
-          Markup.button.callback("✅ تأیید تغییر", "gwc_" + token),
-          Markup.button.callback("انصراف", "gwx_" + token),
-        ],
-      ]),
-    );
+    await show(ctx, {
+      text:
+        "<b>تأیید تغییر درگاه</b>\n\n" +
+        esc(change.text) +
+        "\n\n<i>این دکمه تا ۲ دقیقه و فقط یک بار کار می‌کند.</i>",
+      rows: [[cb("✅ تأیید تغییر", "gwc_" + token), cb("↩️ انصراف", "gwx_" + token)]],
+    });
   });
 
   bot.action(new RegExp("^gwx_(" + tokenPattern + ")$"), async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
     confirmations.take(ctx.match[1]!);
-    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
-    await ctx.reply("لغو شد. تنظیمات درگاه تغییری نکرد.", mainMenu());
+    await toast(ctx, "لغو شد. تنظیمات درگاه تغییری نکرد.");
+    await show(ctx, await gatewaysView());
   });
 
   bot.action(new RegExp("^gwc_(" + tokenPattern + ")$"), async (ctx) => {
-    await ctx.answerCbQuery().catch(() => {});
     const pending = confirmations.take(ctx.match[1]!);
     if (!pending) {
-      await ctx.reply(expiredText, mainMenu());
+      await toast(ctx, expiredText, true);
+      await show(ctx, await gatewaysView());
       return;
     }
-    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
     const who = await resolveBotActor();
     if (!who.ok || who.actor.actorId !== pending.actorId) {
-      await ctx.reply(who.ok ? expiredText : who.reason, mainMenu());
+      await toast(ctx, who.ok ? expiredText : who.reason, true);
+      await show(ctx, await gatewaysView());
       return;
     }
     const current = await getGatewayConfig();
@@ -199,15 +186,19 @@ export function registerGateways(bot: Telegraf) {
       ([key, value]) => current[key as keyof GatewayConfig] === value,
     );
     if (!unchanged) {
-      await ctx.reply("وضعیت درگاه از زمان درخواست تغییر کرده است. دوباره بررسی کن.", mainMenu());
+      await toast(ctx, "وضعیت درگاه از زمان درخواست تغییر کرده است.", true);
+      await show(
+        ctx,
+        await gatewaysView("⚠️ وضعیت درگاه از زمان درخواست تغییر کرده است. دوباره بررسی کن."),
+      );
       return;
     }
     try {
       await patchGatewayConfig(pending.patch, who.actor);
-      const view = await gatewaysView();
-      await ctx.reply("✅ تغییر ثبت شد.\n\n" + view.text, view.keyboard);
+      await toast(ctx, "✅ ثبت شد");
+      await show(ctx, await gatewaysView("✅ تغییر ثبت شد."));
     } catch (error) {
-      await ctx.reply("❌ تغییر انجام نشد: " + errorText(error), mainMenu());
+      await show(ctx, await gatewaysView("⚠️ تغییر انجام نشد: " + esc(errorText(error))));
     }
   });
 }

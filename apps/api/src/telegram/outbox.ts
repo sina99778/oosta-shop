@@ -17,8 +17,7 @@ export type OutboxOptions = {
 
 type Job = { label: string; task: () => Promise<unknown>; resolve: (value: unknown) => void };
 
-const realSleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
 
 export function createOutbox(options: OutboxOptions = {}) {
   const {

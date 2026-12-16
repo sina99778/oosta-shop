@@ -5,6 +5,7 @@ import { env } from "../config/env";
 import { createEncryptedBackup } from "../lib/backup";
 import { deliverBackup } from "../lib/telegram-backup";
 import { mainMenu } from "./menus";
+import { cb, nav, show, toast } from "./ui";
 
 let backupInProgress = false;
 
@@ -24,7 +25,27 @@ async function sendBackup(bot: Telegraf, chatId: number): Promise<void> {
   }
 }
 
+const back: [string, string] = ["سیستم", "desk:system"];
+
 export function registerBackup(bot: Telegraf, adminId: number) {
+  bot.action("backup_menu", async (ctx) => {
+    await toast(ctx);
+    await show(ctx, {
+      text: [
+        "💾 <b>بکاپ پایگاه داده</b>",
+        "",
+        env.BACKUP_AGE_RECIPIENT
+          ? "بکاپ رمزنگاری‌شده همین‌جا برایت فرستاده می‌شود."
+          : "⚠️ کلید عمومی بکاپ (BACKUP_AGE_RECIPIENT) تنظیم نشده است.",
+        env.BACKUP_INTERVAL_HOURS > 0 && env.BACKUP_AGE_RECIPIENT
+          ? "بکاپ خودکار: هر " + env.BACKUP_INTERVAL_HOURS.toLocaleString("fa-IR") + " ساعت"
+          : "بکاپ خودکار: خاموش",
+        "",
+        "<i>بازیابی از تلگرام غیرفعال است؛ برای بازیابی، فایل را با کلید خصوصی باز کن و طبق راهنمای سرور پیش برو.</i>",
+      ].join("\n"),
+      rows: [[cb("📦 تهیهٔ بکاپ الان", "backup")], nav(back)],
+    });
+  });
   bot.action("backup", async (ctx) => {
     if (!env.BACKUP_AGE_RECIPIENT) {
       await ctx.answerCbQuery();

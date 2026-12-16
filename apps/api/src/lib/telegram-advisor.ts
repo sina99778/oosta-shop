@@ -507,7 +507,8 @@ async function show(
   }
   const cap = Number.isFinite(limit) ? " تا " + num(limit) + " تومان" : "";
   if (!picks.length) {
-    await ctx.reply(
+    await say(
+      ctx,
       [
         "برای " +
           (task ? task[0] : (products[0]?.name ?? "این محصول")) +
@@ -542,7 +543,8 @@ async function show(
         ),
       ])
     : [];
-  await ctx.reply(
+  await say(
+    ctx,
     [
       recommendation(task ? (key as Task) : null, picks),
       "<b>" +
@@ -564,6 +566,23 @@ async function show(
       link_preview_options: { is_disabled: true },
     },
   );
+}
+
+// A tapped guide button replaces its own message, so browsing budgets and
+// plans keeps one message instead of stacking a new one per tap.
+type ReplyExtra = Parameters<Context["reply"]>[1];
+async function say(ctx: Context, text: string, extra?: ReplyExtra) {
+  const message = ctx.callbackQuery?.message;
+  if (message && "text" in message) {
+    try {
+      await ctx.editMessageText(text, extra as Parameters<Context["editMessageText"]>[1]);
+      return;
+    } catch (error) {
+      if (/not modified/i.test(String((error as { description?: string }).description ?? error)))
+        return;
+    }
+  }
+  await ctx.reply(text, extra);
 }
 
 export function inGuide(id: number) {
@@ -639,14 +658,16 @@ export async function advise(
     await show(ctx, key, amount, lookup, pref);
   } else if (key) {
     remember(id, key, undefined, pref);
-    await ctx.reply(
+    await say(
+      ctx,
       (amount === null ? "مبلغ را متوجه نشدم. " : "") +
         "بودجهٔ کل خریدت چند تومان است؟ مثلاً ۸۵۰۰۰۰ یا ۱٫۵ میلیون. فقط مبلغ را بفرست.",
       prices(key),
     );
   } else {
     remember(id, undefined, amount && Number.isFinite(amount) ? amount : undefined, pref);
-    await ctx.reply(
+    await say(
+      ctx,
       (amount === null ? "مبلغ نامعتبر بود. " : "") +
         "برای چه کاری اشتراک می‌خواهی؟" +
         (amount && Number.isFinite(amount) ? " سقف خرید: " + num(amount) + " تومان" : "") +

@@ -75,11 +75,9 @@ export function startPolling(target: Telegraf, adminId: number, options: Runtime
         await target.telegram.deleteWebhook();
       },
       getUpdates: (offset, timeout, signal, limit) =>
-        target.telegram.callApi(
-          "getUpdates",
-          { offset, timeout, ...(limit ? { limit } : {}) },
-          { signal } as Parameters<typeof target.telegram.callApi>[2],
-        ) as Promise<Update[]>,
+        target.telegram.callApi("getUpdates", { offset, timeout, ...(limit ? { limit } : {}) }, {
+          signal,
+        } as Parameters<typeof target.telegram.callApi>[2]) as Promise<Update[]>,
     },
     handle: (update) => target.handleUpdate(update),
     onOutage: (event) =>

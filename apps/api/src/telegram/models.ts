@@ -1,5 +1,5 @@
 // Runtime AI model selection (persisted in the DB; env stays the default).
-import { Markup, type Telegraf } from "telegraf";
+import type { Telegraf } from "telegraf";
 import {
   IMAGE_MODELS,
   TEXT_MODELS,
@@ -9,41 +9,56 @@ import {
 } from "../lib/agentPrefs";
 import { isOpenRouterEnabled } from "../lib/openrouter";
 import { errorText } from "./format";
-import { mainMenu } from "./menus";
+import { cb, esc, nav, show, toast, type Screen } from "./ui";
 
-// One row per model; the active one is marked. callback data carries the index
-// (kept short — Telegram caps callback_data at 64 bytes).
-function modelKeyboard(kind: "t" | "i", current: string) {
+const back: [string, string] = ["سیستم", "desk:system"];
+
+// One screen per kind; the active model is marked. callback data carries the
+// index (kept short — Telegram caps callback_data at 64 bytes).
+async function modelScreen(kind: "t" | "i", note?: string): Promise<Screen> {
+  const current = await getAgentModels();
+  const active = kind === "t" ? current.text : current.image;
   const list = kind === "t" ? TEXT_MODELS : IMAGE_MODELS;
-  return Markup.inlineKeyboard(
-    list.map((m, i) => [
-      Markup.button.callback(
-        `${m.slug === current ? "✅ " : ""}${m.label} — ${m.price}`,
-        `mdl_${kind}_${i}`,
-      ),
-    ]),
-  );
+  return {
+    text: [
+      ...(note ? [note, ""] : []),
+      kind === "t" ? "🧠 <b>مدل متن</b> (دستورها، توضیحات، بلاگ)" : "🎨 <b>مدل ساخت تصویر</b>",
+      "فعلی: <code>" + esc(active) + "</code>",
+      "",
+      "<i>برای یک دستور تکی هم می‌شود مدل را نام برد، مثلاً «با کلود توضیحات محصول X را بنویس».</i>",
+    ].join("\n"),
+    rows: [
+      ...list.map((m, i) => [
+        cb(`${m.slug === active ? "✅ " : ""}${m.label} · ${m.price}`, `mdl_${kind}_${i}`),
+      ]),
+      [
+        cb(
+          kind === "t" ? "🎨 مدل‌های تصویر" : "🧠 مدل‌های متن",
+          kind === "t" ? "models_i" : "models",
+        ),
+      ],
+      nav(back),
+    ],
+  };
 }
 
 export function registerModels(bot: Telegraf) {
-  bot.action("models", async (ctx) => {
-    await ctx.answerCbQuery();
+  bot.action(["models", "models_i"], async (ctx) => {
+    await toast(ctx);
     if (!isOpenRouterEnabled()) {
-      await ctx.reply(
-        "🧠 انتخاب مدل فقط با OPENROUTER_API_KEY فعال است (الان ایجنت روی Gemini مستقیم کار می‌کند).",
-        mainMenu(),
-      );
+      await show(ctx, {
+        text: "🧠 انتخاب مدل فقط با OPENROUTER_API_KEY فعال است. الان دستیار مستقیم روی Gemini کار می‌کند.",
+        rows: [nav(back)],
+      });
       return;
     }
-    const current = await getAgentModels();
-    await ctx.reply(
-      `🧠 مدل متن (دستورات، توضیحات، بلاگ):\nفعلی: ${current.text}`,
-      modelKeyboard("t", current.text),
-    );
-    await ctx.reply(`🎨 مدل تولید عکس:\nفعلی: ${current.image}`, modelKeyboard("i", current.image));
-    await ctx.reply(
-      "نکته: برای یک دستورِ تکی هم می‌توانی مدل را عوض کنی — مثلاً «با کلود توضیحات محصول X را بنویس» یا «این عکس را با جی‌پی‌تی بساز».",
-      mainMenu(),
+    await show(
+      ctx,
+      await modelScreen(
+        ctx.callbackQuery && "data" in ctx.callbackQuery && ctx.callbackQuery.data === "models_i"
+          ? "i"
+          : "t",
+      ),
     );
   });
 
@@ -52,23 +67,16 @@ export function registerModels(bot: Telegraf) {
     const list = kind === "t" ? TEXT_MODELS : IMAGE_MODELS;
     const model = list[Number(ctx.match[2])];
     if (!model) {
-      await ctx.answerCbQuery("این مدل در فهرست نیست.");
+      await toast(ctx, "این مدل در فهرست نیست.");
       return;
     }
     try {
       await (kind === "t" ? setAgentTextModel(model.slug) : setAgentImageModel(model.slug));
-      await ctx.answerCbQuery(`✅ ${model.label}`);
-      // Cosmetic refresh; re-clicking the active model makes Telegram throw
-      // "message is not modified" — the preference is already saved, so ignore.
-      await ctx
-        .editMessageText(
-          `${kind === "t" ? "🧠 مدل متن" : "🎨 مدل تولید عکس"}:\nفعلی: ${model.slug}`,
-          modelKeyboard(kind, model.slug),
-        )
-        .catch(() => {});
+      await toast(ctx, "✅ " + model.label);
+      await show(ctx, await modelScreen(kind));
     } catch (error) {
-      await ctx.answerCbQuery("انجام نشد.");
-      await ctx.reply(`❌ ${errorText(error)}`, mainMenu());
+      await toast(ctx, "انجام نشد.");
+      await show(ctx, await modelScreen(kind, "⚠️ " + esc(errorText(error))));
     }
   });
 }

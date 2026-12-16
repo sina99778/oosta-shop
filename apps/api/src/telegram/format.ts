@@ -44,7 +44,8 @@ export function errorText(error: unknown): string {
   if (error instanceof AppError) return redactSecrets(error.message).slice(0, 500);
   if (
     typeof name === "string" &&
-    (/^Prisma/.test(name) || ["FetchError", "TelegramError", "TypeError", "AbortError"].includes(name))
+    (/^Prisma/.test(name) ||
+      ["FetchError", "TelegramError", "TypeError", "AbortError"].includes(name))
   ) {
     console.error("[telegram] action failed: " + name);
     return "خطای داخلی رخ داد. کمی بعد دوباره تلاش کن یا از پنل سایت اقدام کن.";

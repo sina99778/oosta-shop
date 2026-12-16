@@ -18,6 +18,7 @@ async function main() {
   const originalFetch = globalThis.fetch;
   const replies: string[] = [];
   const receiptAlerts: string[] = [];
+  const methods: string[] = [];
   const generatedFiles: { chat_id: number; document: { source: Buffer; filename: string } }[] = [];
   let failImageDelivery = false;
   const admin = 917000001;
@@ -38,10 +39,12 @@ async function main() {
       method === "answerCallbackQuery" ||
       method === "sendPhoto" ||
       method === "sendChatAction" ||
-      method === "deleteMessage"
+      method === "deleteMessage" ||
+      method === "editMessageReplyMarkup"
     )
       return true;
-    assert.equal(method, "sendMessage");
+    assert(method === "sendMessage" || method === "editMessageText", method);
+    methods.push(method);
     replies.push(JSON.stringify(payload));
     return { message_id: 100 };
   }) as typeof callApi;
@@ -92,8 +95,10 @@ async function main() {
         },
       });
     await command("/start");
-    assert.match(replies.at(-1) ?? "", /وضعیت بلو/);
-    const keyboard = JSON.parse(replies.at(-1)!).reply_markup;
+    // /start sets the three-button keyboard, then shows the compact main menu.
+    assert.match(replies.at(-1) ?? "", /desk:sales/);
+    assert(JSON.parse(replies.at(-1)!).reply_markup.inline_keyboard.length <= 6);
+    const keyboard = JSON.parse(replies.at(-2)!).reply_markup;
     assert.equal(keyboard.is_persistent, true);
     assert.deepEqual(
       keyboard.keyboard
@@ -101,12 +106,33 @@ async function main() {
         .map((button: string | { text: string }) =>
           typeof button === "string" ? button : button.text,
         ),
-      ["🏪 مدیریت سایت", "📋 کارهای باز", "🔗 لینک محصول", "🧾 سفارش‌های اخیر", "💳 وضعیت بلو", "📥 رسیدهای در انتظار", "⚙️ همه ابزارها"],
+      ["🏠 منو", "📋 کارهای باز", "📥 رسیدهای در انتظار"],
     );
+    // Buttons from the previous keyboard keep working on phones that still show it.
     await command("🏪 مدیریت سایت");
     assert.match(replies.at(-1) ?? "", /desk:sales/);
     await command("/menu");
-    assert.match(replies.at(-1) ?? "", /وضعیت بلو/);
+    assert.match(replies.at(-1) ?? "", /desk:sales/);
+    // A tapped menu button edits its own message instead of sending a new one.
+    const sentBefore = methods.filter((m) => m === "sendMessage").length;
+    await bot.handleUpdate({
+      update_id: ++seq,
+      callback_query: {
+        id: "nav",
+        chat_instance: "fixture",
+        data: "desk:sales",
+        from: { id: admin, is_bot: false, first_name: "Fixture" },
+        message: {
+          message_id: 55,
+          date: 1,
+          text: "🏠 مدیریت اوستا",
+          chat: { id: admin, type: "private", first_name: "Fixture" },
+        },
+      },
+    });
+    assert.equal(methods.at(-1), "editMessageText");
+    assert.equal(methods.filter((m) => m === "sendMessage").length, sentBefore);
+    assert.match(replies.at(-1) ?? "", /desk:home/);
     await command("💳 وضعیت بلو");
     assert.match(replies.at(-1) ?? "", /ورود مجدد به بلو/);
     await command("⚙️ همه ابزارها");

@@ -66,10 +66,18 @@ async function main() {
         },
       });
     const replies = () => sent.filter((s) => s.method === "sendMessage");
-    const lastText = () => String(replies().at(-1)?.payload.text ?? "");
+    // What the admin last saw: a message, an edited message/caption or a toast.
+    const outputs = () =>
+      sent.filter(
+        (s) =>
+          ["sendMessage", "editMessageText", "editMessageCaption"].includes(s.method) ||
+          (s.method === "answerCallbackQuery" && s.payload.text),
+      );
+    const lastText = () =>
+      String(outputs().at(-1)?.payload.text ?? outputs().at(-1)?.payload.caption ?? "");
     const buttons = () =>
       (
-        (replies().at(-1)?.payload.reply_markup as {
+        (sent.filter((s) => s.payload.reply_markup).at(-1)?.payload.reply_markup as {
           inline_keyboard?: { callback_data?: string }[][];
         }) ?? {}
       ).inline_keyboard
@@ -153,7 +161,9 @@ async function main() {
     process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID = siteAdmin.id;
     await tap("rcp_ok_" + first.receiptId);
     assert.equal(await receiptStatus(first.receiptId), "PENDING", "first tap must only ask");
-    assert(lastText().includes(first.orderId.slice(-8)));
+    // The receipt card's own buttons turn into the final confirmation.
+    assert.equal(sent.at(-1)?.method, "editMessageReplyMarkup");
+    assert.match(lastText(), /تأیید نهایی/);
     const approve = confirmButton("rcpc_");
     assert(approve.length <= 64);
     // Customers cannot use a confirmation token.
@@ -169,6 +179,9 @@ async function main() {
     assert.equal(extra.length, 0);
     assert.equal(approvedAudit?.actorId, siteAdmin.id);
     assert.equal(approvedAudit?.actorType, "ADMIN");
+    // The outcome is written on the card itself.
+    const card = sent.filter((s) => s.method === "editMessageText").at(-1);
+    assert.match(String(card?.payload.text), /تأیید شد/);
     // A replayed confirmation does nothing.
     await tap(approve);
     assert.match(lastText(), /منقضی|استفاده شده/);
@@ -179,6 +192,7 @@ async function main() {
     await tap("rcp_no_" + second.receiptId);
     await tap(confirmButton("rcpx_"));
     assert.equal(await receiptStatus(second.receiptId), "PENDING");
+    assert(buttons().includes("rcp_ok_" + second.receiptId), "cancel restores the card buttons");
     await tap("rcp_no_" + second.receiptId);
     await tap(confirmButton("rcpc_"));
     assert.equal(await receiptStatus(second.receiptId), "REJECTED");

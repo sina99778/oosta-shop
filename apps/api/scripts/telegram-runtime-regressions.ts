@@ -202,6 +202,15 @@ async function main() {
       assert.equal(errorText(new AppError(409, "ALREADY_REVIEWED", "This receipt was already reviewed")), "This receipt was already reviewed");
     }
 
+    // 3c) Model Markdown becomes safe Telegram HTML.
+    {
+      const { markdownToHtml } = await import("../src/telegram/agent-chat");
+      assert.equal(
+        markdownToHtml("## Done\n- **2** items `x<y>`\n<script>"),
+        "<b>Done</b>\n• <b>2</b> items <code>x&lt;y&gt;</code>\n&lt;script&gt;",
+      );
+    }
+
     // 4) Stop ends polling and in-flight work without throwing.
     await bot.stopBot();
     assert.equal(bot.telegramStatus().state, "stopped");

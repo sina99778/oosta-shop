@@ -156,7 +156,10 @@ export async function notifyOrderReceipt(receiptId: string, orderId: string) {
       )
     : undefined;
   // Without the media the admin still gets the decision buttons.
-  if (!sent) await deliver("receipt alert text", (bot) => bot.telegram.sendMessage(chatId, caption, buttons));
+  if (!sent)
+    await deliver("receipt alert text", (bot) =>
+      bot.telegram.sendMessage(chatId, caption, buttons),
+    );
 }
 
 export async function notifyPaidSupplierOrder(orderId: string, fulfillmentId?: string) {

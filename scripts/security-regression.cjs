@@ -297,12 +297,16 @@ async function main() {
   queues.forEach((m,i)=>{m.count = async ()=> i+1;});
   prisma.ticket.count = async () => 3;
   const inbox = await tap(12345,"desk:queue");
-  assert.match(inbox, /فاکتور نیازمند اقدام: ۲/);
+  assert.match(inbox, /فاکتور نیازمند اقدام: <b>۲<\/b>/);
   assert.match(inbox, /orders#supplier-orders/);
-  assert.match(inbox, /شارژ در انتظار بررسی: ۳/);
-  assert.match(inbox, /نظر در انتظار تأیید: ۴/);
-  assert.match(inbox, /پیگیری تأمین‌کننده: ۵/);
-  assert.match(JSON.stringify(await chat(12345, "/today")), /تیکت باز: ۳/);
+  assert.match(inbox, /شارژ منتظر بررسی: <b>۳<\/b>/);
+  assert.match(inbox, /نظر منتظر تأیید: <b>۴<\/b>/);
+  assert.match(inbox, /پیگیری تأمین‌کننده: <b>۵<\/b>/);
+  assert.match(JSON.stringify(await chat(12345, "/today")), /تیکت باز: <b>۳<\/b>/);
+  // The main menu shows the same queues and fits on one screen.
+  const home = JSON.parse(await tap(12345, "desk:home")).at(-1);
+  assert.match(home.text, /تیکت باز: ۳/);
+  assert(home.reply_markup.inline_keyboard.length <= 6, "compact main menu");
   assert.doesNotMatch(JSON.stringify(await chat(226, "/today")), /تیکت باز|callback_data/);
   prisma.ticket.count = tickets;
   queues.forEach((m,i)=>{m.count=savedCounts[i];});
@@ -420,6 +424,14 @@ async function main() {
   assert.equal(audits.at(-1)?.actorId, "fixture-admin");
   assert.doesNotMatch(JSON.stringify(audits), /UNAPPROVED/);
   await assert.rejects(approveAgentAction(action.id));
+  // A rejected proposal can no longer be approved.
+  const rejected = new Set();
+  await runAgent("Summarize only; do not change settings", { approvals: rejected });
+  const [toReject] = pendingAgentActions(rejected);
+  const { discardAgentAction } = require("../apps/api/src/lib/agent.ts");
+  assert.equal(discardAgentAction(toReject.id), true);
+  await assert.rejects(approveAgentAction(toReject.id, { actorId: "fixture-admin", actorType: "ADMIN", ip: null }));
+  assert(!pendingAgentActions(rejected).length);
   await assert.rejects(
     require("../apps/api/src/lib/gatewayConfig.ts").patchGatewayConfig({ zarinpalSandbox: true }),
   );
