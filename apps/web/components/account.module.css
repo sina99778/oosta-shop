@@ -292,6 +292,7 @@
   text-align: start;
 }
 .navBadge {
+  position: relative;
   min-width: 1.35rem;
   padding-inline: 0.35rem;
   border-radius: 999px;
