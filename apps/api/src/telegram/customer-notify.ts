@@ -8,6 +8,7 @@
 // or older than two days, are claimed and skipped.
 import { Markup, type Telegram } from "telegraf";
 import { prisma } from "../lib/prisma";
+import { privateReply } from "../lib/support-preview";
 import { siteUrl } from "../lib/telegram-site";
 import { oneLine } from "./format";
 import { esc, styled } from "./ui";
@@ -29,6 +30,9 @@ export async function sendCustomerNotifications(telegram: Telegram, now = new Da
     take: batch,
     select: {
       id: true,
+      userId: true,
+      kind: true,
+      key: true,
       title: true,
       body: true,
       href: true,
@@ -36,19 +40,82 @@ export async function sendCustomerNotifications(telegram: Telegram, now = new Da
       user: { select: { telegramLink: { select: { chatId: true, linkedAt: true } } } },
     },
   });
+  // Resolve the batch in one owner-scoped query, without reading inventory or credentials.
+  const deliveries = rows.flatMap((row) => {
+    const id =
+      row.kind === "ORDER_DELIVERED"
+        ? /^\/(?:fa|en)\/dashboard\/orders\/([A-Za-z0-9_-]{1,100})$/.exec(row.href)?.[1]
+        : undefined;
+    return id ? [{ id, userId: row.userId }] : [];
+  });
+  const orders = deliveries.length
+    ? await prisma.order.findMany({
+        where: { OR: deliveries },
+        select: {
+          id: true,
+          userId: true,
+          items: {
+            select: {
+              product: { select: { name: true } },
+              supplierFulfillment: { select: { id: true } },
+            },
+          },
+        },
+      })
+    : [];
   let sent = 0;
   for (const row of rows) {
     const link = row.user.telegramLink;
+    if (!link) continue;
     const claimed = await prisma.userNotification.updateMany({
-      where: { id: row.id, telegramAt: null },
+      where: {
+        id: row.id,
+        telegramAt: null,
+        user: {
+          role: "USER",
+          suspendedAt: null,
+          telegramLink: {
+            is: { chatId: link.chatId, linkedAt: link.linkedAt, notify: true },
+          },
+        },
+      },
       data: { telegramAt: now },
     });
-    if (!claimed.count || !link || row.createdAt < link.linkedAt) continue;
+    if (!claimed.count || row.createdAt < link.linkedAt) continue;
     const chatId = Number(link.chatId);
     if (!Number.isSafeInteger(chatId)) continue;
-    const text = "🔔 <b>" + esc(oneLine(row.title, 120)) + "</b>\n" + esc(oneLine(row.body, 300));
-    const rows = safeHref.test(row.href)
-      ? [[styled(Markup.button.url("مشاهده در سایت", siteUrl(row.href, "bot-notify")), "primary")]]
+    let body = oneLine(row.body, 300);
+    let button = "مشاهده در سایت";
+    let showLink = safeHref.test(row.href);
+    if (row.kind === "ORDER_DELIVERED") {
+      const order = orders.find(
+        (o) =>
+          o.userId === row.userId &&
+          (row.href === "/fa/dashboard/orders/" + o.id ||
+            row.href === "/en/dashboard/orders/" + o.id),
+      );
+      if (!order) showLink = false;
+      else {
+        const event = row.key.slice("ORDER_DELIVERED:".length);
+        const items =
+          event === order.id + ":internal"
+            ? order.items.filter((item) => !item.supplierFulfillment)
+            : order.items.length > 1 && event !== order.id
+              ? order.items.filter((item) => item.supplierFulfillment?.id === event)
+              : order.items;
+        const names = [...new Set(items.map((item) => oneLine(item.product.name, 85)))];
+        const products = names.slice(0, 3).join("، ") + (names.length > 3 ? " و بیشتر" : "");
+        body = [products, "شماره سفارش #" + order.id.slice(-8), "", body].join("\n").trim();
+        button = "مشاهده اطلاعات تحویل";
+      }
+    } else if (row.kind === "TICKET_REPLY") {
+      // Older records contain the customer's unfiltered subject, not a staff preview.
+      if (!row.key.startsWith("TICKET_REPLY:v2:")) body = privateReply;
+      button = "مشاهده پاسخ و ادامه گفتگو";
+    }
+    const text = "🔔 <b>" + esc(oneLine(row.title, 120)) + "</b>\n" + esc(body);
+    const rows = showLink
+      ? [[styled(Markup.button.url(button, siteUrl(row.href, "bot-notify")), "primary")]]
       : [];
     try {
       await telegram.sendMessage(chatId, text, {

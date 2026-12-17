@@ -1,3 +1,4 @@
+import { supportPreview } from "../../lib/support-preview";
 import { readVariant, readMappings, variantKey } from "../suppliers/variant";
 import { sourceStates, verifyMappings } from "../suppliers/suppliers.service";
 // Admin business logic: catalog CRUD (with safe delete guards), type-validated bulk
@@ -1320,10 +1321,10 @@ export async function replyTicket(id: string, adminId: string, input: TicketRepl
           {
             userId: ticket.user.id,
             kind: "TICKET_REPLY",
-            key: `TICKET_REPLY:${ticket.id}:${ticket.updatedAt.getTime()}`,
+            key: `TICKET_REPLY:v2:${ticket.id}:${ticket.updatedAt.getTime()}`,
             locale: "fa",
             title: "پاسخ تازه از پشتیبانی",
-            body: ticket.subject.slice(0, 160),
+            body: supportPreview(input.body),
             href: `/fa/support/${encodeURIComponent(ticket.id)}`,
           },
         ],
