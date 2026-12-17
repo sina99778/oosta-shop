@@ -7,6 +7,7 @@ import { siteUrl } from "./telegram-site";
 import { styled, type Screen } from "../telegram/ui";
 import { browse, catalogButton, defaultSource, premiumButton } from "./telegram-catalog";
 import { currency, fxButton } from "./telegram-fx";
+import { account, accountButton, isAccountData } from "./telegram-account";
 
 // Customer links carry utm tags (campaign = where in the bot they were tapped).
 const page = (path: string, campaign: string) => siteUrl("/fa" + path, campaign);
@@ -40,10 +41,7 @@ const menu = Markup.inlineKeyboard([
   [premiumButton, fxButton],
   [styled(guide, "success")],
   [shop, link("🔥 قیمت اشتراک‌ها", page("/ai-prices", "bot-menu"))],
-  [
-    link("📦 سفارش‌های من", page("/dashboard/orders", "bot-menu")),
-    link("💬 پشتیبانی", page("/support", "bot-menu")),
-  ],
+  [accountButton, link("💬 پشتیبانی", page("/support", "bot-menu"))],
 ]);
 const welcome = (): Screen => ({ text: welcomeText, rows: menu.reply_markup.inline_keyboard });
 const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
@@ -117,6 +115,11 @@ export async function storeReply(
       }
       return;
     }
+  }
+  // The customer's own account: linking, orders, notifications.
+  if (isAccountData(text)) {
+    await account(ctx, text);
+    return;
   }
   // Currency calculator buttons, or an amount typed right after choosing a currency.
   if (text.startsWith("fx:")) {

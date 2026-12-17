@@ -14,6 +14,8 @@
 import type { CatalogLookup } from "../lib/telegram-advisor";
 import { configureProfile } from "./profile";
 import { registerEmojiStudio } from "./emoji-studio";
+import { startCustomerNotifications } from "./customer-notify";
+import { setTelegramBotUsername } from "../modules/auth/telegram-link";
 import { env } from "../config/env";
 import type { SupplierRegistry } from "../modules/suppliers/fulfillment";
 import { liveSupplierRegistry } from "../modules/suppliers/live-adapters";
@@ -49,6 +51,7 @@ export type StartBotOptions = RuntimeOptions & {
 };
 
 let stopBackups: (() => void) | undefined;
+let stopCustomerNotifications: (() => void) | undefined;
 
 export function startBot(
   registry: () => SupplierRegistry = liveSupplierRegistry,
@@ -79,10 +82,12 @@ export function startBot(
   registerAgentChat(bot);
 
   stopBackups = scheduleBackups(bot, adminId);
+  setTelegramBotUsername(() => bot.botInfo?.username);
 
   if (options.polling === false) return;
   console.log("[telegram] starting admin bot…");
   startPolling(bot, adminId, options);
+  stopCustomerNotifications = startCustomerNotifications(bot.telegram);
   void configureProfile(bot.telegram, adminId);
 }
 
@@ -90,5 +95,7 @@ export function startBot(
 export async function stopBot(): Promise<void> {
   stopBackups?.();
   stopBackups = undefined;
+  stopCustomerNotifications?.();
+  stopCustomerNotifications = undefined;
   await stopPolling();
 }

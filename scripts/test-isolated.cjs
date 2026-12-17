@@ -115,6 +115,8 @@ async function main() {
       ? "telegram-admin-regressions"
       : process.argv.includes("--telegram-actions-only")
       ? "telegram-admin-actions-regressions"
+      : process.argv.includes("--telegram-link-only")
+      ? "telegram-link-regressions"
       : process.argv.includes("--agent-privacy-only")
       ? "telegram-agent-privacy-regressions"
       : process.argv.includes("--mapping-review-only")
@@ -422,6 +424,7 @@ async function main() {
       "admin-user-management-regressions",
       "admin-order-actions-regressions",
       "admin-order-refund-regressions",
+      "telegram-link-regressions",
     ]) {
       console.log(
         run(

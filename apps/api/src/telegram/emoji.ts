@@ -93,6 +93,8 @@ export const botEmojis = [
   "ℹ",
   "♻",
   "🪄",
+  "🔔",
+  "🔕",
 ] as const;
 
 /**
@@ -179,6 +181,8 @@ export const similarEmoji: Partial<Record<(typeof botEmojis)[number], readonly s
   "⚡": ["🔥", "💥"],
   ℹ: ["❕", "💡", "❓"],
   "♻": ["🔄", "🔁"],
+  "🔔": ["📣", "📢", "🛎"],
+  "🔕": ["🔇", "🔔"],
 };
 
 const KEY = "telegram.emoji";

@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api";
 import { AccountFrame } from "@/components/account-frame";
 import { AccountRecoveryEmail } from "@/components/account-recovery-email";
 import { AccountSessions } from "@/components/account-sessions";
+import { AccountTelegram } from "@/components/account-telegram";
 import { PasswordStrength } from "@/components/password-strength";
 import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
@@ -101,8 +102,8 @@ export function AccountSecurity({ locale }: { locale: Locale }) {
       title={fa ? "امنیت حساب" : "Account security"}
       detail={
         fa
-          ? "رمز عبور، ایمیل بازیابی و دستگاه‌های واردشده."
-          : "Password, recovery email and signed-in devices."
+          ? "رمز عبور، ایمیل بازیابی، اتصال تلگرام و دستگاه‌های واردشده."
+          : "Password, recovery email, Telegram and signed-in devices."
       }
     >
       <div className={styles.stack}>
@@ -178,6 +179,7 @@ export function AccountSecurity({ locale }: { locale: Locale }) {
           <AccountRecoveryEmail locale={locale} />
         </div>
 
+        <AccountTelegram locale={locale} />
         <AccountSessions locale={locale} />
       </div>
     </AccountFrame>

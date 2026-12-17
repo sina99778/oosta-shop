@@ -29,6 +29,7 @@ import type { SupplierRegistry } from "./modules/suppliers/fulfillment";
 import { liveSupplierRegistry } from "./modules/suppliers/live-adapters";
 import { cartRouter } from "./modules/orders/cart.routes";
 import { stockAlertsRouter } from "./modules/auth/stock-alerts";
+import { createTelegramLinkRouter } from "./modules/auth/telegram-link";
 import { currencyPaymentRouter, invoicesRouter } from "./modules/invoices/invoices.routes";
 import { resellerPublicRouter, resellerRouter } from "./modules/reseller/reseller.routes";
 
@@ -111,6 +112,7 @@ export function createApp(
     }),
   );
   app.use("/auth", stockAlertsRouter);
+  app.use("/auth", createTelegramLinkRouter());
   app.use("/auth", createPasswordResetRouter(options.sendPasswordResetEmail ?? createSmtpSender()));
   app.use(catalogRouter);
   app.use("/orders", ordersRouter);

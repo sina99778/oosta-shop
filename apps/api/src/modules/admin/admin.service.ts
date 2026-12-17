@@ -1312,6 +1312,24 @@ export async function replyTicket(id: string, adminId: string, input: TicketRepl
       include: ticketDetailInclude,
     })
     .catch(ticketWriteError);
+  // The customer sees the reply in the site's notifications (and Telegram, if linked).
+  if (ticket.user)
+    await prisma.userNotification
+      .createMany({
+        data: [
+          {
+            userId: ticket.user.id,
+            kind: "TICKET_REPLY",
+            key: `TICKET_REPLY:${ticket.id}:${ticket.updatedAt.getTime()}`,
+            locale: "fa",
+            title: "پاسخ تازه از پشتیبانی",
+            body: ticket.subject.slice(0, 160),
+            href: `/fa/support/${encodeURIComponent(ticket.id)}`,
+          },
+        ],
+        skipDuplicates: true,
+      })
+      .catch((error: unknown) => console.error("[tickets] reply notification failed", error));
   return serializeAdminTicket(ticket);
 }
 

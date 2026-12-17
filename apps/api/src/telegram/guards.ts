@@ -46,6 +46,8 @@ export function registerGuards(bot: Telegraf, adminId: number, lookup?: CatalogL
       data.startsWith("guide:") ||
       data.startsWith("shop:") ||
       data.startsWith("fx:") ||
+      data.startsWith("me:") ||
+      /^\/start\s+link_/.test(text) ||
       (admin && !!fxWaiting(adminId) && readFxAmount(text) !== null) ||
       (admin && (/^\/guide\b/.test(text) || (inGuide(adminId) && !!text)))
     ) {

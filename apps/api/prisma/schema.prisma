@@ -149,6 +149,8 @@ model User {
   walletTopups   WalletTopup[]
   walletTransactions WalletTransaction[]
   orderRefunds OrderRefund[]
+  telegramLink      TelegramLink?
+  telegramLinkToken TelegramLinkToken?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -648,12 +650,39 @@ model UserNotification {
   body      String
   href      String
   readAt    DateTime?
+  // Set when the notification was sent (or claimed for sending) to the linked Telegram chat.
+  telegramAt DateTime?
   createdAt DateTime  @default(now())
 
   @@unique([userId, key])
   @@index([userId, createdAt])
   @@index([userId, readAt])
+  @@index([telegramAt, createdAt])
   @@map("user_notifications")
+}
+
+// A customer's Telegram chat, linked from the dashboard with a one-time code.
+// One chat per account and one account per chat.
+model TelegramLink {
+  userId   String   @id
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId   BigInt   @unique
+  username String?
+  notify   Boolean  @default(true)
+  linkedAt DateTime @default(now())
+
+  @@map("telegram_links")
+}
+
+// One-time link code (only its SHA-256 is stored); one pending code per account.
+model TelegramLinkToken {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("telegram_link_tokens")
 }
 
 model SupplierFulfillment {

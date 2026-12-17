@@ -311,12 +311,48 @@ async function main() {
   const browseButton = welcome.reply_markup.inline_keyboard[0][0];
   assert.equal(browseButton.callback_data, "shop:home");
   assert.equal(browseButton.style, "primary");
-  assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/dashboard/orders"));
+  assert(welcomeButtons.some((b) => b.callback_data === "me:home"));
   assert(welcomeButtons.some((b) => b.url && new URL(b.url).pathname === "/fa/support"));
-  assert(welcomeButtons.every((b) => !b.callback_data || /^(?:guide|shop|fx):/.test(b.callback_data)));
+  assert(welcomeButtons.every((b) => !b.callback_data || /^(?:guide|shop|fx|me):/.test(b.callback_data)));
   assert(welcomeButtons.some((b) => b.callback_data === "shop:premium"));
   assert(welcomeButtons.some((b) => b.callback_data === "fx:home"));
   assert.equal(welcome.parse_mode, "HTML");
+  // "My account" in the bot: the account comes from the tapping chat's link only.
+  const chatLinks = { 228: { userId: "u-alice", notify: true, user: { name: "Alice", role: "USER", suspendedAt: null } } };
+  const orderQueries = [];
+  const guardedOrders = prisma.order.findMany;
+  const linkModel = prisma.telegramLink;
+  prisma.telegramLink = { findUnique: async ({ where }) => chatLinks[Number(where.chatId)] ?? null };
+  prisma.order.findMany = async (args) => {
+    orderQueries.push(args.where);
+    return [{ id: "order-alice-1", createdAt: new Date(0), paymentStatus: "PAID", totalAmount: 50000, currency: "IRR",
+      items: [{ product: { name: "ChatGPT <Plus>" } }] }];
+  };
+  try {
+    const unlinked = await tap(227, "me:orders");
+    assert.match(unlinked, /dashboard\/security/);
+    assert.doesNotMatch(unlinked, /order-alice|ChatGPT/);
+    assert.equal(orderQueries.length, 0, "an unlinked chat reads no orders");
+    const own = await tap(228, "me:orders");
+    assert.deepEqual(orderQueries, [{ userId: "u-alice" }]);
+    assert.match(own, /ChatGPT &lt;Plus&gt;/);
+    assert.match(own, /dashboard\/orders\/order-alice-1/);
+    // Forged data cannot pick another account or reach the orders screen.
+    for (const forged of ["me:orders:u-bob", "me:orders u-bob", "me:o:order-bob"])
+      assert.doesNotMatch(await tap(227, forged), /order-alice|سفارش‌های اخیر/);
+    assert.equal(orderQueries.length, 1);
+    // A malformed or unknown link code links nothing.
+    assert.match(JSON.stringify(await chat(229, "/start link_../../x")), /نامعتبر است یا منقضی/);
+    // Groups get nothing.
+    const start = calls.length;
+    await bot.handleUpdate({update_id:511,callback_query:{id:"g",data:"me:orders",chat_instance:"c",
+      from:{...from,id:228},message:{date:1,message_id:7,chat:{id:-100555,type:"supergroup"}}}});
+    assert(!calls.slice(start).some((c) => /order-alice/.test(JSON.stringify(c.payload))));
+    assert.equal(orderQueries.length, 1);
+  } finally {
+    prisma.order.findMany = guardedOrders;
+    prisma.telegramLink = linkModel;
+  }
   // Questions with punctuation and filler words still find the product.
   // Customers open a found product's plans inside the bot.
   assert.match(JSON.stringify(await chat(226, "قیمت اکانت جیپیتی چنده؟")), /shop:p:chatgpt:s/);

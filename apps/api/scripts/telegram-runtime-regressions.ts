@@ -437,6 +437,108 @@ async function main() {
       assert(supportCalls >= 3);
     }
 
+    // 3c4) Customer account: link with a code, toggle notifications, unlink with
+    // confirmation, and a safe screen when the account source fails.
+    {
+      const accountModule = await import("../src/lib/telegram-account");
+      const { account, useAccountSource, defaultAccountSource, isAccountData } = accountModule;
+      type Shown = {
+        text: string;
+        rows: { callback_data?: string; url?: string; style?: string }[][];
+      };
+      const screens: Shown[] = [];
+      const ctxFor = (callback: boolean, chat = { id: 501, type: "private" }) => ({
+        chat,
+        from: { id: 501, username: "cust" },
+        callbackQuery: callback ? { message: { message_id: 1, text: "old" } } : undefined,
+        answerCbQuery: async () => true,
+        editMessageText: async (
+          text: string,
+          extra: { reply_markup: { inline_keyboard: never } },
+        ) => {
+          screens.push({ text, rows: extra.reply_markup.inline_keyboard });
+          return true;
+        },
+        reply: async (text: string, extra: { reply_markup: { inline_keyboard: never } }) => {
+          screens.push({ text, rows: extra.reply_markup.inline_keyboard });
+          return true;
+        },
+      });
+      const state = {
+        linked: false,
+        notify: true,
+        fail: false,
+        codes: [] as string[],
+        unlinked: 0,
+      };
+      useAccountSource({
+        async linked(chatId) {
+          if (state.fail) throw new Error("db down PRIVATE");
+          return state.linked && chatId === 501
+            ? { userId: "u1", notify: state.notify, name: "<Sara>" }
+            : null;
+        },
+        async link(code, chatId, username) {
+          state.codes.push(code + ":" + chatId + ":" + username);
+          if (code !== "good") return { ok: false };
+          state.linked = true;
+          return { ok: true, name: "<Sara>" };
+        },
+        async orders() {
+          return [];
+        },
+        async notify(_userId, on) {
+          state.notify = on;
+        },
+        async unlink() {
+          state.unlinked++;
+          state.linked = false;
+        },
+      });
+      try {
+        assert(isAccountData("me:home") && isAccountData("/start link_x"));
+        assert(!isAccountData("me:orders:u2") && !isAccountData("/start"));
+        const last = () => screens.at(-1)!;
+        const data = () =>
+          last()
+            .rows.flat()
+            .map((b) => b.callback_data ?? b.url);
+        await account(ctxFor(false) as never, "/start link_bad");
+        assert.match(last().text, /نامعتبر است یا منقضی/);
+        await account(ctxFor(false) as never, "/start link_good");
+        assert.deepEqual(state.codes, ["bad:501:cust", "good:501:cust"]);
+        assert.match(last().text, /حسابت وصل شد/);
+        assert.match(last().text, /&lt;Sara&gt;/, "name escaped");
+        assert(data().includes("me:orders") && data().includes("me:n:off"));
+        await account(ctxFor(true) as never, "me:n:off");
+        assert.equal(state.notify, false);
+        assert(data().includes("me:n:on"));
+        await account(ctxFor(true) as never, "me:orders");
+        assert.match(last().text, /هنوز سفارشی ثبت نکرده‌ای/);
+        await account(ctxFor(true) as never, "me:unlink");
+        assert.equal(state.unlinked, 0, "unlink asks first");
+        assert(data().includes("me:unlinkok"));
+        await account(ctxFor(true) as never, "me:unlinkok");
+        assert.equal(state.unlinked, 1);
+        assert.match(last().text, /اتصال قطع شد/);
+        assert(data().some((d) => /\/fa\/dashboard\/security/.test(String(d))));
+        // Unlinked chats only see how to link.
+        await account(ctxFor(true) as never, "me:n:on");
+        assert.equal(state.notify, false);
+        // Groups get nothing; a failing source shows a retry screen without details.
+        const count = screens.length;
+        await account(ctxFor(true, { id: -5, type: "supergroup" }) as never, "me:home");
+        assert.equal(screens.length, count);
+        state.fail = true;
+        await account(ctxFor(true) as never, "me:home");
+        assert.match(last().text, /در دسترس نیست/);
+        assert.doesNotMatch(last().text, /PRIVATE/);
+      } finally {
+        useAccountSource(defaultAccountSource);
+      }
+      console.log("PASS: customer account in the bot links, toggles, unlinks and fails safely");
+    }
+
     // 3c3) Telegram Premium: priced and on-request plans, never out-of-stock ones.
     {
       const { browse } = await import("../src/lib/telegram-catalog");
