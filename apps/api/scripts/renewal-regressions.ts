@@ -6,6 +6,8 @@ import { env } from "../src/config/env";
 import { signAccessToken } from "../src/lib/jwt";
 import { sendNextOrderEmail } from "../src/lib/mailer";
 import { prisma } from "../src/lib/prisma";
+import { sendCustomerNotifications } from "../src/telegram/customer-notify";
+import type { Telegram } from "telegraf";
 
 const day = 86400000;
 
@@ -270,8 +272,78 @@ async function main() {
     ).status,
     "SENT",
   );
+  // Every due customer gets the site notification, with or without a verified email.
+  const notified = new Set(
+    (
+      await prisma.userNotification.findMany({
+        where: { kind: "SUBSCRIPTION_RENEWAL" },
+        select: { key: true },
+      })
+    ).map(({ key }) => key),
+  );
+  const keyOf = (order: { items: { id: string }[] }) => "SUBSCRIPTION_RENEWAL:" + order.items[0].id;
+  for (const order of [good, legacy, noEmail, noVerification, revokedVerification, changedEmail])
+    assert(notified.has(keyOf(order)), "due reminder notified");
+  for (const order of [unknown, perpetual, unpaid, refunded, qa, soon, expired])
+    assert(!notified.has(keyOf(order)), "not due, no reminder");
+  assert.equal(notified.size, 6, "one reminder per item, even with two sweeps");
+
+  // Telegram copy: product, days left and a renew link to the customer's own order item.
+  const renewals2 = await import("../src/modules/orders/renewals");
+  const telegramOnlyItem = noVerification.items[0].id;
+  assert.equal(await renewals2.renewalReminderDetails(telegramOnlyItem, buyer.id, now), null);
+  assert.equal(
+    (await renewals2.renewalReminderDetails(telegramOnlyItem, unverified.id, now))?.orderId,
+    noVerification.id,
+  );
+  await prisma.telegramLink.createMany({
+    data: [
+      { userId: unverified.id, chatId: 7001n, linkedAt: new Date(0) },
+      { userId: other.id, chatId: 7002n, linkedAt: new Date(0) },
+    ],
+  });
+  const messages: { chatId: number; text: string; extra: unknown }[] = [];
+  const telegram = {
+    async sendMessage(chatId: number, text: string, extra: unknown) {
+      messages.push({ chatId, text, extra });
+      return {};
+    },
+  } as unknown as Telegram;
+  // The other linked customer gets the reminder for the order still due, and
+  // none for the order refunded after the reminder was queued.
+  assert.equal(await sendCustomerNotifications(telegram, now), 2);
+  assert.deepEqual(messages.map((m) => m.chatId).sort(), [7001, 7002]);
+  const otherReminder = JSON.stringify(messages.find((m) => m.chatId === 7002)!.extra);
+  assert(otherReminder.includes(changedEmail.id));
+  assert(!messages.some((m) => JSON.stringify(m.extra).includes(noEmail.id)));
+  const reminder = messages.find((m) => m.chatId === 7001)!;
+  assert.match(reminder.text, /یادآوری تمدید اشتراک/);
+  assert.match(reminder.text, /Renewal test · Monthly test/);
+  assert.match(reminder.text, /<b>[۰-۹]+ روز<\/b>/);
+  assert(!reminder.text.includes("RENEWAL-PRIVATE-DELIVERY"));
+  const buttons = JSON.stringify(reminder.extra);
+  assert.match(
+    buttons,
+    new RegExp(
+      `/fa/dashboard/orders/${noVerification.id}\\?[^"]*utm_campaign=bot-renewal[^"]*#renew-${telegramOnlyItem}`,
+    ),
+  );
+  assert.match(buttons, /"callback_data":"me:orders"/);
+  assert.match(buttons, /"style":"success"/);
+  assert(
+    (
+      await prisma.userNotification.findFirst({
+        where: { key: keyOf(noEmail) },
+      })
+    )?.telegramAt,
+    "stale reminder claimed, not retried",
+  );
+  assert.equal(await sendCustomerNotifications(telegram, now), 0, "sent once");
   console.log(
     "[PASS] subscription renewal estimates, owner-only responses, cart checks and deduplicated reminders",
+  );
+  console.log(
+    "[PASS] renewal reminders reach Telegram-only customers with a live, owner-only renew link",
   );
 }
 

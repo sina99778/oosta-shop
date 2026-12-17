@@ -207,7 +207,7 @@ async function main() {
   assert.equal(sent.length, 2);
   assert.equal(
     await prisma.userNotification.count({
-      where: { telegramAt: { not: null }, userId: { not: alice.id } },
+      where: { telegramAt: { not: null }, userId: { in: [bob.id, carol.id, dave.id] } },
     }),
     0,
   );

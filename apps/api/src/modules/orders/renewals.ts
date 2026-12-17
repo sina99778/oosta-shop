@@ -106,16 +106,49 @@ export function renewalEstimate(order: RenewalOrder, item: RenewalItem, now = ne
   return { estimatedEndAt, daysRemaining, planId };
 }
 
-function reminderDue(order: ReminderOrder, item: RenewalItem, now: Date) {
+/** The subscription ends within the reminder lead and can still be renewed. */
+function renewalDue(order: RenewalOrder, item: RenewalItem, now: Date) {
   const renewal = renewalEstimate(order, item, now);
-  return (
-    !!order.user.email &&
-    order.user.verifiedRecoveryEmail === order.user.email &&
-    !!renewal?.planId &&
+  return !!renewal?.planId &&
     (item.plan.durationDays ?? 0) > reminderLeadDays &&
     +renewal.estimatedEndAt > +now &&
     +renewal.estimatedEndAt - reminderLead <= +now
+    ? renewal
+    : null;
+}
+
+/** Email also needs a verified recovery email. */
+function reminderDue(order: ReminderOrder, item: RenewalItem, now: Date) {
+  return (
+    !!order.user.email &&
+    order.user.verifiedRecoveryEmail === order.user.email &&
+    !!renewalDue(order, item, now)
   );
+}
+
+/**
+ * Live details for a renewal reminder of the customer's own order item, or null
+ * when it is no longer due (refunded, renewed plan changed, already ended).
+ */
+export async function renewalReminderDetails(itemId: string, userId: string, now = new Date()) {
+  const item = await prisma.orderItem.findFirst({
+    where: { id: itemId, order: { userId } },
+    select: {
+      ...itemSelect,
+      product: { select: { type: true, isActive: true, name: true } },
+      order: { select: orderSelect },
+    },
+  });
+  const renewal = item && renewalDue(item.order, item, now);
+  if (!item || !renewal) return null;
+  return {
+    orderId: item.order.id,
+    itemId: item.id,
+    product: item.product.name,
+    plan: item.plan.label,
+    daysRemaining: renewal.daysRemaining,
+    estimatedEndAt: renewal.estimatedEndAt,
+  };
 }
 
 export async function assertRenewalCartPlan(
@@ -150,7 +183,7 @@ export async function queueRenewalReminders(now = new Date()) {
           AS "startAfter"
       ) due
       WHERE o."paymentStatus" = 'PAID'
-        AND u.role = 'USER' AND u."verifiedRecoveryEmail" = u.email
+        AND u.role = 'USER' AND u."suspendedAt" IS NULL
         AND p."isActive" AND p."durationDays" > ${reminderLeadDays}
         AND product."isActive" AND product.type <> 'GIFTCARD'
         AND i."planSnapshot" IS NOT NULL
@@ -165,8 +198,8 @@ export async function queueRenewalReminders(now = new Date()) {
           )
         )
         AND NOT EXISTS (
-          SELECT 1 FROM email_outbox e
-          WHERE e."orderId" = o.id AND e.kind = ${renewalEmailPrefix} || i.id
+          SELECT 1 FROM user_notifications n
+          WHERE n."userId" = o."userId" AND n.key = ${renewalEmailPrefix} || i.id
         )
         ${cursor ? Prisma.sql`AND i.id > ${cursor}` : Prisma.empty}
       ORDER BY i.id
@@ -178,23 +211,27 @@ export async function queueRenewalReminders(now = new Date()) {
       select: { ...itemSelect, order: { select: reminderOrderSelect } },
       orderBy: { id: "asc" },
     });
-    const jobs = items.flatMap((item) =>
+    // Every due reminder is a site notification (copied to a linked Telegram);
+    // email only goes to a verified recovery address.
+    const due = items.filter((item) => renewalDue(item.order, item, now));
+    const emails = due.flatMap((item) =>
       reminderDue(item.order, item, now) && item.order.user.email
         ? [{ item, to: item.order.user.email }]
         : [],
     );
-    if (jobs.length)
+    if (due.length)
       await prisma.$transaction(async (tx) => {
-        await tx.emailOutbox.createMany({
-          data: jobs.map(({ item, to }) => ({
-            orderId: item.order.id,
-            kind: renewalEmailPrefix + item.id,
-            to,
-            nextAt: now,
-          })),
-          skipDuplicates: true,
-        });
-        for (const { item } of jobs)
+        if (emails.length)
+          await tx.emailOutbox.createMany({
+            data: emails.map(({ item, to }) => ({
+              orderId: item.order.id,
+              kind: renewalEmailPrefix + item.id,
+              to,
+              nextAt: now,
+            })),
+            skipDuplicates: true,
+          });
+        for (const item of due)
           await addOrderNotification(
             tx,
             item.order.userId,

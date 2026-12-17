@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/use-api";
@@ -484,6 +484,14 @@ function SubscriptionRenewal({
       ? `About ${days} ${days === 1 ? "day" : "days"} remaining`
       : "Estimated subscription period ended";
 
+  // A reminder link (#renew-<item>) scrolls to this item's renewal once it renders.
+  useEffect(() => {
+    if (window.location.hash !== `#renew-${orderItemId}`) return;
+    document
+      .getElementById(`renew-${orderItemId}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [orderItemId]);
+
   async function addToCart() {
     if (!renewal.planId || !token || busy) return;
     setBusy(true);
@@ -504,7 +512,10 @@ function SubscriptionRenewal({
   }
 
   return (
-    <div className="mt-4 space-y-2 border-t border-border pt-3">
+    <div
+      id={`renew-${orderItemId}`}
+      className="mt-4 scroll-mt-24 space-y-2 border-t border-border pt-3"
+    >
       <div className={styles.factRow}>
         <div>
           <p className="text-sm font-semibold text-foreground">{remainingLabel}</p>
