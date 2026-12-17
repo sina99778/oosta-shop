@@ -38,7 +38,8 @@ import {
   availabilityLabel,
   availabilityOf,
   canBuyPlan,
-  dedupePlans,
+  purchaseChoices as dedupePlans,
+  purchaseKey,
   isStockedPlan,
   plansByAvailability,
 } from "@/lib/product-availability";
@@ -71,6 +72,8 @@ type ProductPricesPatch = {
     supplierStockUnconfirmed: boolean;
     supplierCheckoutEligible: boolean;
     supplierEmailRequired: boolean;
+    sellerTerms?: ProductDetail["plans"][number]["sellerTerms"];
+    equivalentOffer?: string;
   }>;
 };
 
@@ -176,7 +179,9 @@ export function ProductDetailView({
     ...product.galleryImageIds.map((id) => assetUrl(`/product-images/${id}`)),
   ];
   const showingCover = Boolean(primaryImage) && activeImage === 0;
-  const requestedPlan = product.plans.find((p) => p.id === requestedPlanId);
+  const requested = product.plans.find((p) => p.id === requestedPlanId);
+  const requestedPlan = requested && dedupePlans(plansByAvailability(product.plans), requestedPlanId)
+    .find((p) => purchaseKey(p) === purchaseKey(requested));
   const stocked = dedupePlans(plansByAvailability(product.plans), requestedPlanId).filter(
     isStockedPlan,
   );

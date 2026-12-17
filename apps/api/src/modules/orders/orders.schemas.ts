@@ -30,6 +30,7 @@ export const verifyPaymentSchema = z.object({
 export const listOrdersQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().max(80).optional(),
+  reference: z.string().regex(/^[a-z0-9]{8}$/i).optional(),
 });
 
 export const orderParamsSchema = z.object({

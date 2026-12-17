@@ -13,12 +13,13 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { splitDeliveryFields } from "@/lib/delivery-fields";
 import { CredentialField } from "@/components/credential-field";
 import { QueryError } from "@/components/query-error";
 import { AccountFrame } from "@/components/account-frame";
 import { orderStatusTone } from "@/components/dashboard-orders";
 import styles from "./account.module.css";
-import { purchasePlanLabel as planDisplayLabel, variantDescription } from "@/lib/product-variant";
+import { purchasePlanLabel as planDisplayLabel, purchaseTrustSummary, variantDescription } from "@/lib/product-variant";
 import { formatDate, formatPrice } from "@/lib/format";
 import { isApiProduct } from "@/lib/site-policies";
 import type { Locale } from "@/lib/i18n";
@@ -209,7 +210,9 @@ export function OrderDetail({
                       {item.quantity}
                       {item.plan.variant && (
                         <span className="mt-2 block text-xs leading-6">
-                          {variantDescription(item.plan.variant, locale === "fa", item.plan.label)}
+                          {item.plan.sellerTerms
+                            ? Object.values(purchaseTrustSummary(item.plan, locale)).join(" · ")
+                            : variantDescription(item.plan.variant, locale === "fa", item.plan.label)}
                         </span>
                       )}
                       {item.customerEmail && (
@@ -575,7 +578,7 @@ function DeliveryHelp({
       {item.credentials.some((c) => c.deliveryInstructions) && (
         <p>
           {fa
-            ? "برای دیدن جزئیات ورود، روی دکمهٔ نمایش کنار اطلاعات تکمیلی بزنید."
+            ? "برای نمایش یا کپی هر مورد، از دکمه‌های کنار آن استفاده کنید."
             : "Reveal the additional details below for login instructions."}
         </p>
       )}
@@ -620,6 +623,7 @@ function CredentialBlock({
   deliveryLabel?: string;
 }) {
   const d = dict.dashboard;
+  const fields = splitDeliveryFields(cred.deliveryInstructions);
   const labels = { reveal: d.reveal, hide: d.hide, copy: d.copy, copied: d.copied };
   return (
     <div className="space-y-2 rounded-lg border border-border p-3">
@@ -653,11 +657,17 @@ function CredentialBlock({
       {cred.giftCardCode && (
         <CredentialField label={d.fields.giftCardCode} value={cred.giftCardCode} {...labels} />
       )}
-      {cred.deliveryInstructions && (
+      {fields.key && (
+        <CredentialField multiline label={locale === "fa" ? "کلید تأیید دومرحله‌ای (2FA)" : "2FA setup key"} value={fields.key} {...labels} />
+      )}
+      {fields.recovery && (
+        <CredentialField multiline label={locale === "fa" ? "ایمیل بازیابی" : "Recovery email"} value={fields.recovery} {...labels} />
+      )}
+      {fields.notes && (
         <CredentialField
           multiline
           label={locale === "fa" ? "اطلاعات تکمیلی و راهنمای ورود" : "Additional details and login instructions"}
-          value={cred.deliveryInstructions}
+          value={fields.notes}
           {...labels}
         />
       )}

@@ -76,6 +76,7 @@ const unavailable = () =>
   new AppError(503, "SUPPLIER_PURCHASE_UNSUPPORTED", "Bounded supplier checkout is unavailable");
 const expired = () =>
   new AppError(409, "SUPPLIER_QUOTE_EXPIRED", "Request a new price before paying");
+import { sellerTerms } from "./seller-terms";
 function quoteDTO(q: SupplierCheckoutQuote) {
   return {
     id: q.id,
@@ -130,6 +131,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
       undefined,
       true,
     );
+    const terms = sellerTerms([selected.offer]);
     const methods = {
       online:
         !manualSupplier &&
@@ -175,9 +177,11 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
           },
           snapshot: {
             manualSupplier,
+            sellerTerms: terms,
             source: "SUPPLIER",
             label: plan.label,
             variant,
+            // Part of the fulfillment signature. Customer-facing duration lives in sellerTerms.
             durationDays: plan.durationDays,
           },
         },
@@ -185,6 +189,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
     });
     return {
       ...quoteDTO(saved),
+      sellerTerms: terms,
       methods,
       ...(manualSupplier ? { manualSupplier: true } : {}),
       fx: selected.fx,
@@ -903,7 +908,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
                 }),
           },
           items: {
-            create: items.map(({ line, plan }, index) => {
+            create: items.map(({ line, plan, quote }, index) => {
               const lineTotal = allocations[index];
               const variant = readVariant(plan.variant);
               const customerEmail =
@@ -917,7 +922,7 @@ export function createSupplierCheckout(registry: SupplierRegistry = new Map()) {
                 unitPrice: lineTotal.div(line.quantity).toDecimalPlaces(0),
                 lineTotal,
                 customerEmail,
-                planSnapshot: {
+                planSnapshot: quote ? quote.snapshot as Prisma.InputJsonValue : {
                   label: plan.label,
                   variant,
                   source: plan.source,

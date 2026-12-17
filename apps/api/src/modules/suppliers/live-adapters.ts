@@ -225,7 +225,7 @@ function formatCanbosoVerifyNote(verifyRaw: string | null | undefined): string |
   return "اطلاعات تکمیلی: " + trimmed;
 }
 
-function sanitizeOfferDeliveryDescription(description: string | null | undefined): string | null {
+export function sanitizeOfferDeliveryDescription(description: string | null | undefined): string | null {
   const trimmed = description?.trim();
   if (!trimmed) return null;
   const cleaned = trimmed

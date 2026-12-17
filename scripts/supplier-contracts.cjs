@@ -751,6 +751,13 @@ assert.equal(
 assert.equal(privateNote.deliveryGuide, null);
 const twoFactor = canboso2fa.credential.deliveryInstructions;
 assert.equal(customerDelivery(twoFactor).deliveryInstructions, twoFactor);
+const {splitDeliveryFields}=require("../apps/web/lib/delivery-fields.ts");
+const separated=splitDeliveryFields(twoFactor+"\nایمیل بازیابی: synthetic@example.invalid");
+assert.equal(separated.key,"SYNTHETIC2FASECRETEXAMPLE");
+assert.equal(separated.recovery,"synthetic@example.invalid");
+assert.match(separated.notes,/2fa.page/);
+assert.doesNotMatch(separated.notes,/SYNTHETIC2FASECRETEXAMPLE|synthetic@example/);
+assert.equal(splitDeliveryFields("unknown: ABC").notes,"unknown: ABC");
 const changed = customerDelivery(
   twoFactor + "\n\nراهنمای محصول:\nNew offer @OtherBot https://t.me/OtherBot",
 );

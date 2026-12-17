@@ -4,7 +4,7 @@ import type { PlanDetail } from "@/lib/types";
 import {
   availabilityLabel,
   availabilityOf,
-  dedupePlans,
+  purchaseChoices as dedupePlans,
   isStockedPlan,
   plansByAvailability,
 } from "@/lib/product-availability";
@@ -161,7 +161,7 @@ export function VariantSelector({
       return term?.[locale] ?? (fa ? "نیاز به تأیید" : "Confirm with support");
     }
     if (val === "LEGACY") return fa ? "مشخص نشده" : "Unspecified";
-    if (f === "plan" && /th\s*ng/i.test(val)) return planDisplayLabel(val, fa);
+    if (f === "plan") return planDisplayLabel(val, fa);
     if (f === "duration" && val === "confirm") return fa ? "تأیید با پشتیبانی" : "Confirm with support";
     if (f === "duration")
       return val === "unspecified"
@@ -179,7 +179,7 @@ export function VariantSelector({
         : `${Number(val.split(":")[1]).toLocaleString(fa ? "fa-IR" : "en-US")} ${fa ? "روز" : "days"} · ${val.startsWith("FULL:") ? (fa ? "پوشش کامل" : "Full coverage") : fa ? "مشکل ورود" : "Login only"}`;
     const translated: Record<string, string> = {
       ACCOUNT: fa ? "اکانت آماده" : "Ready account",
-      INVITE: fa ? "اینوایتی" : "Invitation",
+      INVITE: fa ? "دعوت‌نامه" : "Invitation",
       CODE: fa ? "کد فعال‌سازی" : "Redeem code",
       UPGRADE: fa ? "فعال‌سازی روی حساب" : "Account upgrade",
       PERSONAL: fa ? "اختصاصی" : "Individual",

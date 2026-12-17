@@ -6,7 +6,7 @@ import { authenticate } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError } from "../../utils/httpError";
 import { getPublicCartPlans, invalidateCatalogCache } from "../catalog/catalog.service";
-import { quote } from "../suppliers/suppliers.service";
+import { quote, sourceStates } from "../suppliers/suppliers.service";
 import type { SupplierCheckout } from "../suppliers/checkout";
 import { readVariant } from "../suppliers/variant";
 import { getPaymentConfig } from "./orders.service";
@@ -193,6 +193,7 @@ cartRouter.get("/", async (req, res) => {
   });
   res.setHeader("Cache-Control", "private, no-store");
   const available = await availablePlans(lines);
+  const sources = await sourceStates(lines.map((line) => line.plan));
   const items = await Promise.all(
       lines.map(async (line) => ({
         id: line.id,
@@ -216,6 +217,9 @@ cartRouter.get("/", async (req, res) => {
         image: line.plan.product.image,
         hasImage: Boolean(line.plan.product.imageMimeType),
         label: line.plan.label,
+        variant: readVariant(line.plan.variant),
+        durationDays: line.plan.durationDays,
+        sellerTerms: sources.get(line.planId)?.terms,
         ...(await preview(line, available)),
       })),
   );
@@ -565,6 +569,9 @@ cartRouter.post(
             id: item.id,
             product: item.plan.product.name,
             label: item.plan.label,
+            variant: readVariant(item.plan.variant),
+            durationDays: item.plan.durationDays,
+            sellerTerms: firm?.sellerTerms,
             quantity: item.quantity,
             unitAmount: unitPrice.toString(),
             supplier: item.plan.source === "SUPPLIER",

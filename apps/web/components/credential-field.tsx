@@ -54,10 +54,10 @@ export function CredentialField({
       <p id={labelId} className="text-xs font-semibold text-muted">
         {label}
       </p>
-      <div className="flex items-center gap-2">
+      <div className={multiline ? "flex flex-wrap items-center gap-2" : "flex items-center gap-2"}>
         <p
           aria-labelledby={labelId}
-          className={`min-w-0 flex-1 rounded-xl bg-surface px-3.5 py-3 text-sm ${multiline ? "whitespace-pre-wrap leading-7 [overflow-wrap:anywhere] [unicode-bidi:plaintext]" : "truncate font-mono"}`}
+          className={`min-w-0 flex-1 rounded-xl bg-surface px-3.5 py-3 text-sm ${multiline ? "basis-full whitespace-pre-wrap leading-7 [overflow-wrap:anywhere] [unicode-bidi:plaintext]" : "truncate font-mono"}`}
           dir={multiline ? "auto" : "ltr"}
         >
           {revealed ? value : "•".repeat(Math.min(value.length, 16))}

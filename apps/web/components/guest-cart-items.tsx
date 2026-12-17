@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { guestCartLifetime, removeGuestCartItem, useGuestCart } from "@/lib/guest-cart";
 import { formatDate, formatPrice } from "@/lib/format";
+import { CartTerms, type CartTermsData } from "./cart-terms";
 import { purchasePlanLabel as planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
 import type { IndicativePrice } from "@/lib/types";
@@ -21,6 +22,9 @@ type PublicPlan = {
   slug: string;
   image?: string | null;
   hasImage?: boolean;
+  variant?: CartTermsData["variant"];
+  sellerTerms?: CartTermsData["sellerTerms"];
+  durationDays?: number | null;
   label: string;
   availability: "LOCAL_STOCK" | "SUPPLIER_STOCK" | "OUT_OF_STOCK" | "ON_REQUEST";
   currency: string;
@@ -112,6 +116,7 @@ export function GuestCartItems({ locale, signedIn }: { locale: Locale; signedIn:
                     <p>
                       <bdi>{planDisplayLabel(plan.label, fa)}</bdi>
                     </p>
+                    <CartTerms plan={plan} fa={fa} />
                     {customerEmail && (
                       <p className="mt-1 text-xs text-muted">
                         {fa ? "ایمیل دعوت‌نامه: " : "Invite email: "}

@@ -93,6 +93,24 @@ export function dedupePlans(sorted: PlanDetail[], selectedId?: string | null): P
   return unique;
 }
 
+export function purchaseKey(p: PlanDetail) {
+
+    if (!p.equivalentOffer || !p.variant || !p.supplierCheckoutEligible || !p.indicativePrice || !isStockedPlan(p)) return p.id;
+    return JSON.stringify([p.equivalentOffer,p.label,p.durationDays,p.sellerTerms,
+      {...p.variant,plan:undefined},p.supplierEmailRequired,p.indicativePrice.currency]);
+}
+
+// Only collapse independently listed offers with matching catalog copy and purchase conditions.
+export function purchaseChoices(sorted: PlanDetail[], selectedId?: string | null) {
+  const best = new Map<string, PlanDetail>();
+  const key = purchaseKey;
+  for (const p of sorted) {
+    const k=key(p), previous=best.get(k);
+    if (!previous || planPrice(p)<planPrice(previous)) best.set(k,p);
+  }
+  return dedupePlans([...best.values()], selectedId);
+}
+
 export type CheckoutMethods = Pick<PaymentConfig, "online" | "digipay" | "paystar" | "cardToCard">;
 
 export function canBuyPlan(plan: PlanDetail, payment: CheckoutMethods | null | undefined) {

@@ -397,6 +397,18 @@ async function main() {
       },
     });
 
+  const guidePath = "/admin/suppliers/delivery-guides";
+  assert.equal((await call("GET",guidePath)).statusCode,403);
+  const review = await call("GET",guidePath,undefined,admin);
+  assert.equal(review.statusCode,200);
+  const entry = review.json().items.find((r:{source:string})=>r.source==="Synthetic fixture");
+  assert.ok(entry?.digest);
+  const draft = {digest:entry.digest,revision:null,guide:"برای ورود مشخصات را بررسی کنید."};
+  assert.equal((await call("POST",guidePath,draft)).statusCode,403);
+  assert.equal((await call("POST",guidePath,{...draft,guide:"<script>"},admin)).statusCode,400);
+  assert.equal((await call("POST",guidePath,draft,admin)).statusCode,200);
+  assert.equal((await call("POST",guidePath,draft,admin)).statusCode,409);
+  assert.equal((await call("GET",guidePath,undefined,admin)).json().items.find((r:{digest:string})=>r.digest===entry.digest).guide,draft.guide);
   const baselineStats = await getStats();
   // 1) Two supplier items (Canva + Framer) -> 1 invoice with discount -> 1 receipt -> partial fulfillment + partial refund
   const inquiryAttempt = await call("POST", "/cart/items", { planId: inquiryPlan.id });
@@ -509,12 +521,20 @@ async function main() {
     },
   });
   assert.equal(comboOrder.items.length, 2);
+  assert.ok(supplierInvoice.items.every((item: {sellerTerms?:unknown}) => item.sellerTerms));
+  for (const item of comboOrder.items) {
+    assert.deepEqual(item.planSnapshot, item.supplierCheckoutQuote?.snapshot);
+  }
   assert.equal(comboOrder.supplierFulfillments.length, 2);
   assert.ok(comboOrder.items.every((item) => item.supplierFulfillment?.orderItemId === item.id));
   assert.ok(
     comboOrder.items[0].lineTotal.add(comboOrder.items[1].lineTotal).eq(comboOrder.totalAmount),
   );
 
+  const ref = "/orders?reference="+comboOrderId.slice(-8);
+  assert.equal((await call("GET",ref)).json().orders[0].id, comboOrderId);
+  assert.equal((await call("GET",ref,undefined,other)).json().orders.length,0);
+  assert.equal((await call("GET","/orders?reference=invalid")).statusCode,400);
   // Authorization checks on order & receipt
   assert.equal((await call("GET", `/orders/${comboOrderId}`, undefined, other)).statusCode, 404);
   const proof = { mimetype: "image/png", buffer: Buffer.from("synthetic-receipt") };

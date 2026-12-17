@@ -1,4 +1,5 @@
 "use client";
+import { DeliveryGuides } from "./delivery-guides";
 import { SupplierQaPanel } from "./supplier-qa-panel";
 import { SupplierMappingReview } from "./supplier-mapping-review";
 import { SupplierAutoListing } from "./supplier-auto-listing";
@@ -48,6 +49,7 @@ export function AdminSuppliers({ locale }: { locale: string }) {
           </p>
         </div>
       </header>
+      {token && <DeliveryGuides token={token} />}
       {token && <SupplierAutoListing token={token} fa={fa} locale={locale} />}
       {token && <SupplierQaPanel token={token} fa={fa} locale={locale} />}
       {token && (

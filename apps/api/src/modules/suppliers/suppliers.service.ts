@@ -901,6 +901,7 @@ const staticCapabilities: ReadonlyMap<SupplierId, SupplierCapabilityLike> = new 
   ],
 ]);
 
+import { createHash as termsHash } from "node:crypto";
 import { sellerTerms } from "./seller-terms";
 
 export async function sourceStates(plans: SourcePlan[], includeIndicativePrice = false) {
@@ -914,6 +915,7 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
       stockUnconfirmed: boolean;
       checkoutEligible: boolean;
       emailRequired: boolean;
+      equivalentOffer?: string;
       terms: ReturnType<typeof sellerTerms>;
     }
   >();
@@ -940,6 +942,9 @@ export async function sourceStates(plans: SourcePlan[], includeIndicativePrice =
       if (stocked.length) stockedOffers.set(p.id, stocked);
     }
     result.set(p.id, {
+      equivalentOffer: offers.length === 1 && offers[0].offer.description?.trim()
+        ? termsHash("sha256").update(JSON.stringify([offers[0].offer.name, offers[0].offer.description, offers[0].offer.warranty.days])).digest("hex")
+        : undefined,
       terms: sellerTerms(offers.length ? offers.map(({ offer }) => offer) : reviewed),
       inStock: offers.length > 0,
       availableStock: Math.max(0, ...offers.map((x) => x.offer.stock ?? 0)),

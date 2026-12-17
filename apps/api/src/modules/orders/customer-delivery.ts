@@ -35,16 +35,34 @@ function privateDetails(notes: string | null) {
 
 // Only the catalog section is public copy. Never put free-form account data in a guide.
 // Match the sanitized text saved at purchase, including for previously delivered orders.
-export function customerDelivery(notes: string | null) {
-  if (!notes) return { deliveryInstructions: null, deliveryGuide: null };
+export const guidePrefix = "delivery-guide:";
+export function guideKey(description: string) {
+  return createHash("sha256").update(description.trim()).digest("hex");
+}
+export function defaultGuide(key: string) {
+  return guides[key] ?? null;
+}
+
+export function noteKey(notes: string | null) {
+  if (!notes) return null;
   const at = notes.startsWith(header) ? 0 : notes.lastIndexOf("\n\n" + header);
-  if (at < 0) return { deliveryInstructions: privateDetails(notes), deliveryGuide: null };
+  if (at < 0) return null;
   const start = at === 0 ? header.length : at + 2 + header.length;
-  const description = notes.slice(start, notes.endsWith(apiFooter) ? -apiFooter.length : undefined);
-  const digest = createHash("sha256").update(description.trim()).digest("hex");
+  return {
+    at,
+    digest: guideKey(notes.slice(start, notes.endsWith(apiFooter) ? -apiFooter.length : undefined)),
+  };
+}
+
+export function customerDelivery(notes: string | null, overrides?: Map<string, string>) {
+  if (!notes) return { deliveryInstructions: null, deliveryGuide: null };
+  const key = noteKey(notes);
+  if (!key) return { deliveryInstructions: privateDetails(notes), deliveryGuide: null };
+  const { at, digest } = key;
   return {
     deliveryInstructions: privateDetails(notes.slice(0, at)),
     deliveryGuide:
+      overrides?.get(digest) ??
       guides[digest] ??
       "راهنمای فارسی این نسخه هنوز آماده نیست. پیش از فعال‌سازی، از پشتیبانی همین سفارش راهنمایی بگیرید.",
   };
