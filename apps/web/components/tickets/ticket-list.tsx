@@ -53,20 +53,20 @@ export function TicketList({
   );
   const [body, setBody] = useState("");
   const [image, setImage] = useState<File | null>(null);
-  // The newest 50 orders are enough to pick from; an older order stays named in the subject.
+  // Resolve deep links against the entire authenticated history, not just its first page.
   const { data: orderData } = useApi<{ orders: OrderSummary[] }>(
-    token ? "/orders?limit=50" : null,
+    token ? (orderRef ? "/orders?limit=50&reference=" + encodeURIComponent(orderRef) : "/orders?limit=50") : null,
     token ?? undefined,
   );
   const orders = orderData?.orders ?? [];
   const [orderChoice, setOrderChoice] = useState<string | null>(null);
   const orderId =
-    orderChoice ?? (orderRef ? (orders.find((o) => o.id.endsWith(orderRef))?.id ?? "") : "");
+    orderChoice ?? (orderRef && orders.length === 1 && orders[0].id.endsWith(orderRef) ? orders[0].id : "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const sending = useRef(false);
   const imageError = ticketImageError(image, fa);
-  const ready = Boolean(subject.trim() && (body.trim() || image) && !imageError);
+  const ready = Boolean((!orderRef || orderId) && subject.trim() && (body.trim() || image) && !imageError);
   const visibleTickets = data?.tickets.filter(
     (ticket) => filter === "ALL" || ticket.status === filter,
   );
@@ -219,6 +219,9 @@ export function TicketList({
                 required
               />
             </label>
+            {orderRef && !orderId && orderData && (
+              <p role="alert">{orders.length ? (fa ? "سفارش موردنظر را انتخاب کنید." : "Choose the order.") : (fa ? "این سفارش در حسابتان پیدا نشد. از صفحهٔ سفارش دوباره وارد پشتیبانی شوید." : "Order not found in your account.")}</p>
+            )}
             {orders.length > 0 && (
               <label className="grid gap-2 text-sm font-medium">
                 <span>{fa ? "سفارش مرتبط (اختیاری)" : "Related order (optional)"}</span>
@@ -228,7 +231,7 @@ export function TicketList({
                   onChange={(event) => setOrderChoice(event.target.value)}
                   disabled={busy}
                 >
-                  <option value="">{fa ? "بدون سفارش" : "No order"}</option>
+                  <option value="" disabled={Boolean(orderRef)}>{orderRef ? (fa ? "انتخاب سفارش" : "Select order") : (fa ? "بدون سفارش" : "No order")}</option>
                   {orders.map((order) => (
                     <option key={order.id} value={order.id}>
                       {`#${order.id.slice(-8)}${order.firstProductName ? ` · ${order.firstProductName}` : ""} · ${formatDate(order.createdAt, locale)}`}

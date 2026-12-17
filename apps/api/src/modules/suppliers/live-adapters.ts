@@ -225,11 +225,12 @@ function formatCanbosoVerifyNote(verifyRaw: string | null | undefined): string |
   return "اطلاعات تکمیلی: " + trimmed;
 }
 
-function sanitizeOfferDeliveryDescription(description: string | null | undefined): string | null {
+export function sanitizeOfferDeliveryDescription(description: string | null | undefined): string | null {
   const trimmed = description?.trim();
   if (!trimmed) return null;
   const cleaned = trimmed
     .split(/\r?\n/)
+    .map((line) => line.replace(/\s*access the bot now:\s*https?:\/\/t\.me\/\w*bot\s*$/i, ""))
     .filter(
       (line) =>
         !/click\s+support|support\s*·.*(?:in\s+the\s+bot|send\s+the\s+order\s+code)|in\s+the\s+bot|@(?:premikeybot|shop_cron\w+|\w*bot)\b|https?:\/\/t\.me\/\w*bot\b|enter\s+quantity\s+to\s+buy|^\s*(?:💰\s*price|📦\s*stock|📊\s*sold)\s*:/i.test(
@@ -363,18 +364,26 @@ export function canbosoResult(
     },
   };
 }
-function canbosoSlotCredential(orderCode: string, customerEmail: string) {
+function canbosoSlotCredential(
+  orderCode: string,
+  customerEmail: string,
+  offerDescription?: string,
+) {
   return {
     type: "ACCOUNT" as const,
     accountEmail: customerEmail,
     accountPassword: "",
-    deliveryInstructions: `سفارش دعوت‌نامهٔ شما برای ایمیل ${customerEmail} تکمیل شد (کد پیگیری: ${orderCode}). در صورت ندیدن دعوت‌نامه، پوشهٔ Spam را هم بررسی کنید.`,
+    deliveryInstructions: mergeDeliveryNotes(
+      `سفارش دعوت‌نامهٔ شما برای ایمیل ${customerEmail} تکمیل شد (کد پیگیری: ${orderCode}). در صورت ندیدن دعوت‌نامه، پوشهٔ Spam را هم بررسی کنید.`,
+      offerDescription,
+    ),
   };
 }
 export function canbosoSlotResult(
   raw: unknown,
   input: { reference: string; externalId: string },
   customerEmail: string,
+  offerDescription?: string,
 ) {
   const data = z
     .object({
@@ -400,7 +409,7 @@ export function canbosoSlotResult(
   return {
     state: "COMPLETE" as const,
     ...paid,
-    credential: canbosoSlotCredential(data.order.orderCode, customerEmail),
+    credential: canbosoSlotCredential(data.order.orderCode, customerEmail, offerDescription),
   };
 }
 export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): SupplierAdapter {
@@ -510,7 +519,7 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
         );
         await retain(input.reference, raw, offerDescription);
         return inviteEmail
-          ? canbosoSlotResult(raw, identity, inviteEmail)
+          ? canbosoSlotResult(raw, identity, inviteEmail, offerDescription)
           : canbosoResult(
               raw,
               identity,
@@ -539,6 +548,7 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
                   saved.data.upstreamResponse,
                   { reference: input.reference, externalId: input.externalId },
                   inviteEmail,
+                  saved.data.offerDescription,
                 )
               : null;
             if (parsed?.state === "COMPLETE") return parsed;
@@ -582,7 +592,11 @@ export function walletAdapter(supplier: LiveSupplier, autoLiveWallet = false): S
             return {
               state: "COMPLETE" as const,
               ...base,
-              credential: canbosoSlotCredential(row.orderCode, inviteEmail),
+              credential: canbosoSlotCredential(
+                row.orderCode,
+                inviteEmail,
+                saved.success ? saved.data.offerDescription : undefined,
+              ),
             };
           }
           const deliveryType =

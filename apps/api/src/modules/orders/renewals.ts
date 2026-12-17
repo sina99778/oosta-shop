@@ -53,7 +53,8 @@ function asObject(value: Prisma.JsonValue | null) {
 export function renewalEstimate(order: RenewalOrder, item: RenewalItem, now = new Date()) {
   const metadata = asObject(order.paymentMetadata);
   const snapshot = asObject(item.planSnapshot);
-  const duration = snapshot?.durationDays;
+  const terms = asObject(snapshot?.sellerTerms ?? null);
+  const duration = terms ? asObject(terms.duration ?? null)?.days : snapshot?.durationDays;
   if (
     order.user.role !== "USER" ||
     order.paymentStatus !== "PAID" ||

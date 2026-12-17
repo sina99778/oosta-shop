@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const test = require("node:test");
 const { getOffer, csvCell } = require("../apps/web/lib/ai-guide.ts");
 test("Quotes expire, normalize tomans, never turn an annual offer into monthly checkout", () => {
@@ -18,6 +19,12 @@ test("Quotes expire, normalize tomans, never turn an annual offer into monthly c
     150,
   );
   assert.equal(csvCell(" =1+1")[1], "'");
+});
+test("A leading dash in a Next build ID is data on both rollout paths", () => {
+  const script = fs.readFileSync(require.resolve("../deploy/ops/roll.sh"), "utf8");
+  const checks = script.split("\n").filter(line => line.includes('grep -Fq') && line.includes('"$build"'));
+  assert.equal(checks.length, 3);
+  for (const line of checks) assert(line.includes('grep -Fq -- "$build"'));
 });
 test("Legacy references go directly to canonical pages", async () => {
   const rules = await require("../apps/web/next.config.ts").default.redirects();

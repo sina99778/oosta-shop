@@ -1,3 +1,4 @@
+import { customerDelivery, noteKey, guidePrefix } from "./customer-delivery";
 import { readVariant } from "../suppliers/variant";
 // Orders + the instant-delivery engine.
 //
@@ -77,7 +78,7 @@ async function cardToCardInfo() {
   return { number: gw.cardNumber, holder: gw.cardHolder, bank: gw.cardBank };
 }
 
-function credentialOf(item: FulfilledItem) {
+function credentialOf(item: FulfilledItem, supplier: boolean, guides:Map<string,string>) {
   return {
     id: item.id,
     type: item.type,
@@ -85,11 +86,20 @@ function credentialOf(item: FulfilledItem) {
     accountPassword: item.accountPassword,
     licenseKey: item.licenseKey,
     giftCardCode: item.giftCardCode,
-    deliveryInstructions: item.deliveryInstructions,
+    ...(supplier ? customerDelivery(item.deliveryInstructions, guides) : { deliveryInstructions: item.deliveryInstructions }),
   };
 }
 
 async function serializeOrderDetail(order: OrderWithItems) {
+  const keys = new Set<string>();
+  for (const line of order.items) if (line.supplierFulfillment) {
+    for (const unit of line.fulfilledItems) {
+      const key = noteKey(unit.deliveryInstructions);
+      if (key) keys.add(guidePrefix + key.digest);
+    }
+  }
+  const overrides = keys.size ? await prisma.siteSetting.findMany({where:{key:{in:[...keys]}}}) : [];
+  const guides = new Map(overrides.map(row => [row.key.slice(guidePrefix.length), row.value]));
   const paid = order.paymentStatus === "PAID";
   const invoice = order.bluInvoiceKey ? readBluInvoice(order.paymentMetadata) : null;
   const manual = readManualSupplier(order.paymentMetadata);
@@ -175,7 +185,9 @@ async function serializeOrderDetail(order: OrderWithItems) {
         deliveryStatus,
         renewal: renewalEstimate(order, item, now),
         // The account vault: delivered credentials, exposed only for paid/delivered items.
-        credentials: delivered ? item.fulfilledItems.map(credentialOf) : [],
+        credentials: delivered
+          ? item.fulfilledItems.map((unit) => credentialOf(unit, Boolean(item.supplierFulfillment), guides))
+          : [],
       };
     }),
     // Card-to-card receipts the buyer uploaded (metadata only — image fetched separately).
@@ -221,6 +233,9 @@ async function serializeOrderDetail(order: OrderWithItems) {
   };
 }
 
+import { z } from "zod";
+const localized = z.object({fa:z.string(),en:z.string()});
+const storedTerms = z.object({duration:localized.nullable(),warranty:localized,note:localized.nullable()});
 function savedPlan(value: Prisma.JsonValue | null) {
   if (
     !value ||
@@ -231,6 +246,7 @@ function savedPlan(value: Prisma.JsonValue | null) {
     return null;
   return {
     label: value.label,
+    sellerTerms: storedTerms.safeParse(value.sellerTerms).data,
     variant: readVariant(value.variant),
     durationDays: typeof value.durationDays === "number" ? value.durationDays : null,
   };
@@ -969,7 +985,7 @@ function decodeOrderCursor(cursor: string | undefined) {
 // so a page stays stable while new orders arrive. Status counts cover every order.
 export async function listOrders(
   userId: string,
-  page: { limit?: number; cursor?: string } = {},
+  page: { limit?: number; cursor?: string; reference?: string } = {},
 ) {
   const limit = Math.min(Math.max(1, page.limit ?? 50), ORDER_HISTORY_MAX_PAGE);
   const after = decodeOrderCursor(page.cursor);
@@ -982,6 +998,7 @@ export async function listOrders(
         ],
       }
     : { userId };
+  if (page.reference) where.id = { endsWith: page.reference };
   const [rows, statusRows] = await Promise.all([
     prisma.order.findMany({
     where,

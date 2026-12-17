@@ -4,6 +4,26 @@ const assert = require("node:assert/strict"),
   Module = require("node:module");
 process.env.TSX_TSCONFIG_PATH = path.resolve(__dirname, "../apps/web/tsconfig.json");
 require("tsx/cjs");
+{
+ const {purchasePlanLabel,planTrustSummary} = require("../apps/web/lib/product-variant.ts");
+ const fieldSource=require("node:fs").readFileSync(path.resolve(__dirname,"../apps/web/components/credential-field.tsx"),"utf8");
+ assert.match(fieldSource,/grid min-w-0 grid-cols-1/);
+ const {purchaseChoices}=require("../apps/web/lib/product-availability.ts");
+ const base={equivalentOffer:"matched",label:"CapCut",source:"SUPPLIER",availability:"SUPPLIER_STOCK",supplierCheckoutEligible:true,variant:{plan:"CapCut",access:"PERSONAL",warranty:{kind:"NONE",days:0,coverage:"NONE"}}};
+ const cheap={...base,id:"cheap",indicativePrice:{amount:50,currency:"IRR"}};
+ const expensive={...base,id:"expensive",variant:{...base.variant,plan:"CapCut Pro"},indicativePrice:{amount:100,currency:"IRR"}};
+ assert.deepEqual(purchaseChoices([expensive,cheap]).map(p=>p.id),["cheap"]);
+ assert.equal(purchaseChoices([{...expensive,equivalentOffer:"different"},cheap]).length,2);
+ const {sellerTerms}=require("../apps/api/src/modules/suppliers/seller-terms.ts");
+ const terms=sellerTerms([{name:"CAPCUT PRO PERSONAL 30 Days full warranty",description:"Pro package warranty is provided, but issues related to login or functionality are not covered.",warranty:{days:0}}]);
+ assert.match(terms.warranty.fa,/اشتراک/);
+ const loginHour = sellerTerms([{name:"ChatGPT Plus 1M",description:"Login check warranty for 1 hour",warranty:{days:0}}]);
+ assert.match(loginHour.note.fa,/یک ساعت/);
+ const activation = sellerTerms([{name:"Coupon",description:"A credit or debit card is required for activation.",warranty:{days:0}}]);
+ assert.match(activation.note.fa,/پرداخت/);
+ assert.match(planTrustSummary({sellerTerms:terms},"fa").warranty,/ورود/);
+ assert.doesNotMatch(purchasePlanLabel("(AUTO ADD) CHAT GPT BUSINESS SLOT X2 QUOTA PIX",true),/AUTO ADD|CHAT GPT|QUOTA|PIX/);
+}
 require.extensions[".css"] = (m) => {
   m.exports = {};
 };

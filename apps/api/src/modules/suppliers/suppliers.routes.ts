@@ -1,3 +1,4 @@
+import { deliveryGuides } from "./delivery-guides";
 import * as qa from "./supplier-qa.service";
 import { Router } from "express";
 import { z } from "zod";
@@ -24,6 +25,7 @@ import {
   supplierAmount,
 } from "./manual-admin";
 export const supplierAdminRouter = Router();
+supplierAdminRouter.use("/delivery-guides",deliveryGuides);
 supplierAdminRouter.use("/manual", (req, _res, next) => {
   if (req.authMethod === "api-key")
     throw new AppError(403, "FORBIDDEN", "Administrator session required");

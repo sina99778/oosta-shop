@@ -292,6 +292,7 @@
   text-align: start;
 }
 .navBadge {
+  position: relative;
   min-width: 1.35rem;
   padding-inline: 0.35rem;
   border-radius: 999px;
@@ -417,6 +418,8 @@
   font-size: 1.15rem;
 }
 .vaultCard {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border-color: color-mix(in srgb, var(--c-primary) 26%, var(--c-border));
   background: linear-gradient(
     to bottom,

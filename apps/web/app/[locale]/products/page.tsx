@@ -1,3 +1,4 @@
+import { SubscriptionGuide } from "@/components/subscription-guide";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
@@ -27,10 +28,10 @@ async function catalogIdentity(filters: CatalogParams, title: string, locale: st
     return {
       path: AI_CATEGORY_PATH,
       title: locale === "fa"
-        ? "خرید اکانت هوش مصنوعی | قیمت ChatGPT، جمنای و Claude"
+        ? "خرید اکانت هوش مصنوعی | مقایسه قیمت و مدت اشتراک"
         : "AI subscriptions | ChatGPT, Gemini and Claude plans",
       description: locale === "fa"
-        ? "برای خرید اکانت هوش مصنوعی، قیمت و موجودی اشتراک‌های چت جی‌پی‌تی، Gemini و Claude را مقایسه کنید. نوع حساب، مدت و روش تحویل را در صفحهٔ هر ابزار ببینید."
+        ? "برای برنامه‌نویسی، تولید محتوا یا پژوهش کدام اشتراک مناسب‌تر است؟ قیمت ChatGPT، جمنای و کلود را به تومان مقایسه کنید و روش تحویل هر پلن را ببینید."
         : "Compare AI subscription prices and availability for ChatGPT, Gemini and Claude. Check the account type, duration and delivery details for each plan.",
     };
   }
@@ -97,6 +98,7 @@ export default async function ProductsPage({
           styleVariant="bento"
         />
       </Suspense>
+      {locale === "fa" && identity.path === AI_CATEGORY_PATH && <SubscriptionGuide topic="collection" />}
     </>
   );
 }

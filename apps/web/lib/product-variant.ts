@@ -105,7 +105,17 @@ export function requiresDurationCheck(plan: {label?:string; durationDays?:number
 
 export function purchasePlanLabel(label: string, fa: boolean): string {
   label = label.replace(unclearTerm, "");
-  if (fa) label = label.replace(/\bChatGpt\b/g,"ChatGPT")
+  if (fa) label = label.replace(/\bchat\s*gpt\b/gi,"ChatGPT")
+    .replace(/\(\s*auto add\s*\)|\b(?:pix|sale)\b/gi, "")
+    .replace(/\bbusiness\b/gi,"Business")
+    .replace(/\bcapcut pro\b/gi,"CapCut Pro")
+    .replace(/\bx(\d+)\s*quota\b/gi,"با سهمیهٔ $1 برابر")
+    .replace(/\bquota\b/gi,"سهمیه")
+    .replace(/\bx2\b/gi,"با سهمیهٔ ۲ برابر")
+    .replace(/\(old x5\)\s*in-app/gi,"(خرید درون‌برنامه‌ای)")
+    .replace(/\bch nh ch\b/gi,"")
+    .replace(/\b1 N m\b/g,"۱ ساله")
+    .replace(/\b30TB\b/gi,"۳۰ ترابایت")
     .replace(/\b(\d+)\s+th\s*ng\b/gi, "$1 month");
   if (fa) label = label.replace(/(?<!\bno\s)(?<!\bnot\s)\b(?:needs?\s+card|card\s+(?:needed|required))\b/gi,"نیاز به کارت")
     .replace(/\b(\d+)\s*h\s*hold\b/gi,"انتظار $1 ساعته")
@@ -193,7 +203,8 @@ export function oostaLoginWarrantyLabel(fa: boolean): string {
 /** Build scannable warranty, delivery, and access rows for the buy box. */
 export function purchaseTrustSummary(...args: Parameters<typeof planTrustSummary>) {
   const [plan, locale, options] = args;
-  return planTrustSummary(plan, locale, { ...options, confirmDuration: requiresDurationCheck(plan) });
+  const summary = planTrustSummary(plan, locale, { ...options, confirmDuration: requiresDurationCheck(plan) });
+  return { ...summary, delivery: summary.delivery.replace("اینوایتی", "دعوت‌نامه") };
 }
 
 export function planTrustSummary(

@@ -8,6 +8,12 @@ process.env.TSX_TSCONFIG_PATH = require("node:path").resolve(
 require("tsx/cjs");
 const React = require("react"),
   { renderToStaticMarkup } = require("react-dom/server");
+// Keep the absolutely positioned screen-reader label inside the scrollable inbox badge.
+const accountCss = require("node:fs").readFileSync(
+  require.resolve("../apps/web/components/account.module.css"),
+  "utf8",
+);
+assert.match(accountCss, /\.navBadge\s*\{[^}]*position:\s*relative/);
 let policyEnabled = false;
 let realStock = false;
 const load = Module._load;

@@ -114,14 +114,14 @@ replace_primary(){
 cmp "$site" "$tmp/original"
 build=$(docker exec oosta-next-web cat "$static/../BUILD_ID")
 trap - EXIT
-if ! switch "$tmp/bridge" || ! public || ! grep -Fq "$build" "$tmp/live"; then
+if ! switch "$tmp/bridge" || ! public || ! grep -Fq -- "$build" "$tmp/live"; then
   switch "$tmp/original" && public && stop_next
   exit 1
 fi
 echo "Serving verified replica"
 docker tag "$api" oosta-api
 docker tag "$web" oosta-web
-if ! replace_primary || ! grep -Fq "$build" "$tmp/product"; then
+if ! replace_primary || ! grep -Fq -- "$build" "$tmp/product"; then
   echo "Restoring primary while traffic stays on replica" >&2
   for part in api web; do docker tag "oosta-$part:before-$(basename "$new")" "oosta-$part"; done
   cd "$old"
@@ -131,7 +131,7 @@ if ! replace_primary || ! grep -Fq "$build" "$tmp/product"; then
   stop_next
   exit 1
 fi
-if ! switch "$tmp/original" || ! public || ! grep -Fq "$build" "$tmp/live"; then
+if ! switch "$tmp/original" || ! public || ! grep -Fq -- "$build" "$tmp/live"; then
   switch "$tmp/bridge"
   echo "Replica retained for investigation" >&2
   exit 1

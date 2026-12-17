@@ -47,6 +47,7 @@ export type ProductSummary = {
 };
 
 export type PlanDetail = {
+  equivalentOffer?: string;
   sellerTerms?: import("./product-variant").SellerTerms;
   id: string;
   label: string;
@@ -278,6 +279,7 @@ export type Credential = {
   licenseKey: string | null;
   giftCardCode: string | null;
   deliveryInstructions?: string | null;
+  deliveryGuide?: string | null;
 };
 
 export type OrderItemDetail = {
@@ -286,6 +288,7 @@ export type OrderItemDetail = {
   plan: {
     id: string;
     label: string;
+    sellerTerms?: import("./product-variant").SellerTerms;
     variant?: ProductVariant | null;
     durationDays?: number | null;
   };

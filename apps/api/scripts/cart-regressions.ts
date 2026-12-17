@@ -398,6 +398,8 @@ async function main() {
       image: null,
       hasImage: false,
       label: plans[0].label,
+      variant: null,
+      durationDays: plans[0].durationDays,
       availability: "LOCAL_STOCK",
       currency: plans[0].currency,
       amount: 2000000,

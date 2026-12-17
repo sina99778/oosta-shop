@@ -188,6 +188,9 @@ async function main() {
   product.name = "</script><script>unsafe()</script>";
   assert(!(await graphs()).html.includes("</script><script>unsafe()"));
   product.slug = "chatgpt";
+  assert.match((await graphs()).html, /حساب آماده بگیرم یا دعوت‌نامه/);
+  assert.match((await graphs()).html, /href="\/fa\/products\/gemini"/);
+  assert.doesNotMatch((await graphs("en")).html, /حساب آماده بگیرم یا دعوت‌نامه/);
   assert.match((await graphs()).html, /href="\/fa\/blog\/buy-chatgpt-plus-iran"/);
   product.slug = "claude-api";
   assert.equal((await page.generateMetadata(props)).description, product.metaDescription);

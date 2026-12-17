@@ -9,7 +9,9 @@ assert.deepEqual(aiMetadata.map((item) => item.slug), ["chatgpt", "gemini"]);
 assert.match(aiMetadata[0].metaTitle, /خرید جیپیتی/);
 assert.match(aiMetadata[1].metaTitle, /خرید جمنای/);
 assert.deepEqual(searchMetadata.map((item) => item.slug), ["lovable", "antigravity", "runway"]);
-for (const item of [...searchMetadata, ...aiMetadata]) {
+const campaign = require("./product-content-batch2/search-metadata-20261217.fa.json");
+assert.deepEqual(campaign.map(x => x.slug), ["chatgpt", "gemini", "duolingo", "lovable", "antigravity"]);
+for (const item of [...searchMetadata, ...aiMetadata, ...campaign]) {
   assert.deepEqual(Object.keys(item).sort(), ["metaDescription", "metaTitle", "previousTitle", "slug"]);
   assert(item.metaTitle.includes("خرید") && item.metaTitle.toLowerCase().includes(item.slug));
   assert(item.metaTitle !== item.previousTitle && item.metaTitle.length <= 55);

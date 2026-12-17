@@ -14,6 +14,7 @@ import { trackStorefrontStep } from "@/lib/storefront-metrics";
 import { formatDate, formatPrice } from "@/lib/format";
 import { apiErrorMessage } from "@/lib/api-error-message";
 import { normalizeCellInput } from "@/lib/iran-phone";
+import { CartTerms, type CartTermsData } from "./cart-terms";
 import { purchasePlanLabel as planDisplayLabel } from "@/lib/product-variant";
 import type { Locale } from "@/lib/i18n";
 import type { CreateOrderResponse, PaymentMethod, WelcomeGift } from "@/lib/types";
@@ -47,6 +48,9 @@ type Line = {
   slug: string;
   image?: string | null;
   hasImage?: boolean;
+  variant?: CartTermsData["variant"];
+  sellerTerms?: CartTermsData["sellerTerms"];
+  durationDays?: number | null;
   label: string;
   notice: Notice;
   currency: string;
@@ -72,6 +76,9 @@ type Invoice = {
   items: {
     id: string;
     product: string;
+    variant?: CartTermsData["variant"];
+    sellerTerms?: CartTermsData["sellerTerms"];
+    durationDays?: number | null;
     label: string;
     quantity?: number;
     unitAmount?: string;
@@ -533,7 +540,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                         }
                       />
                       <div className={styles.lineInfo}>
-                        <Link href={`/${locale}/products/${line.slug}`}>
+                        <Link href={`/${locale}/products/${line.slug}?plan=${encodeURIComponent(line.planId ?? "")}`}>
                           <bdi>{line.product}</bdi>
                         </Link>
                         <p>
@@ -544,6 +551,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                             </span>
                           )}
                         </p>
+                        <CartTerms plan={line} fa={fa} />
                         {line.customerEmail && (
                           <p className="mt-1 text-xs text-muted">
                             {fa ? "ایمیل دعوت‌نامه: " : "Invite email: "}
@@ -627,7 +635,7 @@ export function ShoppingCart({ locale }: { locale: Locale }) {
                         {line.notice === "UNAVAILABLE" && (
                           <Link
                             className={styles.textLink}
-                            href={`/${locale}/products/${line.slug}`}
+                            href={`/${locale}/products/${line.slug}?plan=${encodeURIComponent(line.planId ?? "")}`}
                           >
                             {fa ? "انتخاب پلن دیگر" : "Choose another plan"}
                           </Link>
@@ -1031,6 +1039,7 @@ function CartReviewForm({ locale, id, extraIds, token }: CartReviewProps & { tok
                         </span>
                       )}
                     </p>
+                    <CartTerms plan={item} fa={fa} />
                     {item.customerEmail && (
                       <p className="mt-1 text-xs text-muted">
                         {fa ? "ایمیل دعوت‌نامه: " : "Invite email: "}

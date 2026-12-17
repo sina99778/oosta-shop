@@ -9,7 +9,7 @@ import { absoluteUrl, localizedPageMetadata, organizationJsonLd, safeJsonLd } fr
 
 const path = "/currency-payment";
 const serviceTitle = {
-  fa: "پرداخت ارزی سایت‌های خارجی | محاسبه هزینه دلار و یورو",
+  fa: "پرداخت ارزی سایت‌های خارجی | محاسبه کارمزد و مبلغ تومانی",
   en: "International payments | USD and EUR cost calculator",
 };
 
@@ -22,7 +22,7 @@ export async function generateMetadata({
   if (!isLocale(locale)) return {};
   const fa = locale === "fa";
   return localizedPageMetadata(locale, path, serviceTitle[locale], fa
-    ? "برای پرداخت ارزی در سایت‌های خارجی، مبلغ دلاری یا یورویی را وارد کنید تا کارمزد و هزینه به تومان را ببینید. پیش از پرداخت، امکان انجام سفارش را با اوستا بررسی کنید."
+    ? "پرداخت دلاری یا یورویی شما چقدر تمام می‌شود؟ مبلغ فاکتور خارجی را وارد کنید تا نرخ تبدیل، کارمزد اوستا و هزینهٔ کل به تومان را پیش از سفارش ببینید."
     : "Estimate USD or EUR payments in tomans, including fees. Check the request with Oosta support before paying a custom invoice.");
 }
 
