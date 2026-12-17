@@ -197,6 +197,9 @@ async function main() {
     [1002, 1002],
   );
   assert.match(sent[0]!.text, /سفارشت تحویل شد &lt;b&gt;/, "escaped");
+  assert.ok(
+    sent[0]!.text.includes("TG product") && sent[0]!.text.includes(aliceOrder.id.slice(-8)),
+  );
   const button = JSON.stringify(sent[0]!.extra);
   assert.match(button, new RegExp(`/fa/dashboard/orders/${aliceOrder.id}`));
   assert.match(button, /utm_campaign=bot-notify/);
@@ -229,7 +232,16 @@ async function main() {
     where: { userId: alice.id, kind: "TICKET_REPLY" },
   });
   assert.equal(reply?.href, `/fa/support/${ticket.id}`);
-  assert.equal(reply?.body, "کمک <x>");
+  assert.equal(reply?.body, "پاسخ");
+  await prisma.telegramLink.update({ where: { userId: alice.id }, data: { notify: true } });
+  await replyTicket(ticket.id, admin.id, { body: "رمز حساب شما SECRET-2345 است." });
+  await note(alice.id, "foreign", { href: "/fa/dashboard/orders/" + bobOrder.id });
+  assert.equal(await sendCustomerNotifications(telegram), 3);
+  assert.ok(sent.slice(2).some((message) => message.text.endsWith("\nپاسخ")));
+  assert.ok(sent.slice(2).some((message) => message.text.includes("حریم خصوصی")));
+  assert.doesNotMatch(JSON.stringify(sent.slice(2)), /SECRET|2345|کمک|TG product/);
+  assert.ok(!JSON.stringify(sent.slice(2)).includes(bobOrder.id));
+  await prisma.telegramLink.update({ where: { userId: alice.id }, data: { notify: false } });
   const guest = await prisma.ticket.create({
     data: { guestEmail: "guest-tg@example.invalid", subject: "guest" },
   });

@@ -20,7 +20,7 @@ import {
   unlink,
   type LinkResult,
 } from "../modules/auth/telegram-link";
-import { displayMoney, fmtAmount, tehranDateTime } from "../telegram/format";
+import { displayMoney, fmtAmount, oneLine, tehranDateTime } from "../telegram/format";
 import { orderStatusLabel } from "../telegram/reports";
 import { cb, esc, show, styled, toast, type Row, type Screen } from "../telegram/ui";
 import { siteUrl } from "./telegram-site";
@@ -88,6 +88,13 @@ const home = (account: Account, note?: string): Screen => ({
   ],
 });
 
+function orderLabel(order: Order) {
+  const name = oneLine(order.products[0] || "سفارش", 100);
+  const chars = Array.from(name);
+  const label = chars.length > 23 ? chars.slice(0, 22).join("").trimEnd() + "…" : name;
+  return `🧾 ${label}${order.products.length > 1 ? " و بیشتر" : ""} · #${order.id.slice(-8)}`;
+}
+
 function ordersScreen(orders: Order[]): Screen {
   if (!orders.length)
     return {
@@ -100,7 +107,11 @@ function ordersScreen(orders: Order[]): Screen {
   const lines = orders.map((order) => {
     const money = displayMoney(order.total, order.currency);
     return [
-      "🧾 <b>" + esc(order.products.join("، ") || "سفارش") + "</b>",
+      "🧾 <b>" +
+        esc(oneLine(order.products.join("، ") || "سفارش", 180)) +
+        "</b> · <code>#" +
+        esc(order.id.slice(-8)) +
+        "</code>",
       "   " +
         tehranDateTime.format(order.createdAt) +
         " · " +
@@ -113,15 +124,8 @@ function ordersScreen(orders: Order[]): Screen {
   const buttons = orders
     .filter((order) => safeId.test(order.id))
     .slice(0, 6)
-    .map((order, i) =>
-      url(
-        "🧾 جزئیات سفارش " + (i + 1).toLocaleString("fa-IR"),
-        "/dashboard/orders/" + order.id,
-        "bot-orders",
-      ),
-    );
-  const rows: Row[] = [];
-  for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
+    .map((order) => url(orderLabel(order), "/dashboard/orders/" + order.id, "bot-orders"));
+  const rows: Row[] = buttons.map((button) => [button]);
   return {
     text: ["📦 <b>سفارش‌های اخیر من</b>", "", ...lines.flatMap((l, i) => (i ? ["", l] : [l]))].join(
       "\n",

@@ -440,11 +440,24 @@ async function main() {
     // 3c4) Customer account: link with a code, toggle notifications, unlink with
     // confirmation, and a safe screen when the account source fails.
     {
+      const { supportPreview, privateReply } = await import("../src/lib/support-preview");
+      const safe = "سلام، سفارش شما بررسی شد. اطلاعات تحویل آماده است.";
+      assert.equal(supportPreview(safe), safe);
+      for (const unsafe of [
+        "کد شما ۱۲۳۴",
+        "نشانی نمونه",
+        "x@example.invalid",
+        "https://example.invalid",
+        "ر‌مز مخفی",
+        "پیام " + "نمونه ".repeat(40) + "SECRET",
+      ]) {
+        assert.equal(supportPreview(unsafe), privateReply);
+      }
       const accountModule = await import("../src/lib/telegram-account");
       const { account, useAccountSource, defaultAccountSource, isAccountData } = accountModule;
       type Shown = {
         text: string;
-        rows: { callback_data?: string; url?: string; style?: string }[][];
+        rows: { text?: string; callback_data?: string; url?: string; style?: string }[][];
       };
       const screens: Shown[] = [];
       const ctxFor = (callback: boolean, chat = { id: 501, type: "private" }) => ({
@@ -468,6 +481,7 @@ async function main() {
         linked: false,
         notify: true,
         fail: false,
+        hasOrders: false,
         codes: [] as string[],
         unlinked: 0,
       };
@@ -485,6 +499,15 @@ async function main() {
           return { ok: true, name: "<Sara>" };
         },
         async orders() {
+          if (state.hasOrders)
+            return ["abcdefgh", "12345678"].map((id, i) => ({
+              id,
+              products: i ? [] : ["CapCut <Pro>", "Gemini"],
+              status: "PAID" as const,
+              currency: "IRR",
+              total: 10000,
+              createdAt: new Date(),
+            }));
           return [];
         },
         async notify(_userId, on) {
@@ -515,6 +538,12 @@ async function main() {
         assert(data().includes("me:n:on"));
         await account(ctxFor(true) as never, "me:orders");
         assert.match(last().text, /هنوز سفارشی ثبت نکرده‌ای/);
+        state.hasOrders = true;
+        await account(ctxFor(true) as never, "me:orders");
+        assert.match(last().rows[0]![0]!.text!, /CapCut.*abcdefgh/);
+        assert.match(last().rows[1]![0]!.text!, /سفارش.*12345678/);
+        assert.match(last().text, /CapCut &lt;Pro&gt;/);
+        assert.match(last().rows[0]![0]!.url!, /orders\/abcdefgh/);
         await account(ctxFor(true) as never, "me:unlink");
         assert.equal(state.unlinked, 0, "unlink asks first");
         assert(data().includes("me:unlinkok"));
