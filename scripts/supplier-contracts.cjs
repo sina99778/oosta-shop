@@ -727,6 +727,18 @@ const { venteResult } = require("../apps/api/src/modules/suppliers/live-adapters
 const { deriveVariant } = require("../apps/api/src/modules/suppliers/auto-listing-rules.ts");
 
 const { customerDelivery } = require("../apps/api/src/modules/orders/customer-delivery.ts");
+const { planGuideKey, defaultGuide } = require("../apps/api/src/modules/orders/customer-delivery.ts");
+const guideCatalog = require("../apps/api/src/modules/suppliers/catalog.ts");
+const unsafeGuideOffer = { flags: [], description: "Just send account. Gmail | Password | 2FA or Backup Code" };
+assert.equal(guideCatalog.blocksAutomaticPurchase(unsafeGuideOffer, "NONE"), true);
+assert.equal(guideCatalog.blocksAutomaticPurchase({ flags: [], description: "Format: Gmail | Password | 2FA" }), false);
+const hmaGuide = planGuideKey("hma", "Hma");
+assert.match(defaultGuide(hmaGuide), /HMA/);
+assert.equal(defaultGuide(planGuideKey("other", "Hma")), null);
+assert.match(customerDelivery(null, undefined, hmaGuide).deliveryGuide, /HMA/);
+assert.equal(customerDelivery("private", undefined, hmaGuide).deliveryInstructions, "private");
+assert.equal(customerDelivery(null, new Map([[hmaGuide, "ویرایش مدیر"]]), hmaGuide).deliveryGuide, "ویرایش مدیر");
+assert.doesNotMatch(customerDelivery("راهنمای محصول:\nunknown version", undefined, hmaGuide).deliveryGuide, /HMA/);
 const inviteDelivery = customerDelivery(slotCred.credential.deliveryInstructions);
 assert.match(inviteDelivery.deliveryGuide, /خودکار/);
 assert.match(inviteDelivery.deliveryInstructions, /buyer-invite@example.com/);
@@ -735,6 +747,7 @@ const deliveryTranslations = require("../apps/api/src/modules/orders/delivery-fa
 for (const [digest, guide] of Object.entries(deliveryTranslations)) {
   assert.match(digest, /^[a-f0-9]{64}$/);
   assert.match(guide, /[آ-ی]/);
+  assert.doesNotMatch(guide, /bullshit\.services|subcription\.online|redeem\.activateit\.online/i);
   assert.doesNotMatch(guide, /t\.me\/|@\w+bot\b|<[^>]+>/i);
 }
 const vibiDelivery = customerDelivery(canbosoDeepseek.credential.deliveryInstructions);

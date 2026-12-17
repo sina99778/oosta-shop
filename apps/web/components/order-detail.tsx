@@ -298,7 +298,9 @@ export function OrderDetail({
                               ? locale === "fa"
                                 ? "اطلاعات تحویل"
                                 : "Delivery data"
-                              : undefined
+                              : item.plan.variant?.fulfillment === "CODE"
+                                ? fa ? "کد یا اطلاعات فعال‌سازی" : "Code or activation details"
+                                : undefined
                           }
                         />
                       ))}
@@ -574,7 +576,11 @@ function DeliveryHelp({
   return (
     <div className="space-y-2 rounded-xl border border-border bg-surface/60 p-4 text-sm leading-7">
       <h3 className="font-bold">{fa ? "راهنمای استفاده" : "Getting started"}</h3>
-      <p>{tip}</p>
+      {fa && guides.length > 0 && !invite && variant?.fulfillment === "ACCOUNT" && !/chatgpt/i.test(item.product.slug) ? (
+        <p>نوع اطلاعات تحویلی را با راهنمای زیر تطبیق دهید. کد فعال‌سازی را به‌جای رمز ورود استفاده نکنید.</p>
+      ) : (
+        <p>{tip}</p>
+      )}
       {item.credentials.some((c) => c.deliveryInstructions) && (
         <p>
           {fa
