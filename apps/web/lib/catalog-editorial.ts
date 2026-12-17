@@ -1,4 +1,4 @@
-export const PRODUCT_REDIRECTS = { deepseek: "deepseek-api" } as const;
+export const PRODUCT_REDIRECTS = { deepseek: "deepseek-api", qwen: "qwen-api", "muse-ai": "muse-ai-api" } as const;
 export const NOINDEX_PRODUCTS = new Set(["snapppay-test"]);
 export const CATALOG_PAGE_SIZE = 12;
 export const AI_CATEGORY_PATH = "/products?category=ai-tools";
@@ -30,6 +30,8 @@ export const PRODUCT_API_PAIRS: Readonly<Record<string, string>> = {
 
 // Public slugs, checked against the published catalog before rendering links.
 export const ARTICLE_PRODUCTS: Readonly<Record<string, readonly string[]>> = {
+  "oosta-plan-cost": ["chatgpt", "gemini"],
+  "oosta-order-delivery": ["chatgpt", "gemini"],
   "gpt-6-3-astra-vs-gemini-4-claude-fable-5-2": ["chatgpt", "gemini", "claude"],
   "deep-research-chatgpt-gemini-perplexity-claude": ["chatgpt", "gemini", "perplexity", "claude"],
   "notebooklm-gemini-notebook-guide": ["gemini"],

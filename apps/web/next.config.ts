@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
         { source: "/" + from, destination: "/fa/p/" + to, permanent: true },
         { source: "/:locale(en|fa)/" + from, destination: "/:locale/p/" + to, permanent: true },
       ]),
+      { source: "/how-to-chatgpt", destination: "/fa/blog/buy-chatgpt-plus-iran", permanent: true },
+      { source: "/:locale(en|fa)/how-to-chatgpt", destination: "/fa/blog/buy-chatgpt-plus-iran", permanent: true },
       ...Object.entries(PRODUCT_REDIRECTS).map(([from, to]) => ({
         source: `/:locale(en|fa)/products/${from}`,
         destination: `/:locale/products/${to}`,

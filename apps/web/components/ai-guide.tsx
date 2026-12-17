@@ -265,8 +265,27 @@ export function AiGuide({
           </article>
         );
       })}
-      <aside>
+      <aside id="method" className="scroll-mt-24">
         <h2>{t("روش مقایسه", "Method")}</h2>
+        {!finder && (
+          <>
+            <p>
+              {t(
+                "مثال فرضی برای دو حساب با دسترسی یکسان، پلن ۳۰ روزه با قیمت ۶۰۰ هزار تومان و پلن ۹۰ روزه با قیمت یک میلیون و ۵۰۰ هزار تومان را در نظر بگیرید. هزینهٔ هر ۳۰ روز پلن دوم ۵۰۰ هزار تومان است. اگر فقط یک ماه به ابزار نیاز دارید، با خرید پلن اول ۹۰۰ هزار تومان کمتر می‌پردازید.",
+                "Example with equal access. A 30-day plan costs 600,000 tomans and a 90-day plan costs 1,500,000. The longer plan costs 500,000 per 30 days. For a one-month project, the shorter plan saves 900,000 up front.",
+              )}
+            </p>
+            <p>
+              {t("برای ارجاع به این جدول در مقاله", "Suggested citation")} —{" "}
+              <a href={root + "/ai-prices#method"}>
+                {t("جدول مقایسهٔ اشتراک‌های هوش مصنوعی اوستا", "Oosta AI subscription price comparison")}
+              </a>
+              {" · "}{date(observed)}.{" "}
+              {t("این ارقام مربوط به فروشگاه اوستاست. برای ثبت قیمت‌های همین تاریخ، فایل CSV را ذخیره کنید.",
+                "Prices reflect Oosta listings. Save the CSV for a dated snapshot.")}
+            </p>
+          </>
+        )}
         <p>
           {t(
             "برای هر محصول، پیشنهاد آغازین کاتالوگ اوستا نمایش داده می‌شود. معادل ۳۰ روز از تقسیم مبلغ بر تعداد روز و ضرب در ۳۰ به دست می‌آید و امکان خرید ماهانه را تضمین نمی‌کند. قیمت‌های تخمینی ممکن است تغییر کنند.",

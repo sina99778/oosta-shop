@@ -45,6 +45,7 @@ export function CurrencyPaymentPage({
     return calculateCurrencyPayment(currency, parsedAmount, selectedRate.irr);
   }, [currency, parsedAmount, selectedRate]);
 
+  const example = selectedRate && calculateCurrencyPayment(currency, 25, selectedRate.irr);
   const activeTier =
     quote?.tier ??
     (Number.isFinite(parsedAmount)
@@ -89,17 +90,17 @@ export function CurrencyPaymentPage({
             <div className={styles.eyebrow}>
               <span className={styles.eyebrowDot} aria-hidden="true" />
               {fa
-                ? "پرداخت ارزی در تمام سایت‌های خارجی • نرخ لحظه‌ای"
+                ? "پرداخت دلاری و یورویی • نرخ لحظه‌ای"
                 : "Global currency payments • Live FX"}
             </div>
             <h1>
               {fa ? (
                 <>
-                  پرداخت ارزی در <span>هر وبسایتی</span> که می‌خواهید
+                  پرداخت ارزی در <span>سایت‌های خارجی</span>
                 </>
               ) : (
                 <>
-                  Pay in <span>USD or EUR</span> on any website
+                  Pay in <span>USD or EUR</span> on international websites
                 </>
               )}
             </h1>
@@ -474,7 +475,26 @@ export function CurrencyPaymentPage({
           <div className={styles.sectionHead}>
             <h2>{fa ? "سوالات متداول پرداخت ارزی" : "Frequently asked questions"}</h2>
           </div>
+          {fa && (
+            <p className="mb-5 text-sm leading-7">
+              اگر برای اشتراک ابزارهای هوش مصنوعی هزینه می‌کنید، پیش از درخواست فاکتور،
+              {" "}<Link href="/fa/ai-prices" className="text-primary underline">قیمت اشتراک‌های آماده</Link>{" "}
+              را با هزینهٔ پرداخت ارزی مقایسه کنید. مدت و نوع دسترسی هر دو گزینه را یکسان در نظر بگیرید.
+            </p>
+          )}
           <div className={styles.faqList}>
+            {fa && (
+              <details className={styles.faqItem}>
+                <summary>برای پرداخت یک فاکتور خارجی چه مبلغی وارد کنم؟</summary>
+                <p>
+                  مبلغ نهایی صفحهٔ پرداخت را بعد از مالیات یا تخفیف وارد کنید. اگر قیمت اولیه ۳۰ و مبلغ نهایی ۲۵ است، عدد ۲۵ را با ارز همان فاکتور انتخاب کنید.
+                  {example && <>
+                    {" "}برای نمونه، با نرخ نمایش‌داده‌شده، هزینهٔ ۲۵ {currency === "USD" ? "دلار" : "یورو"} با کارمزد {formatPrice(example.feeIrr, "IRR", locale)}، در مجموع {formatPrice(example.totalIrr, "IRR", locale)} می‌شود.
+                  </>}
+                  {" "}این مبلغ برآورد است. پیش از پرداخت، مبلغ و ارز فاکتور اختصاصی را بررسی کنید. برای هماهنگی فقط نشانی عمومی سرویس و مبلغ را بفرستید و رمز یا لینک خصوصی پرداخت را ارسال نکنید.
+                </p>
+              </details>
+            )}
             <details className={styles.faqItem} open>
               <summary>
                 {fa ? "چطور می‌توانم فاکتور با مبلغ دلخواه دریافت کنم؟" : "How do I get a custom-amount invoice?"}

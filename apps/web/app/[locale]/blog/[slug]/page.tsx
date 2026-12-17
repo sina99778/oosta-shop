@@ -1,3 +1,4 @@
+import { RelatedContentLinks } from "@/components/related-content-links";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
@@ -128,6 +129,16 @@ export default async function BlogPostPage({
         supportHref={settings ? telegramSupportHref(settings) : ""}
         url={url}
       />
+      {locale === "fa" && ["oosta-plan-cost", "oosta-order-delivery", "dedicated-vs-shared-ai-accounts",
+        "chatgpt-vs-claude-vs-gemini", "buy-chatgpt-plus-iran", "google-ai-pro-ultra-worth-it"].includes(post.slug) && (
+        <RelatedContentLinks title="مقایسه پیش از خرید" links={[
+          { href: "/fa/products?category=ai-tools", label: "خرید اکانت هوش مصنوعی بر اساس کاربرد" },
+          { href: "/fa/ai-prices", label: "جدول قیمت و مدت اشتراک‌ها" },
+          ...(["oosta-plan-cost", "oosta-order-delivery"].includes(post.slug)
+            ? [{ href: "/fa/currency-payment", label: "محاسبهٔ پرداخت ارزی فاکتور خارجی" }]
+            : [{ href: "/fa/ai-finder", label: "انتخاب اشتراک با بودجهٔ مشخص" }]),
+        ]} />
+      )}
     </>
   );
 }

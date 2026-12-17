@@ -1,3 +1,4 @@
+import { SubscriptionGuide } from "@/components/subscription-guide";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
@@ -263,6 +264,7 @@ export default async function ProductDetailPage({
         supportHref={telegramSupportHref(settings)}
         dict={dict}
       />
+      {fa && (p.slug === "chatgpt" || p.slug === "gemini") && <SubscriptionGuide topic={p.slug} />}
       <RelatedContentLinks
         title={fa ? "راهنماها و گزینه‌های مرتبط" : "Related guides and options"}
         links={relatedLinks}

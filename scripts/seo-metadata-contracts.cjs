@@ -121,7 +121,7 @@ Module._load = function (request, ...args) {
   // The article page renders its product links inside the real article layout.
   if (
     request.startsWith("@/components/") &&
-    !["@/components/related-content-links", "@/components/journal"].includes(request)
+    !["@/components/subscription-guide", "@/components/related-content-links", "@/components/journal"].includes(request)
   )
     return new Proxy({}, { get: (_target, key) => (key === "__esModule" ? false : stubComponent) });
   return originalLoad.call(this, request, ...args);
@@ -174,6 +174,14 @@ async function main() {
         rule.permanent,
     ),
   );
+  assert((await nextConfig.redirects()).some(rule => rule.source === "/how-to-chatgpt" &&
+    rule.destination === "/fa/blog/buy-chatgpt-plus-iran" && rule.permanent));
+  for (const from of ["qwen", "muse-ai"]) {
+    assert((await nextConfig.redirects()).some(rule =>
+      rule.source === "/:locale(en|fa)/products/" + from &&
+      rule.destination === "/:locale/products/" + from + "-api" && rule.permanent,
+    ), "missing legacy product redirect for " + from);
+  }
   for (const slug of ["about", "contact"]) {
     assert(
       (await nextConfig.redirects()).some(
@@ -304,6 +312,7 @@ async function main() {
   assert(website.alternateName.includes("اوستا"));
   assert(homeHtml.includes("https://t.me/oostaAi"));
   assert.equal(website.name, organization.name);
+  assert(organization.alternateName.includes("هوش مصنوعی اوستا"));
   assert(website.alternateName.includes("Oosta AI"));
   assert.equal(website.url, `${SITE}/fa`);
   const english = jsonLdFrom(renderToStaticMarkup(await home.default(params("en"))));
@@ -324,7 +333,15 @@ async function main() {
     assert.equal(categoryMeta.openGraph.url,categoryUrl);
     assert(urls.includes(categoryUrl));
     if(locale==="fa") assert.match(categoryMeta.title,/خرید اکانت هوش مصنوعی/);
-    const graph = jsonLdFrom(renderToStaticMarkup(await catalog.default(args)))["@graph"];
+    const markup = renderToStaticMarkup(await catalog.default(args));
+    if (locale === "fa") {
+      for (const href of ["/fa/products/chatgpt", "/fa/products/gemini", "/fa/ai-prices"]) {
+        assert(markup.includes('href="' + href + '"'), href);
+      }
+      const filtered = renderToStaticMarkup(await catalog.default({...args, searchParams: Promise.resolve({q:"test"})}));
+      assert(!filtered.includes("راهنمای خرید اکانت هوش مصنوعی"));
+    }
+    const graph = jsonLdFrom(markup)["@graph"];
     assert.equal(graph.find(item=>item["@type"]==="CollectionPage").url, categoryUrl);
     const fxMeta = await fx.generateMetadata(params(locale));
     const fxUrl = SITE + "/" + locale + "/currency-payment";
@@ -366,6 +383,9 @@ async function main() {
   }
   const cmsAbout = await cms.generateMetadata(params("fa", { slug: "about" }));
   assert.equal(cmsAbout.title, cmsPage.title);
+  const aboutGraph = jsonLdFrom(renderToStaticMarkup(await cms.default(params("fa", {slug:"about"}))));
+  assert.equal(aboutGraph["@type"], "AboutPage");
+  assert.equal(aboutGraph.mainEntity["@id"], organization["@id"]);
   assert.match(
     renderToStaticMarkup(await cms.default(params("fa", { slug: "about" }))),
     /<h2[^>]*>About<\/h2>/,

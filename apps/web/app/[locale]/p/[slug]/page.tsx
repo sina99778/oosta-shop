@@ -7,7 +7,7 @@ import { Container } from "@/components/ui/container";
 import { Markdown, markdownOutline } from "@/components/markdown";
 import styles from "@/components/static-page.module.css";
 import { fetchJson } from "@/lib/seo";
-import { contentAlternates, DEFAULT_SHARE_IMAGE, metadataExcerpt } from "@/lib/page-metadata";
+import { organizationJsonLd, safeJsonLd, absoluteUrl, contentAlternates, DEFAULT_SHARE_IMAGE, metadataExcerpt } from "@/lib/page-metadata";
 import { sitePolicy } from "@/lib/site-policies";
 import {
   getSiteSettings,
@@ -80,6 +80,16 @@ export default async function CmsPage({
 
   return (
     <>
+      {slug === "about" && (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd({
+          "@context": "https://schema.org",
+          "@type": "AboutPage",
+          "@id": absoluteUrl("/fa/p/about#page"),
+          url: absoluteUrl("/fa/p/about"),
+          name: page.title,
+          mainEntity: organizationJsonLd(),
+        }) }} />
+      )}
       <div className={styles.band}>
         <Container className={styles.bandInner}>
           <nav aria-label={fa ? "مسیر صفحه" : "Breadcrumb"} className={styles.crumbs}>
@@ -120,6 +130,18 @@ export default async function CmsPage({
           <article className="text-foreground/90">
             <Markdown text={page.content} headingOffset={0} />
           </article>
+          {fa && slug === "about" && (
+            <section className="mt-6 border-t border-border pt-5">
+              <h2 className="font-bold">خرید از فروشگاه هوش مصنوعی اوستا</h2>
+              <p className="mt-2 leading-8">
+                در اوستا ای‌آی (Oosta AI) می‌توانید
+                {" "}<Link className="text-primary underline" href="/fa/ai-prices">قیمت اشتراک‌ها</Link>{" "}
+                را بر اساس هزینهٔ کل و معادل ۳۰ روز مقایسه کنید. اگر اولین بار است خرید می‌کنید،
+                {" "}<Link className="text-primary underline" href="/fa/blog/oosta-order-delivery">راهنمای تحویل سفارش</Link>{" "}
+                توضیح می‌دهد بعد از پرداخت از کجا وضعیت سفارش را پیگیری کنید.
+              </p>
+            </section>
+          )}
           {slug === "about" && (
             <Link
               href={`/${locale}/p/contact`}
