@@ -278,6 +278,7 @@ export type Credential = {
   licenseKey: string | null;
   giftCardCode: string | null;
   deliveryInstructions?: string | null;
+  deliveryGuide?: string | null;
 };
 
 export type OrderItemDetail = {

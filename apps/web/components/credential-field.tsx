@@ -22,6 +22,7 @@ export function CredentialField({
   hide,
   copy,
   copied,
+  multiline = false,
 }: {
   label: string;
   value: string;
@@ -29,6 +30,7 @@ export function CredentialField({
   hide: string;
   copy: string;
   copied: string;
+  multiline?: boolean;
 }) {
   const [revealed, setRevealed] = useState(false);
   const [justCopied, setJustCopied] = useState(false);
@@ -55,8 +57,8 @@ export function CredentialField({
       <div className="flex items-center gap-2">
         <p
           aria-labelledby={labelId}
-          className="min-w-0 flex-1 truncate rounded-xl bg-surface px-3.5 py-3 font-mono text-sm"
-          dir="ltr"
+          className={`min-w-0 flex-1 rounded-xl bg-surface px-3.5 py-3 text-sm ${multiline ? "whitespace-pre-wrap leading-7 [overflow-wrap:anywhere] [unicode-bidi:plaintext]" : "truncate font-mono"}`}
+          dir={multiline ? "auto" : "ltr"}
         >
           {revealed ? value : "•".repeat(Math.min(value.length, 16))}
         </p>

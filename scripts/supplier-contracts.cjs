@@ -523,7 +523,9 @@ const slotCred = canbosoSlotResult(
   },
   { reference: "ref-slot-1", externalId: "slot-1" },
   "buyer-invite@example.com",
+  "Auto add ACCESS THE BOT NOW: https://t.me/OtherBot",
 );
+assert.match(slotCred.credential.deliveryInstructions, /راهنمای محصول/);
 assert.equal(slotCred.state, "COMPLETE");
 assert.equal(slotCred.credential.accountEmail, "buyer-invite@example.com");
 assert.equal(slotCred.credential.accountPassword, "");
@@ -723,6 +725,43 @@ console.log("PASS: Canboso delivery drops placeholder verifyEmail and includes s
 
 const { venteResult } = require("../apps/api/src/modules/suppliers/live-adapters.ts");
 const { deriveVariant } = require("../apps/api/src/modules/suppliers/auto-listing-rules.ts");
+
+const { customerDelivery } = require("../apps/api/src/modules/orders/customer-delivery.ts");
+const inviteDelivery = customerDelivery(slotCred.credential.deliveryInstructions);
+assert.match(inviteDelivery.deliveryGuide, /خودکار/);
+assert.match(inviteDelivery.deliveryInstructions, /buyer-invite@example.com/);
+assert.doesNotMatch(inviteDelivery.deliveryGuide, /buyer-invite/);
+const deliveryTranslations = require("../apps/api/src/modules/orders/delivery-fa.json");
+for (const [digest, guide] of Object.entries(deliveryTranslations)) {
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  assert.match(guide, /[آ-ی]/);
+  assert.doesNotMatch(guide, /t\.me\/|@\w+bot\b|<[^>]+>/i);
+}
+const vibiDelivery = customerDelivery(canbosoDeepseek.credential.deliveryInstructions);
+assert.match(vibiDelivery.deliveryGuide, /یک‌بارمصرف/);
+assert.match(vibiDelivery.deliveryGuide, /https:\/\/api\.vibi\.top\/docs/);
+assert.doesNotMatch(JSON.stringify(vibiDelivery), /t\.me|Support|Distributor|Notification Channel/);
+const privateNote = customerDelivery(
+  "Recovery email: buyer@example.invalid\nOTP link: https://example.invalid/get?key=SECRET\nSupport: @SomeBot\nDo not change password",
+);
+assert.equal(
+  privateNote.deliveryInstructions,
+  "ایمیل بازیابی: buyer@example.invalid\nلینک دریافت کد ورود: https://example.invalid/get?key=SECRET\nرمز عبور را تغییر ندهید.",
+);
+assert.equal(privateNote.deliveryGuide, null);
+const twoFactor = canboso2fa.credential.deliveryInstructions;
+assert.equal(customerDelivery(twoFactor).deliveryInstructions, twoFactor);
+const changed = customerDelivery(
+  twoFactor + "\n\nراهنمای محصول:\nNew offer @OtherBot https://t.me/OtherBot",
+);
+assert.equal(changed.deliveryInstructions, twoFactor);
+assert.match(changed.deliveryGuide, /پشتیبانی/);
+assert.doesNotMatch(JSON.stringify(changed), /OtherBot|New offer/);
+assert.equal(customerDelivery(null).deliveryGuide, null);
+assert.equal(
+  customerDelivery("ABC|secret\nhttps://example.invalid/redeem?token=TOKEN").deliveryInstructions,
+  "ABC|secret\nhttps://example.invalid/redeem?token=TOKEN",
+);
 
 const botFilteredDesc = [
   deepseekOfferDesc,

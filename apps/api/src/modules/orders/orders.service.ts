@@ -1,3 +1,4 @@
+import { customerDelivery } from "./customer-delivery";
 import { readVariant } from "../suppliers/variant";
 // Orders + the instant-delivery engine.
 //
@@ -77,7 +78,7 @@ async function cardToCardInfo() {
   return { number: gw.cardNumber, holder: gw.cardHolder, bank: gw.cardBank };
 }
 
-function credentialOf(item: FulfilledItem) {
+function credentialOf(item: FulfilledItem, supplier: boolean) {
   return {
     id: item.id,
     type: item.type,
@@ -85,7 +86,7 @@ function credentialOf(item: FulfilledItem) {
     accountPassword: item.accountPassword,
     licenseKey: item.licenseKey,
     giftCardCode: item.giftCardCode,
-    deliveryInstructions: item.deliveryInstructions,
+    ...(supplier ? customerDelivery(item.deliveryInstructions) : { deliveryInstructions: item.deliveryInstructions }),
   };
 }
 
@@ -175,7 +176,9 @@ async function serializeOrderDetail(order: OrderWithItems) {
         deliveryStatus,
         renewal: renewalEstimate(order, item, now),
         // The account vault: delivered credentials, exposed only for paid/delivered items.
-        credentials: delivered ? item.fulfilledItems.map(credentialOf) : [],
+        credentials: delivered
+          ? item.fulfilledItems.map((unit) => credentialOf(unit, Boolean(item.supplierFulfillment)))
+          : [],
       };
     }),
     // Card-to-card receipts the buyer uploaded (metadata only — image fetched separately).

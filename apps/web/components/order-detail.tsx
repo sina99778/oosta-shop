@@ -283,6 +283,7 @@ export function OrderDetail({
                     </p>
                   ) : (
                     <div className="space-y-2">
+                      <DeliveryHelp item={item} fa={fa} supportLink={supportLink} />
                       {item.credentials.map((cred) => (
                         <CredentialBlock
                           locale={locale}
@@ -532,6 +533,81 @@ function SubscriptionRenewal({
   );
 }
 
+function DeliveryHelp({
+  item,
+  fa,
+  supportLink,
+}: {
+  item: OrderItemDetail;
+  fa: boolean;
+  supportLink: string;
+}) {
+  const variant = item.plan.variant;
+  const guides = [...new Set(item.credentials.map((c) => c.deliveryGuide).filter(Boolean))];
+  const invite = variant?.fulfillment === "INVITE" || (!variant && item.customerEmail);
+  const tip = invite
+    ? fa
+      ? "با همان ایمیل سفارش، دعوت را بپذیرید. پوشهٔ هرزنامه را هم بررسی کنید."
+      : "Accept the invite with your order email. Check spam too."
+    : variant?.fulfillment === "UPGRADE"
+      ? fa
+        ? "با حسابی که برای ارتقا ثبت کردید وارد شوید و وضعیت اشتراک را بررسی کنید."
+        : "Sign in to the account you upgraded and check your subscription."
+      : item.credentials.some((c) => c.giftCardCode)
+        ? fa
+          ? "پیش از ثبت گیفت‌کارت، منطقه و حساب مقصد را بررسی کنید."
+          : "Check the account and region before redeeming your gift card."
+        : variant?.fulfillment === "CODE" || item.credentials.some((c) => c.licenseKey)
+          ? fa
+            ? "پیش از ثبت کد، حساب مقصد و مهلت فعال‌سازی را بررسی کنید."
+            : "Check the account and deadline before redeeming your code."
+          : /chatgpt/i.test(item.product.slug)
+            ? fa
+              ? "در chatgpt.com گزینهٔ Log in را بزنید. با اطلاعات تحویلی وارد شوید و نوع اشتراک را در تنظیمات بررسی کنید."
+              : "Use Log in at chatgpt.com and check your subscription in Settings."
+            : fa
+              ? "پس از ورود، وضعیت اشتراک را بررسی کنید. قبل از تغییر رمز، محدودیت‌های پلن را بخوانید."
+              : "Check your subscription after signing in. Review the plan restrictions before changing a password.";
+  return (
+    <div className="space-y-2 rounded-xl border border-border bg-surface/60 p-4 text-sm leading-7">
+      <h3 className="font-bold">{fa ? "راهنمای استفاده" : "Getting started"}</h3>
+      <p>{tip}</p>
+      {item.credentials.some((c) => c.deliveryInstructions) && (
+        <p>
+          {fa
+            ? "برای دیدن جزئیات ورود، روی دکمهٔ نمایش کنار اطلاعات تکمیلی بزنید."
+            : "Reveal the additional details below for login instructions."}
+        </p>
+      )}
+      {guides.map((guide) => (
+        <p
+          dir="rtl"
+          lang="fa"
+          key={guide}
+          className="whitespace-pre-line [overflow-wrap:anywhere] [unicode-bidi:plaintext]"
+        >
+          {guide}
+        </p>
+      ))}
+      {variant?.access === "SHARED" && (
+        <p>
+          {fa
+            ? "این حساب مشترک است. رمز، ایمیل و تنظیمات امنیتی را تغییر ندهید و فایل شخصی بارگذاری نکنید."
+            : "Shared account. Do not change credentials or security settings, or upload personal files."}
+        </p>
+      )}
+      <p className="text-muted">
+        {fa
+          ? "برای پیگیری، متن خطا را بدون رمز، کد ورود یا کلید محرمانه بفرستید."
+          : "Report errors without passwords, verification codes or secret keys."}
+      </p>
+      <Link href={supportLink} className="font-medium text-primary underline">
+        {fa ? "پشتیبانی همین سفارش" : "Get help with this order"}
+      </Link>
+    </div>
+  );
+}
+
 function CredentialBlock({
   locale,
   cred,
@@ -579,7 +655,8 @@ function CredentialBlock({
       )}
       {cred.deliveryInstructions && (
         <CredentialField
-          label={locale === "fa" ? "راهنمای تحویل" : "Delivery instructions"}
+          multiline
+          label={locale === "fa" ? "اطلاعات تکمیلی و راهنمای ورود" : "Additional details and login instructions"}
           value={cred.deliveryInstructions}
           {...labels}
         />
