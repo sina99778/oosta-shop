@@ -15,6 +15,7 @@ import {
   type Offer,
   type SupplierId,
 } from "./catalog";
+import { requiresPersonalSecrets } from "./catalog";
 import { liveSupplierRegistry } from "./live-adapters";
 import { indicativePrice, pricingSchema, rateExpiry, type Pricing } from "./pricing";
 import {
@@ -798,6 +799,7 @@ export function supplierStockState(plan: SourcePlan, all: Map<SupplierId, Catalo
       stockUnconfirmed ||= (offer.stock ?? 0) > 0 || offer.onRequest;
       continue;
     }
+    if (requiresPersonalSecrets(offer.description)) continue;
     reviewed?.push(offer);
     if (
       !warrantyMatches(offer, variant) ||

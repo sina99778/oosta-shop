@@ -1,0 +1,223 @@
+{
+  "42eac699946b97734c748823eeaae60a0e5ed3dbae68fa97ba3223ff87876f9d": {
+    "duration": [
+      "30",
+      "",
+      "d"
+    ]
+  },
+  "248886da0794fcb991030c59952b827228a35814f665fad441976b6b50845bb9": {
+    "duration": [
+      "1",
+      "",
+      "d"
+    ]
+  },
+  "d0ee091ddee687d498386fd0d147ea4c829fec7a7d0f2c043dca0cbe565d74a7": {
+    "duration": [
+      "1",
+      "",
+      "d"
+    ]
+  },
+  "a2c39be4e5610c0f6ba36ae247c73843880f4fb21d0477c070608eb89a0bd753": {
+    "duration": [
+      "1",
+      "",
+      "m"
+    ]
+  },
+  "5e07ab25039774b36deb9fa37a906e0bb8e3e9bfdb95dc9cd70284e4b1d40215": {
+    "duration": [
+      "1",
+      "",
+      "m"
+    ]
+  },
+  "d9691a717135d7c01c5138efdc93d2351e86316157166f7a0468443ce2d04b57": {
+    "duration": [
+      "12",
+      "",
+      "m"
+    ],
+    "activationCode": true
+  },
+  "835a5eff8e7a20ebef3fccbe7d0357fd3ff201a835a01d866ff5031485e4e261": {
+    "duration": [
+      "80",
+      "90",
+      "d"
+    ]
+  },
+  "c23bb478b364e1f8a0c547644e14696974a40ba0df28a5cf28e0bdd28149dcae": {
+    "duration": [
+      "27",
+      "31",
+      "d"
+    ]
+  },
+  "41b55b3d9aefeb06a6b93c8cc09129ad4b1b7b01897b189994520b20286f89cb": {
+    "coverage": [
+      "ضمانت ۱ ماه پس از فعال‌سازی",
+      "One month after activation",
+      720
+    ],
+    "note": [
+      "مهلت ثبت کد ۷ روز از خرید",
+      "Redeem within 7 days of purchase"
+    ],
+    "activationCode": true
+  },
+  "cc1342465ea70091767f7c5c7d507cd1e6c031b6e41efb1120ad3a7aae36858e": {
+    "coverage": [
+      "ضمانت لینک ۲۴ ساعت و اشتراک ۱ ماه",
+      "Link 24 hours, subscription one month",
+      null
+    ],
+    "note": [
+      "خطای روش پرداخت مستثناست",
+      "Payment method failures excluded"
+    ]
+  },
+  "ef6f3d7166a201fcb9573525190f2b94799d90e533a6b23a6e0e1dd2b517fd0a": {
+    "coverage": [
+      "ضمانت حساب ۲ روز و اشتراک ۱ روز",
+      "Account 2 days, subscription 1 day",
+      null
+    ],
+    "note": [
+      "نقض مقررات تحت پوشش نیست",
+      "Policy violations excluded"
+    ]
+  },
+  "f072d6e7ddd75c16ca47acf641ef29e1ff534db587af5b6348647aaafc1bc8e5": {
+    "coverage": [
+      "ضمانت اشتراک ۱ روز",
+      "Subscription coverage 1 day",
+      24
+    ],
+    "note": [
+      "اعتبار مصرف‌شده تحت پوشش نیست",
+      "Consumed credits excluded"
+    ]
+  },
+  "e2a88c8bc3ada0a805648aefdd1724a0fbdc21aa429e8c29bf7b7cadf725b116": {
+    "coverage": [
+      "ضمانت خرابی لینک ۲ ساعت از خرید",
+      "Link failure coverage 2 hours from purchase",
+      2
+    ],
+    "note": [
+      "روش پرداخت معتبر و ثبت ویدیو از لحظهٔ خرید بدون نمایش اطلاعات محرمانه لازم است",
+      "Valid payment method and video from purchase without private information required"
+    ]
+  },
+  "1888646d4426e3e4fb6d8f310145eedaaa73923d09e94d183ed4291d12ac45c7": {
+    "note": [
+      "مدت ضمانت اشتراک تأیید نشده است؛ فقط ورود اولیه تضمین می‌شود",
+      "Subscription coverage unconfirmed. Initial access only"
+    ]
+  },
+  "6003faf358ba2f75a190bf9ec885ed109a47ff3da2606e61b7ebe520345322b4": {
+    "note": [
+      "مدت مصرف توکن بین دو و سه روز متناقض است",
+      "Token validity differs between two and three days"
+    ]
+  },
+  "2682cafe43ddf22e3097bc7cfe682f245fb038103dc18bc0cc46b0e4d6a9aee5": {
+    "note": [
+      "حساب جدید، دورهٔ آزمایشی ۱۴ روزه و کارت برای شروع اشتراک",
+      "New account, 14-day trial and card for subscription"
+    ]
+  },
+  "4091f5bf6f8b4c8ed95ada9c6a0dce8afe9b384bd85ccf7fce80f22853a4012a": {
+    "note": [
+      "حساب رایگان با پیشنهاد آزمایشی، مهلت بررسی دو ساعت",
+      "Free account with trial offer, two-hour support window"
+    ]
+  },
+  "08ad5fcd4c9d84d39a20a61a93b32df06ef543c7bc023d8e5c3c636ef4cc67dc": {
+    "note": [
+      "بررسی ورود فقط تا ۲۰ دقیقه از تحویل، ثبت ویدیو بدون نمایش رمز لازم است",
+      "Login support for 20 minutes from delivery. Video without secrets required"
+    ]
+  },
+  "49f40d4b71455601572893588b9f82feac1b42bf6b9008c121ae5b554829dcc9": {
+    "activationCode": true
+  },
+  "138d110f970650569b4f7ea0bc6db84abcd2ac74d20bef1bfabb23a6edbab845": {
+    "activationCode": true
+  },
+  "32a1282b80eaf8991eaded91f514f34ef343099d5c1c852d077f80cd6d4e4810": {
+    "activationCode": true
+  },
+  "14e11285aa377bef896fdae42160671822ce8a40915614d9c136b3a2afc498dc": {
+    "activationCode": true
+  },
+  "1e0a56ddd56a9d15f452b5fdb971333dade7bf9920f58c35ed4bce3354bd0e83": {
+    "activationCode": true
+  },
+  "81886f3fa7164eb3cbdd48f6ac95f72f2f69f684a66574e78351824f036d41b7": {
+    "activationCode": true
+  },
+  "cf22f46db512baa82875ba54143df81744a4881b49da1daada6357d634ba5b14": {
+    "activationCode": true
+  },
+  "da4bf50b629e955184a10f0c99067c641ede32c4e65042ce287056d82cc9ecf5": {
+    "activationCode": true
+  },
+  "c49460fb7aa848e4276bfb233472ab6dd4e5921eb095d6a2d75824d130e9faf9": {
+    "activationCode": true
+  },
+  "bc0deab03c7ca6a44286870b4811577b7d181e2fda95fc6b22025d41a064087c": {
+    "activationCode": true
+  },
+  "53163b695452946b4abf7d2b9b2b64201d305b681a7767deb8d0e38e84df28e5": {
+    "activationCode": true
+  },
+  "cb94b632d36132e8f927a2be7bd052e6cd4a2a2f5883ea8ce631c6566d0ff26b": {
+    "activationCode": true
+  },
+  "60ff4baaeac1baba3861e2d4437b6916963aafd12c7a4539c92ab64dc2e269eb": {
+    "activationCode": true
+  },
+  "cdaf1809d8ac3d40b6090380e4d81e6aae92949a51a8ea8ace85e911532928da": {
+    "activationCode": true
+  },
+  "971f0b881cea00eea90d3ba16078b886440e69ee65bb35d3cb2889c7aae87b8f": {
+    "activationCode": true
+  },
+  "7430bcd8b3f2a23ee1f2a0119d54efd4638333575d5667f687b3565a6b3b708d": {
+    "activationCode": true
+  },
+  "357edb22a5bdd26a4f435625a8574636df30c7e2c6b1b4b1fee90761f8dad484": {
+    "activationCode": true
+  },
+  "e4154784529a68ac9fda9d1da9c8d5739b29b53e8841aad6c0afc160686b45bd": {
+    "activationCode": true
+  },
+  "24968a984fc31ee01dbde3f926e412d88d994d5f459576e7ea128d835cb224ad": {
+    "activationCode": true
+  },
+  "85bf92d6339872b3c015c320b9b1adfe97634f73c27ae2d717231f38bf8bf529": {
+    "activationCode": true
+  },
+  "24d30f497ed1e08c1e8503c7cb9ab3e51bbb26fd5e8c2a9798c934afcd1ffcbc": {
+    "activationCode": true
+  },
+  "1837425db34e5d07e6914fcf777aae6a123887e2924e6437fcdbe36d7ced77fe": {
+    "activationCode": true
+  },
+  "f8bfbd28a91fd298da9251a44412b6746573bbf08aa7b4d89e3265f8af5cf8f2": {
+    "activationCode": true
+  },
+  "f9e54de4654595da20963f5aadc981990658a637552df6357d90f5493c5285cf": {
+    "activationCode": true
+  },
+  "2c7a80761d44d2e4d83444037bcfe39d6401a4e09100c8f1dae5d77c4536c7bc": {
+    "activationCode": true
+  },
+  "59172f079fc9a3bb51f4ef42c08a83f1b01a276001a9aacbc3680ad85f89097a": {
+    "activationCode": true
+  }
+}

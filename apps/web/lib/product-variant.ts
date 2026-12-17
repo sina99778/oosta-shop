@@ -1,5 +1,5 @@
 type LocalTerm = {fa:string; en:string};
-export type SellerTerms = { duration:LocalTerm|null; warranty:LocalTerm; note:LocalTerm|null };
+export type SellerTerms = { activationCode?: boolean; duration:LocalTerm|null; warranty:LocalTerm; note:LocalTerm|null };
 export type ProductVariant = {
   plan: string;
   access: "PERSONAL" | "SHARED" | "TEAM";
@@ -228,8 +228,11 @@ export function planTrustSummary(
       warrantyLabel(variant.warranty, fa, { fa: "فقط مشکل ورود", en: "Login issues only" })
     : oostaLoginWarrantyLabel(fa);
 
+  const deliveryKind = seller?.activationCode && variant?.fulfillment === "ACCOUNT"
+    ? (fa ? "کد یا لینک فعال‌سازی" : "Activation code or link")
+    : variant && fulfillmentLabels[variant.fulfillment][lang];
   const baseDelivery = variant
-    ? `${fulfillmentLabels[variant.fulfillment][lang]} · ${deliveryLabel(variant.delivery, fa)}`
+    ? `${deliveryKind} · ${deliveryLabel(variant.delivery, fa)}`
     : fa
       ? "تحویل طبق مشخصات پلن"
       : "Delivery per plan details";

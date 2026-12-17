@@ -1,4 +1,7 @@
 // Expose controlled facts only. Never copy free-form supplier descriptions into public DTOs.
+import { createHash } from "node:crypto";
+import reviewed from "./reviewed-terms.json";
+
 type Input = { name: string; description: string; warranty: { days: number } };
 const time = String.raw`\b(\d{1,4})(?:\s*(?:-|to)\s*(\d{1,4}))?\s*-?\s*(months?|mos?|years?|yrs?|days?|hours?|hrs?|[dmyh])\b(?!\s*(?:credits?|tokens?|old|hold|points?))`;
 const after = new RegExp(
@@ -76,7 +79,34 @@ export const loginGuarantee = {
   en: "Oosta AI initial sign-in guarantee",
 } as const;
 
+// Exact versions only. A change to the title, description or declared coverage invalidates a review.
 function facts(o: Input) {
+  const result = inferredFacts(o);
+  const digest = createHash("sha256")
+    .update(JSON.stringify([o.name, o.description, o.warranty.days]))
+    .digest("hex");
+  const entry = (reviewed as Record<string, {
+    activationCode?: boolean;
+    duration?: string[];
+    coverage?: (string | number | null)[];
+    note?: string[];
+  }>)[digest];
+  if (!entry) return { ...result, activationCode: false };
+  const { duration, coverage, note } = entry;
+  return {
+    ...result,
+    activationCode: entry.activationCode === true,
+    ...(duration && { duration: period(duration[0]!, duration[1], duration[2]!) }),
+    ...(coverage && {
+      text: { fa: String(coverage[0]), en: String(coverage[1]) },
+      hours: typeof coverage[2] === "number" ? coverage[2] : null,
+      full: false,
+    }),
+    ...(note && { note: { fa: note[0]!, en: note[1]! } }),
+  };
+}
+
+function inferredFacts(o: Input) {
   const { coverage, name, ambiguous } = split(o.name);
   const desc = normalize(o.description);
   if (/pro package warranty is provided.*issues related to login or functionality are not covered/.test(desc)) {
@@ -88,7 +118,9 @@ function facts(o: Input) {
     /\b(?:duration|subscription period|thoi han|thoi gian su dung)\s*[:=-]?\s*(\d{1,4})\s*(months?|years?|days?|hours?|[dmyh])\b/,
   );
   const described = explicit ? period(explicit[1]!, undefined, explicit[2]!) : null;
-  const title = subscription(o.name);
+  const title = /monthly credits do not expire/.test(desc) && /credit/.test(name)
+    ? { fa: "اعتبار مصرفی بدون انقضا", en: "Non-expiring credits", days: null, hours: null }
+    : subscription(o.name);
   const duration =
     ambiguous || (title && described && title.days !== described.days)
       ? null
@@ -124,7 +156,7 @@ function facts(o: Input) {
       : term
         ? { fa: "ضمانت " + term.fa, en: "Warranty " + term.en }
         : fw && !excluded
-          ? { fa: "ضمانت کامل با مدت نامشخص", en: "Full warranty, period unspecified" }
+          ? { fa: "ضمانت کامل، مدت جداگانه اعلام نشده است", en: "Full warranty, period unspecified" }
           : null;
   const codex =
     /codex/.test(desc) &&
@@ -199,6 +231,7 @@ export function sellerTerms(offers: Input[]) {
   const prerequisite=requirements.every(r=>r?.en===requirements[0]?.en)?requirements[0]:null;
   const note=agreed?.note;
   return {
+    ...(rows.length && rows.every(r => r.activationCode) ? { activationCode: true } : {}),
     duration: duration ?? null,
     warranty: agreed?.text ?? loginGuarantee,
     hours: agreed?.hours ?? null,

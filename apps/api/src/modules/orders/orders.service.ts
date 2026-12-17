@@ -1,4 +1,4 @@
-import { customerDelivery, noteKey, guidePrefix } from "./customer-delivery";
+import { customerDelivery, noteKey, guidePrefix, planGuideKey } from "./customer-delivery";
 import { readVariant } from "../suppliers/variant";
 // Orders + the instant-delivery engine.
 //
@@ -78,7 +78,7 @@ async function cardToCardInfo() {
   return { number: gw.cardNumber, holder: gw.cardHolder, bank: gw.cardBank };
 }
 
-function credentialOf(item: FulfilledItem, supplier: boolean, guides:Map<string,string>) {
+function credentialOf(item: FulfilledItem, supplier: boolean, guides: Map<string,string>, fallback: string) {
   return {
     id: item.id,
     type: item.type,
@@ -86,16 +86,18 @@ function credentialOf(item: FulfilledItem, supplier: boolean, guides:Map<string,
     accountPassword: item.accountPassword,
     licenseKey: item.licenseKey,
     giftCardCode: item.giftCardCode,
-    ...(supplier ? customerDelivery(item.deliveryInstructions, guides) : { deliveryInstructions: item.deliveryInstructions }),
+    ...(supplier ? customerDelivery(item.deliveryInstructions, guides, fallback) : { deliveryInstructions: item.deliveryInstructions }),
   };
 }
 
 async function serializeOrderDetail(order: OrderWithItems) {
+  const fallbackFor = (line: OrderWithItems["items"][number]) =>
+    planGuideKey(line.product.slug, savedPlan(line.planSnapshot)?.label ?? line.plan.label);
   const keys = new Set<string>();
   for (const line of order.items) if (line.supplierFulfillment) {
     for (const unit of line.fulfilledItems) {
       const key = noteKey(unit.deliveryInstructions);
-      if (key) keys.add(guidePrefix + key.digest);
+      keys.add(guidePrefix + (key?.digest ?? fallbackFor(line)));
     }
   }
   const overrides = keys.size ? await prisma.siteSetting.findMany({where:{key:{in:[...keys]}}}) : [];
@@ -186,7 +188,7 @@ async function serializeOrderDetail(order: OrderWithItems) {
         renewal: renewalEstimate(order, item, now),
         // The account vault: delivered credentials, exposed only for paid/delivered items.
         credentials: delivered
-          ? item.fulfilledItems.map((unit) => credentialOf(unit, Boolean(item.supplierFulfillment), guides))
+          ? item.fulfilledItems.map((unit) => credentialOf(unit, Boolean(item.supplierFulfillment), guides, fallbackFor(item)))
           : [],
       };
     }),
@@ -235,7 +237,7 @@ async function serializeOrderDetail(order: OrderWithItems) {
 
 import { z } from "zod";
 const localized = z.object({fa:z.string(),en:z.string()});
-const storedTerms = z.object({duration:localized.nullable(),warranty:localized,note:localized.nullable()});
+const storedTerms = z.object({activationCode:z.boolean().optional(),duration:localized.nullable(),warranty:localized,note:localized.nullable()});
 function savedPlan(value: Prisma.JsonValue | null) {
   if (
     !value ||

@@ -11,6 +11,9 @@ type Row = {
   source: string;
   digest: string | null;
   changed: boolean;
+  missingOffer: boolean;
+  restricted: boolean;
+  planGuide: boolean;
   guide: string | null;
   revision: string | null;
 };
@@ -24,7 +27,10 @@ export function DeliveryGuides({ token }: { token: string }) {
   const rows = data?.items ?? [];
   const filtered = rows.filter(
     (r) =>
-      (filter === "all" || (filter === "missing" ? !r.guide : r.changed)) &&
+      (filter === "all" || (filter === "missing" ? !r.guide && !r.missingOffer :
+        filter === "changed" ? r.changed :
+        filter === "absent" ? r.missingOffer :
+        filter === "blocked" ? r.restricted : r.planGuide)) &&
       (r.product + " " + r.label).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const selected = (picked && filtered.includes(rows[Number(picked)]) ? rows[Number(picked)] : filtered[0]);
@@ -56,7 +62,10 @@ export function DeliveryGuides({ token }: { token: string }) {
               className="rounded-lg bg-surface p-2"
             >
               <option value="all">همه ({rows.length})</option>
-              <option value="missing">بدون ترجمه ({rows.filter((r) => !r.guide).length})</option>
+              <option value="missing">بدون راهنما ({rows.filter((r) => !r.guide && !r.missingOffer).length})</option>
+              <option value="plan">راهنمای اوستا بدون متن منبع ({rows.filter(r => r.planGuide).length})</option>
+              <option value="absent">اتصال یافت نشد ({rows.filter(r => r.missingOffer).length})</option>
+              <option value="blocked">نیازمند روش امن ({rows.filter(r => r.restricted).length})</option>
               <option value="changed">
                 تغییر مشخصات نسبت به اتصال تأییدشده ({rows.filter((r) => r.changed).length})
               </option>
@@ -125,6 +134,9 @@ function Editor({
       <p dir="auto" className="max-h-60 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
         {row.source || "توضیحی ثبت نشده است."}
       </p>
+      {row.planGuide && <p>راهنمای اوستا برای همین محصول و عنوان پلن، در صورت نبود متن اختصاصی.</p>}
+      {row.missingOffer && <p>این اتصال در کاتالوگ فعلی یافت نشد.</p>}
+      {row.restricted && <p>خرید خودکار به دلیل درخواست اطلاعات محرمانهٔ حساب شخصی مسدود است.</p>}
       {row.changed && <p>مشخصات تغییر کرده است. ویرایش ترجمه به‌معنی تأیید اتصال جدید نیست.</p>}
       {row.digest && (
         <>
@@ -142,7 +154,7 @@ function Editor({
             {draft.trim()}
           </p>
           <p>
-            این متن برای {count} اتصال و همهٔ سفارش‌های دارای همین توضیح نمایش داده می‌شود. هیچ
+            این متن برای {count} اتصال و سفارش‌های دارای همین شناسهٔ راهنما نمایش داده می‌شود. هیچ
             اطلاعات حساب یا کلید خصوصی وارد نکنید.
           </p>
           <Button

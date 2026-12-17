@@ -95,10 +95,19 @@ export function isReviewedPremiKeyPlus(offer: Offer) {
   );
 }
 
+// Distinguish an upgrade asking for a personal secret from a delivered account's field list.
+export function requiresPersonalSecrets(description: string) {
+  return (
+    /(?:send (?:your )?account|provide your account information|you need prepare)/i.test(description) &&
+    /gmail\s*\|\s*password\s*\|\s*2fa/i.test(description)
+  );
+}
+
 export function blocksAutomaticPurchase(
   offer: Offer,
   variantWarrantyKind?: "NONE" | "WARRANTED",
 ) {
+  if (requiresPersonalSecrets(offer.description)) return true;
   return offer.flags.some(
     (flag) =>
       flag !== "WARRANTY_CONFLICT" ||

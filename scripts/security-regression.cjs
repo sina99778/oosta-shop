@@ -3,6 +3,19 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+// Shared VPS otherwise rejects all writes outside explicit locations.
+for (const [file, endpoint, methods] of [
+  ["auth-session", "/api/auth/telegram/link", "POST"],
+  ["auth-session", "/api/auth/telegram", "GET|HEAD|OPTIONS|PATCH|DELETE"],
+  ["admin-catalog", "/api/admin/suppliers/delivery-guides", "GET|HEAD|OPTIONS|POST"],
+]) {
+  const conf = fs.readFileSync(path.join(__dirname, "../deploy/nginx/oosta-" + file + "-preview.conf"), "utf8");
+  const block = conf.split("location = " + endpoint + " {")[1]?.split("\n}")[0];
+  assert.ok(block, endpoint);
+  assert.ok(block.includes("if ($scheme != https)"));
+  assert.ok(block.includes("if ($request_method !~ ^(" + methods + ")$) { return 405; }"));
+  assert.ok(block.includes("proxy_pass http://127.0.0.1:4400;"));
+}
 Object.assign(process.env, {
   NODE_ENV: "production",
   DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",

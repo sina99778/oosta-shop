@@ -3,8 +3,9 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../utils/httpError";
 import { validate } from "../../middleware/validate";
-import { guideKey, guidePrefix, defaultGuide } from "../orders/customer-delivery";
+import { guideKey, guidePrefix, defaultGuide, planGuideKey } from "../orders/customer-delivery";
 import { sanitizeOfferDeliveryDescription } from "./live-adapters";
+import { requiresPersonalSecrets } from "./catalog";
 import { catalogs } from "./suppliers.service";
 import { readMappings } from "./variant";
 
@@ -12,7 +13,7 @@ async function listGuides() {
   const [plans, all, edits] = await Promise.all([
     prisma.productPlan.findMany({
       where: { source: "SUPPLIER", isActive: true, product: { isActive: true } },
-      select: { label: true, supplierMappings: true, product: { select: { name: true } } },
+      select: { label: true, supplierMappings: true, product: { select: { name: true, slug: true } } },
       orderBy: { id: "asc" },
     }),
     catalogs(),
@@ -24,24 +25,28 @@ async function listGuides() {
       c.offers.map((o) => [supplier + ":" + o.externalId, o] as const),
     ),
   );
-  return plans.flatMap((plan) =>
-    readMappings(plan.supplierMappings).map((mapping) => {
-      const offer = offers.get(mapping.supplier + ":" + mapping.externalId);
+  return plans.flatMap((plan) => {
+    const mappings = readMappings(plan.supplierMappings);
+    return (mappings.length ? mappings : [null]).map((mapping) => {
+      const offer = mapping ? offers.get(mapping.supplier + ":" + mapping.externalId) : undefined;
       const source = offer?.description ?? "";
       const clean = sanitizeOfferDeliveryDescription(source);
-      const digest = clean ? guideKey(clean) : null;
+      const digest = clean ? guideKey(clean) : offer ? planGuideKey(plan.product.slug, plan.label) : null;
       const edit = digest ? translations.get(guidePrefix + digest) : null;
       return {
         product: plan.product.name,
         label: plan.label,
         source,
+        missingOffer: !offer,
+        restricted: requiresPersonalSecrets(source),
+        planGuide: !!offer && !clean,
         digest,
-        changed: !!offer && mapping.fingerprint !== offer.fingerprint,
+        changed: !!offer && mapping?.fingerprint !== offer.fingerprint,
         guide: edit?.value ?? (digest ? defaultGuide(digest) : null),
         revision: edit?.updatedAt.toISOString() ?? null,
       };
-    }),
-  );
+    });
+  });
 }
 
 // Mounted below the authenticated ADMIN router. Never read a purchase or credentials.

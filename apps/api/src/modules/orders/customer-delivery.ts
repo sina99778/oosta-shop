@@ -39,6 +39,9 @@ export const guidePrefix = "delivery-guide:";
 export function guideKey(description: string) {
   return createHash("sha256").update(description.trim()).digest("hex");
 }
+export function planGuideKey(slug: string, label: string) {
+  return guideKey(JSON.stringify(["plan-guide-v1", slug, label]));
+}
 export function defaultGuide(key: string) {
   return guides[key] ?? null;
 }
@@ -54,16 +57,18 @@ export function noteKey(notes: string | null) {
   };
 }
 
-export function customerDelivery(notes: string | null, overrides?: Map<string, string>) {
-  if (!notes) return { deliveryInstructions: null, deliveryGuide: null };
+export function customerDelivery(notes: string | null, overrides?: Map<string, string>, fallback?: string) {
   const key = noteKey(notes);
-  if (!key) return { deliveryInstructions: privateDetails(notes), deliveryGuide: null };
+  if (!notes || !key) return {
+    deliveryInstructions: privateDetails(notes),
+    deliveryGuide: fallback ? overrides?.get(fallback) ?? defaultGuide(fallback) : null,
+  };
   const { at, digest } = key;
   return {
     deliveryInstructions: privateDetails(notes.slice(0, at)),
     deliveryGuide:
       overrides?.get(digest) ??
       guides[digest] ??
-      "راهنمای فارسی این نسخه هنوز آماده نیست. پیش از فعال‌سازی، از پشتیبانی همین سفارش راهنمایی بگیرید.",
+      "پیش از استفاده، حساب مقصد و شرایط ثبت‌شده در سفارش را بررسی کنید. اگر روش ورود یا فعال‌سازی مشخص نیست، کد را امتحان نکنید و از پشتیبانی همین سفارش کمک بگیرید.",
   };
 }
