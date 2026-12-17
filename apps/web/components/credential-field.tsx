@@ -50,14 +50,14 @@ export function CredentialField({
     "inline-grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-muted transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 grid-cols-1 gap-1.5">
       <p id={labelId} className="text-xs font-semibold text-muted">
         {label}
       </p>
       <div className={multiline ? "flex flex-wrap items-center gap-2" : "flex items-center gap-2"}>
         <p
           aria-labelledby={labelId}
-          className={`min-w-0 flex-1 rounded-xl bg-surface px-3.5 py-3 text-sm ${multiline ? "basis-full whitespace-pre-wrap leading-7 [overflow-wrap:anywhere] [unicode-bidi:plaintext]" : "truncate font-mono"}`}
+          className={`min-w-0 flex-1 rounded-xl bg-surface px-3.5 py-3 text-sm ${multiline ? "basis-full whitespace-pre-wrap leading-7 [overflow-wrap:anywhere] [unicode-bidi:plaintext]" : revealed ? "whitespace-pre-wrap font-mono [overflow-wrap:anywhere]" : "truncate font-mono"}`}
           dir={multiline ? "auto" : "ltr"}
         >
           {revealed ? value : "•".repeat(Math.min(value.length, 16))}

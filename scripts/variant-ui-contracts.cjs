@@ -6,6 +6,8 @@ process.env.TSX_TSCONFIG_PATH = path.resolve(__dirname, "../apps/web/tsconfig.js
 require("tsx/cjs");
 {
  const {purchasePlanLabel,planTrustSummary} = require("../apps/web/lib/product-variant.ts");
+ const fieldSource=require("node:fs").readFileSync(path.resolve(__dirname,"../apps/web/components/credential-field.tsx"),"utf8");
+ assert.match(fieldSource,/grid min-w-0 grid-cols-1/);
  const {purchaseChoices}=require("../apps/web/lib/product-availability.ts");
  const base={equivalentOffer:"matched",label:"CapCut",source:"SUPPLIER",availability:"SUPPLIER_STOCK",supplierCheckoutEligible:true,variant:{plan:"CapCut",access:"PERSONAL",warranty:{kind:"NONE",days:0,coverage:"NONE"}}};
  const cheap={...base,id:"cheap",indicativePrice:{amount:50,currency:"IRR"}};
