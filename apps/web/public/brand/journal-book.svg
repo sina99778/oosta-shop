@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" fill="none">
+  <defs>
+    <linearGradient id="paper">
+      <stop stop-color="#f8f6dd"/><stop offset="1" stop-color="#8cdacb"/>
+    </linearGradient>
+    <g id="half" stroke-linejoin="round">
+      <path d="M300 176 150 119 150 238 300 294Z" fill="#061a2e" stroke="#6bdebd" stroke-width="4"/>
+      <path d="M300 181 160 121 160 228 300 285Z" fill="#61a99e"/>
+      <path d="M300 176Q275 140 166 115L166 219Q258 243 300 280Z" fill="#d2ebcf"/>
+      <path d="M300 176Q265 129 174 106L174 211Q258 232 300 280Z" fill="#89c8bd"/>
+      <path d="M300 176Q275 120 184 90L184 198Q258 220 300 280Z" fill="url(#paper)"/>
+      <path d="M300 176Q283 112 202 72L202 180Q270 215 300 280Z" fill="url(#paper)"/>
+      <path d="M215 104Q258 128 279 162M215 122Q258 146 279 180M215 140Q258 164 279 198M215 158Q243 174 256 189" stroke="#26616a" opacity=".64" stroke-width="3"/>
+    </g>
+  </defs>
+  <ellipse cx="300" cy="252" rx="183" ry="56" fill="#031628" opacity=".3"/>
+  <use href="#half"/><use href="#half" transform="translate(600 0) scale(-1 1)"/>
+  <path d="M300 166Q316 105 359 74L359 154 342 145 322 181 322 120Q309 139 300 166Z" fill="#f57d52"/>
+  <g stroke="#bafae5" stroke-width="2">
+    <path d="M300 51v50m-28 9-28-45m-8 13-22-15m113 42 13-35"/>
+    <path d="M129 139h-18m9-9v18m369 30h-24m12-12v24"/>
+  </g>
+</svg>

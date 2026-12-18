@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>اوستا | مقایسهٔ صفحات داخلی</title>
+<style>
+body { background:#091829;color:#f1faf9;font:16px/1.9 Tahoma,sans-serif;margin:3vw }
+h1 {font-size:1.45rem;margin-bottom:0}
+p {color:#b5cdd1;margin-top:0}
+nav {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+button {font:inherit;background:#162d40;color:inherit;border:1px solid #335064;border-radius:9px;padding:5px 16px;cursor:pointer}
+button[aria-pressed=true] {background:#87f0d0;color:#091829}
+main {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2vw;margin:auto}
+main.mobile {max-width:820px}
+figure {margin:0}
+figcaption {margin:8px 0}
+img {width:100%;border-radius:12px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+<h1>اوستا ‌/ صفحات داخلی</h1>
+<p>با انتخاب تصویر می‌توانید آن را در اندازهٔ اصلی ببینید. اطلاعات و قیمت‌ها نمونه‌اند.</p>
+<nav aria-label="صفحه">
+<button value="list">فروشگاه</button><button value="detail">محصول</button>
+<button value="cart">سبد خرید</button><button value="account">حساب من</button>
+<button value="login">ورود</button><button value="blog">مجله</button>
+</nav>
+<nav aria-label="اندازه"><button value="1400">دسکتاپ</button><button value="390">موبایل</button></nav>
+<main>
+<figure><figcaption>قبل</figcaption><a><img alt="قبل از تغییر"></a></figure>
+<figure><figcaption>بعد</figcaption><a><img alt="بعد از تغییر"></a></figure>
+</main>
+<script>
+const selected = ['list','1400']
+function render(){
+  document.querySelectorAll('nav').forEach((nav,i)=>{
+    for (const button of nav.children) button.setAttribute('aria-pressed',String(button.value===selected[i]))
+  })
+  document.querySelector('main').classList.toggle('mobile',selected[1]==='390')
+  document.querySelectorAll('figure a').forEach((a,i)=>{
+    a.href=(i?'final':'old')+selected.join('')+'.jpg'
+    a.firstChild.src=a.href
+  })
+}
+document.querySelectorAll('nav').forEach((nav,i)=>{
+  for(const button of nav.children) button.onclick=()=>{selected[i]=button.value;render()}
+})
+render()
+</script>
+</html>

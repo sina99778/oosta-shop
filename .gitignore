@@ -30,11 +30,16 @@ yarn-error.log*
 # Test / coverage
 coverage/
 
+# Local reference material; never include private chat exports in new commits.
+ChatExport*/
+
 # Prisma local artifacts
 *.db
 *.db-journal
 
 # OS / editor
+gsc.json
+__pycache__/
 .DS_Store
 Thumbs.db
 .idea/

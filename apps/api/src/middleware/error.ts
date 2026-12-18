@@ -36,12 +36,17 @@ export function errorHandler(
       path: issue.path.join("."),
       message: issue.message,
     }));
-  } else if (err instanceof MulterError) {
+  } else if (
+    err instanceof MulterError ||
+    // Multer forwards busboy parse failures (malformed part headers, truncated forms)
+    // with a storageErrors list; they are client mistakes, not server faults.
+    (err instanceof Error && Array.isArray((err as { storageErrors?: unknown }).storageErrors))
+  ) {
     statusCode = 400;
     code = "UPLOAD_ERROR";
     message =
-      err.code === "LIMIT_FILE_SIZE"
-        ? "Receipt file is too large (max 5 MB)"
+      err instanceof MulterError && err.code === "LIMIT_FILE_SIZE"
+        ? "File is too large (max 5 MB)"
         : "File upload failed";
   } else if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === "P2002") {
@@ -52,13 +57,31 @@ export function errorHandler(
       statusCode = 404;
       code = "NOT_FOUND";
       message = "Record not found";
+    } else if (err.code === "P2034") {
+      // Serialization failure or deadlock: retryable, and logged below for monitoring.
+      statusCode = 409;
+      code = "TRANSACTION_CONFLICT";
+      message = "The request conflicted with another update. Please retry.";
+      console.error(err);
+    } else if (err.code === "P2024" || err.code === "P2028") {
+      // Connection pool exhausted or interactive transaction timed out.
+      statusCode = 503;
+      code = "SERVICE_UNAVAILABLE";
+      message = "The service is temporarily busy. Please retry shortly.";
     } else {
       statusCode = 400;
       code = "DATABASE_ERROR";
       message = "Database request error";
     }
   } else if (err instanceof Error && err.message) {
-    message = err.message;
+    const parserError = err as Error & { status?: number; type?: string };
+    if ([400, 413, 415].includes(parserError.status ?? 0)) {
+      statusCode = parserError.status!;
+      code = "INVALID_REQUEST_BODY";
+      message = "Request body is invalid, too large, or uses an unsupported encoding";
+    } else {
+      message = err.message;
+    }
   }
 
   if (statusCode >= 500) {

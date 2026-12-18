@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh Search Console when the service account is installed or rotated
+
+[Path]
+PathChanged=/opt/oostaAI/shared/gsc.json
+
+[Install]
+WantedBy=multi-user.target

@@ -7,17 +7,19 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { assetUrl } from "@/lib/api";
+import { isGaTrackablePath } from "@/lib/google-analytics";
 
 export function Track() {
   const pathname = usePathname();
 
   useEffect(() => {
-    // Skip only the admin SECTION — public slugs like /fa/blog/admin-tips must track.
-    if (!pathname || /^\/(en|fa)\/admin(\/|$)/.test(pathname)) return;
+    if (!pathname || (!isGaTrackablePath(pathname) && !/^\/(?:en|fa)\/support\/?$/.test(pathname)))
+      return;
     fetch(assetUrl("/track"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path: pathname }),
+      credentials: "omit",
       keepalive: true,
     }).catch(() => {});
   }, [pathname]);

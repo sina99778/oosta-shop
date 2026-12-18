@@ -1,0 +1,140 @@
+.wrap {
+  max-width: 1080px;
+  margin: 2rem auto 5rem;
+  padding: 0 16px;
+  line-height: 1.9;
+}
+.wrap header {
+  background: linear-gradient(115deg, #10213b, #0d3744);
+  color: #fff;
+  padding: clamp(20px, 4vw, 48px);
+  border-radius: 26px;
+  margin-block-end: 24px;
+}
+.wrap h1 {
+  font-size: clamp(24px, 4vw, 38px);
+  font-weight: 900;
+  margin-block: 16px 6px;
+}
+.wrap h2 {
+  font-weight: 850;
+  font-size: 1.15rem;
+}
+.wrap header a {
+  color: #8df2d4;
+}
+.wrap a:not(.action) {
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  margin-block: 16px;
+}
+.wrap fieldset,
+.wrap article,
+.wrap aside {
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 18px;
+  padding: 20px;
+  margin-block: 12px;
+}
+.wrap button,
+.wrap select,
+.wrap input:not([type="checkbox"]),
+.action {
+  cursor: pointer;
+  padding: 9px 16px;
+  border: 1px solid #639d99;
+  border-radius: 12px;
+  font: inherit;
+  max-width: 100%;
+}
+.wrap select,
+.wrap input:not([type="checkbox"]) {
+  background: white;
+  color: #10213b;
+}
+.wrap input {
+  accent-color: #07786a;
+}
+.wrap button[aria-pressed="true"],
+.action,
+.wrap button:hover {
+  background: #80edd1;
+  color: #10213b;
+  font-weight: bold;
+}
+.wrap :focus-visible {
+  outline: 3px solid #149c8f;
+  outline-offset: 3px;
+}
+.wrap article {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 1fr 1fr auto;
+  overflow-wrap: anywhere;
+  align-items: center;
+  gap: 18px;
+}
+.wrap strong {
+  display: block;
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.wrap small {
+  font-size: 0.84rem;
+  opacity: 0.86;
+}
+.wrap details {
+  grid-column: 1/-1;
+}
+.wrap summary {
+  cursor: pointer;
+}
+.plot {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  align-items: center;
+  font-size: 0.84rem;
+}
+.plot i {
+  display: block;
+  background: #139c89;
+  height: 10px;
+  border-radius: 8px;
+}
+.wrap aside {
+  margin-top: 32px;
+  font-size: 0.95rem;
+}
+.wrap aside p {
+  margin-block: 10px;
+}
+@media (max-width: 680px) {
+  .wrap fieldset {
+    min-inline-size: 0;
+  }
+  .wrap article {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    padding: 16px;
+    gap: 12px;
+  }
+  .wrap article > div:first-child,
+  .action {
+    grid-column: 1/-1;
+  }
+  .action {
+    text-align: center;
+  }
+  .bar {
+    gap: 10px;
+  }
+  .wrap input:not([type="checkbox"]) {
+    width: 100%;
+  }
+}

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none" stroke="#88efcf" stroke-width="1">
+  <defs>
+    <path id="arc" d="M-50 330C190 400 150 45 365 86S575 345 720 105"/>
+    <g id="band">
+      <use href="#arc"/>
+      <use href="#arc" transform="rotate(2 300 200)"/>
+      <use href="#arc" transform="rotate(4 300 200)"/>
+      <use href="#arc" transform="rotate(6 300 200)"/>
+      <use href="#arc" transform="rotate(8 300 200)"/>
+    </g>
+  </defs>
+  <use href="#band" opacity=".18" transform="rotate(-30 300 200)"/>
+  <use href="#band" opacity=".32" transform="rotate(-20 300 200)"/>
+  <use href="#band" opacity=".54" transform="rotate(-10 300 200)"/>
+  <use href="#band" opacity=".68"/>
+  <use href="#band" opacity=".54" transform="rotate(10 300 200)"/>
+  <use href="#band" opacity=".32" transform="rotate(20 300 200)"/>
+  <use href="#band" opacity=".18" transform="rotate(30 300 200)"/>
+</svg>

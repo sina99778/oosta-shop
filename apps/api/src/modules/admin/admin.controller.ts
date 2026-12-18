@@ -2,7 +2,11 @@
 
 import type { Request, Response } from "express";
 import * as admin from "./admin.service";
+import { AppError } from "../../utils/httpError";
+import { auditActorFromReq } from "../../lib/audit";
+import { getAttachment, sendAttachment } from "../tickets/tickets.service";
 import type {
+  AuditLogsQuery,
   BulkInventoryInput,
   CreateApiKeyInput,
   CreateCategoryInput,
@@ -92,6 +96,14 @@ export async function listTickets(_req: Request, res: Response): Promise<void> {
 export async function getTicket(req: Request, res: Response): Promise<void> {
   res.json({ ticket: await admin.getTicket(String(req.params.id)) });
 }
+export async function getTicketAttachment(req: Request, res: Response): Promise<void> {
+  const file = await getAttachment(
+    { admin: true },
+    String(req.params.id),
+    String(req.params.messageId),
+  );
+  sendAttachment(res, file);
+}
 export async function replyTicket(req: Request, res: Response): Promise<void> {
   res.json({
     ticket: await admin.replyTicket(
@@ -128,22 +140,41 @@ export async function generateSeo(req: Request, res: Response): Promise<void> {
   res.json(await admin.generateProductSeo(req.body as SeoGenerateInput));
 }
 
-// Sales dashboard
+// Sales dashboard & queues
 export async function stats(_req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
   res.json(await admin.getStats());
+}
+export async function queues(_req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await admin.getAdminQueues());
+}
+export async function listAuditLogs(_req: Request, res: Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await admin.listAuditLogs(res.locals.query as AuditLogsQuery));
 }
 
 // Plans
 export async function createPlan(req: Request, res: Response): Promise<void> {
   res.status(201).json({
-    plan: await admin.createPlan(String(req.params.productId), req.body as CreatePlanInput),
+    plan: await admin.createPlan(
+      String(req.params.productId),
+      req.body as CreatePlanInput,
+      auditActorFromReq(req),
+    ),
   });
 }
 export async function updatePlan(req: Request, res: Response): Promise<void> {
-  res.json({ plan: await admin.updatePlan(String(req.params.id), req.body as UpdatePlanInput) });
+  res.json({
+    plan: await admin.updatePlan(
+      String(req.params.id),
+      req.body as UpdatePlanInput,
+      auditActorFromReq(req),
+    ),
+  });
 }
 export async function deletePlan(req: Request, res: Response): Promise<void> {
-  res.json(await admin.deletePlan(String(req.params.id)));
+  res.json(await admin.deletePlan(String(req.params.id), auditActorFromReq(req)));
 }
 
 // Inventory
@@ -161,6 +192,12 @@ export async function listOrders(_req: Request, res: Response): Promise<void> {
 export async function getOrder(req: Request, res: Response): Promise<void> {
   res.json({ order: await admin.getOrder(String(req.params.id)) });
 }
+export async function getOrderDeliveryCodes(req: Request, res: Response): Promise<void> {
+  if (req.authMethod === "api-key") {
+    throw new AppError(403, "FORBIDDEN", "An administrator session is required");
+  }
+  res.json({ items: await admin.getOrderDeliveryCodes(String(req.params.id)) });
+}
 
 // Card-to-card receipts
 export async function listReceipts(_req: Request, res: Response): Promise<void> {
@@ -170,15 +207,30 @@ export async function getReceiptImage(req: Request, res: Response): Promise<void
   const { data, mimeType } = await admin.getReceiptImage(String(req.params.id));
   res.setHeader("Content-Type", mimeType);
   res.setHeader("Cache-Control", "private, no-store");
+  if (mimeType === "application/pdf") {
+    res.setHeader("Content-Disposition", 'attachment; filename="receipt.pdf"');
+    res.setHeader("Content-Security-Policy", "sandbox");
+  }
   res.send(data);
 }
 export async function approveReceipt(req: Request, res: Response): Promise<void> {
   res.json({
-    receipt: await admin.approveReceipt(String(req.params.id), req.body as ReviewReceiptInput),
+    receipt: await admin.approveReceipt(
+      String(req.params.id),
+      req.body as ReviewReceiptInput,
+      false,
+      req.authMethod === "api-key" ? undefined : req.user?.id,
+      auditActorFromReq(req),
+    ),
   });
 }
 export async function rejectReceipt(req: Request, res: Response): Promise<void> {
   res.json({
-    receipt: await admin.rejectReceipt(String(req.params.id), req.body as ReviewReceiptInput),
+    receipt: await admin.rejectReceipt(
+      String(req.params.id),
+      req.body as ReviewReceiptInput,
+      req.authMethod === "api-key" ? undefined : req.user?.id,
+      auditActorFromReq(req),
+    ),
   });
 }
