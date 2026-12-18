@@ -24,6 +24,7 @@ import { registerAdminCommands } from "./admin-commands";
 import { registerAgentChat } from "./agent-chat";
 import { registerBackup, scheduleBackups } from "./backup";
 import { registerGateways } from "./gateways";
+import { registerTicketDesk } from "./ticket-desk";
 import { registerGuards } from "./guards";
 import { registerModels } from "./models";
 import { setPaidSupplierSender } from "./notifications";
@@ -72,6 +73,7 @@ export function startBot(
   const bot = createBot(token);
 
   registerGuards(bot, adminId, lookup);
+  registerTicketDesk(bot);
   registerAdminCommands(bot);
   registerBackup(bot, adminId);
   registerGateways(bot);

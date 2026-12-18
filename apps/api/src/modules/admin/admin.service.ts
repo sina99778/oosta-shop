@@ -1301,10 +1301,15 @@ function serializeAdminTicket(
   };
 }
 
-export async function replyTicket(id: string, adminId: string, input: TicketReplyInput) {
+export async function replyTicket(
+  id: string,
+  adminId: string,
+  input: TicketReplyInput,
+  expected?: { updatedAt: Date; userId: string },
+) {
   const ticket = await prisma.ticket
     .update({
-      where: { id },
+      where: expected ? { id, status: "OPEN", ...expected } : { id },
       data: {
         status: "ANSWERED",
         updatedAt: new Date(),

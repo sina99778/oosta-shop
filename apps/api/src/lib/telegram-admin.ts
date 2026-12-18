@@ -323,10 +323,12 @@ async function list(ctx: Context, key: List, index: number) {
       ...items
         .slice(0, size)
         .map((x) => [
-          page(
-            "#" + x.id.slice(-8) + " · " + x.label.replace(/\s+/g, " ").slice(0, 40),
-            path + "/" + encodeURIComponent(x.id),
-          ),
+          key === "tickets"
+            ? cb("#" + x.id.slice(-8) + " · " + x.label, "tv:" + x.id)
+            : page(
+                "#" + x.id.slice(-8) + " · " + x.label.replace(/\s+/g, " ").slice(0, 40),
+                path + "/" + encodeURIComponent(x.id),
+              ),
         ]),
       ...(pager.length ? [pager] : []),
       [page("↗ فهرست کامل در پنل", path)],

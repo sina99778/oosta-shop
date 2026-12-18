@@ -6,6 +6,7 @@
 //     groups get nothing but a toast for a tapped button,
 //  3. a global error handler that only answers inside the admin chat.
 import type { Telegraf } from "telegraf";
+import { ticketParent } from "./ticket-desk";
 import { message } from "telegraf/filters";
 import { isMaintenance } from "../lib/maintenance";
 import { clearGuide, inGuide, type CatalogLookup } from "../lib/telegram-advisor";
@@ -13,7 +14,7 @@ import { customerNotice, storeReply } from "../lib/telegram-store";
 import { clearFx, fxWaiting, readFxAmount } from "../lib/telegram-fx";
 import { isShortcut, mainMenu } from "./menus";
 
-const adminOnlyCommand = /^\/(?:orders|blu|today|lastimage|admin|panel|status)(?:@|\s|$)/i;
+const adminOnlyCommand = /^\/(?:tickets|orders|blu|today|lastimage|admin|panel|status)(?:@|\s|$)/i;
 
 const adminOnlyText = "این بخش فقط برای مدیر فروشگاه است. برای دیدن محصولات اسم محصول را بفرست.";
 const maintenanceText = "سایت در حال به‌روزرسانی است. چند دقیقهٔ دیگر دوباره پیام بده.";
@@ -38,6 +39,7 @@ export function registerGuards(bot: Telegraf, adminId: number, lookup?: CatalogL
     const data = ctx.callbackQuery && "data" in ctx.callbackQuery ? ctx.callbackQuery.data : "";
     const text = ctx.has(message("text")) ? ctx.message.text.trim() : "";
     const admin = ctx.from.id === adminId;
+    if (admin && ticketParent(ctx)) return next();
     if (text.startsWith("/") || isShortcut(text)) {
       clearGuide(ctx.from.id);
       clearFx(ctx.from.id);

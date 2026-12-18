@@ -4,7 +4,7 @@ import type { Response } from "express";
 import { prisma } from "../../lib/prisma";
 import { Prisma } from "@prisma/client";
 import { AppError } from "../../utils/httpError";
-import { notifyAdmin } from "../../bot";
+import { alertTicket } from "../../telegram/ticket-desk";
 
 export type NewAttachment = { data: Buffer; mime: string; size: number; name: string | null };
 
@@ -39,10 +39,6 @@ async function ownedOrderId(userId: string, orderId: string | undefined) {
   return order.id;
 }
 
-function shortId(id: string): string {
-  return id.slice(-8);
-}
-
 export async function createTicket(
   userId: string,
   input: { subject: string; body: string; orderId?: string; attachment: NewAttachment | null },
@@ -64,7 +60,7 @@ export async function createTicket(
       },
     },
   });
-  void notifyAdmin(`🆕 تیکت جدید #${shortId(ticket.id)}`);
+  void alertTicket(ticket.id);
   return { id: ticket.id, status: ticket.status };
 }
 
@@ -105,7 +101,7 @@ export async function createGuestTicket(input: {
       },
       select: { id: true, status: true },
     });
-    void notifyAdmin(`🆕 تیکت مهمان #${shortId(ticket.id)}`);
+    void alertTicket(ticket.id);
     return { created: true, ticket };
   } catch (error) {
     if (
@@ -177,7 +173,7 @@ export async function addMyMessage(
       include: ticketInclude,
     })
     .catch(ticketWriteError);
-  void notifyAdmin(`💬 پاسخ جدید در تیکت #${shortId(id)}`);
+  void alertTicket(id);
   return serializeTicket(ticket);
 }
 

@@ -3,7 +3,7 @@
 // a fake Telegram client: nothing is sent to Telegram).
 import assert from "node:assert/strict";
 import { inject } from "light-my-request";
-import type { Telegram } from "telegraf";
+import { Telegram } from "telegraf";
 import { createApp } from "../src/app";
 import { prisma } from "../src/lib/prisma";
 import { signAccessToken } from "../src/lib/jwt";
@@ -270,6 +270,7 @@ async function main() {
     (await call("PATCH", "/auth/telegram", bearer(alice), { notify: true })).statusCode,
     404,
   );
+  await checkDesk(admin.id, alice.id, bob.id);
   // Bob's link is untouched by Alice's unlink.
   assert.equal((await linkedAccount(1001))?.userId, bob.id);
 
@@ -284,3 +285,120 @@ main()
     process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());
+
+async function checkDesk(adminId: string, owner: string, foreign: string) {
+  const { env } = await import("../src/config/env");
+  const { startBot, stopBot, telegramBot } = await import("../src/bot");
+  const { createTicket, addMyMessage, getMyTicket } =
+    await import("../src/modules/tickets/tickets.service");
+  const chat = 919101;
+  Object.assign(env, { TELEGRAM_ADMIN_ID: chat, TELEGRAM_BOT_TOKEN: "1003:SYNTHETIC" });
+  process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID = adminId;
+  type DeskMessage = {
+    text: string;
+    chat_id: number;
+    callback?: string;
+    reply_markup?: { force_reply?: boolean; inline_keyboard?: { callback_data: string }[][] };
+  };
+  const sent: DeskMessage[] = [];
+  const original = Telegram.prototype.callApi;
+  Telegram.prototype.callApi = (async (method: string, data: unknown) => {
+    if (method === "sendMessage") sent.push(data as DeskMessage);
+    return true;
+  }) as typeof original;
+  try {
+    startBot(undefined, undefined, { polling: false });
+    const bot = telegramBot()!;
+    const me = { id: 1003, is_bot: true, first_name: "bot", username: "test_bot" };
+    bot.botInfo = me as never;
+    const { id } = await createTicket(owner, {
+      subject: "بررسی تحویل",
+      body: "زمان تحویل چه موقع است؟ test@example.invalid رمز: TOPSECRET",
+      attachment: null,
+    });
+    const card = async (part: string) => {
+      for (let i = 0; i < 60; i++) {
+        const msg = sent.find((x) => x.text?.includes(part) && x.chat_id === chat);
+        if (msg) return msg;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.fail("missing native ticket card: " + part);
+    };
+    const old = await card("زمان تحویل");
+    assert.doesNotMatch(old.text, /example.invalid|TOPSECRET/);
+    const action = old.reply_markup!.inline_keyboard![0]![0]!.callback_data;
+    assert.match(action, /^tr:/);
+    let seq = 1;
+    const reply = (
+      msg: Pick<DeskMessage, "text" | "callback">,
+      from = chat,
+      text = "سفارش بررسی شد",
+    ) => {
+      const room = { id: from, type: "private" };
+      const author = { id: from, is_bot: false, first_name: "A" };
+      const parent = { message_id: 7, date: 1, chat: room, from: me, text: msg.text };
+      const update = msg.callback
+        ? {
+            callback_query: {
+              id: "a",
+              from: author,
+              chat_instance: "1",
+              data: msg.callback,
+              message: parent,
+            },
+          }
+        : {
+            message: {
+              message_id: ++seq,
+              date: 2,
+              chat: room,
+              from: author,
+              text,
+              reply_to_message: parent,
+            },
+          };
+      return bot.handleUpdate({ update_id: ++seq, ...update } as never);
+    };
+    await reply({ callback: action, text: old.text });
+    const prompt = sent.find((x) => x.reply_markup?.force_reply);
+    assert.ok(prompt);
+    await addMyMessage(owner, id, "لطفاً پیگیری کنید");
+    const fresh = await card("لطفاً پیگیری");
+    await reply(prompt);
+    await reply(fresh, chat + 1);
+    process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID = foreign;
+    await reply(fresh);
+    process.env.SUPPLIER_TELEGRAM_ADMIN_USER_ID = adminId;
+    await reply(fresh, chat, "/start");
+    assert.equal((await getMyTicket(owner, id)).status, "OPEN");
+    await reply({
+      callback: fresh.reply_markup!.inline_keyboard![0]![0]!.callback_data,
+      text: fresh.text,
+    });
+    const current = sent.filter((x) => x.reply_markup?.force_reply).at(-1);
+    assert.ok(current && current !== prompt);
+    await Promise.all([reply(current), reply(fresh)]);
+    await reply(fresh);
+    const ticket = await getMyTicket(owner, id);
+    assert.equal(ticket.status, "ANSWERED");
+    assert.equal(ticket.messages.length, 3);
+    assert.equal(ticket.messages[2]?.body, "سفارش بررسی شد");
+    assert.equal(
+      await prisma.ticketMessage.count({
+        where: { ticketId: id, isStaff: true, authorId: adminId },
+      }),
+      1,
+    );
+    assert.equal(
+      await prisma.userNotification.count({ where: { userId: owner, href: "/fa/support/" + id } }),
+      1,
+    );
+    await assert.rejects(getMyTicket(foreign, id));
+    console.log(
+      "PASS: native Telegram ticket reply, stale prompt, actor, ownership, replay and notification",
+    );
+  } finally {
+    await stopBot();
+    Telegram.prototype.callApi = original;
+  }
+}

@@ -36,7 +36,10 @@ async function showReport(ctx: Context, report: Report, fresh = false) {
       ctx,
       {
         text: "<b>" + esc(title ?? "") + "</b>\n" + esc(rest.join("\n")),
-        rows: [nav(report.back, [cb("🔄", report.data)])],
+        rows: [
+          ...(report.data === "tickets" ? [[cb("💬 خواندن و پاسخ", "desk:tickets:0")]] : []),
+          nav(report.back, [cb("🔄", report.data)]),
+        ],
       },
       fresh,
     );
